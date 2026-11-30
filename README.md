@@ -780,10 +780,11 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
   characters. `machines.find_by_fingerprint` therefore narrows with the search and then compares
   exactly client-side; both approximations run toward a superset, so it never returns a machine
   with a different fingerprint, but it costs a scan rather than a lookup.
-- **A listed machine cannot be attributed to a license.** The machine resource carries no
-  `license_id` and no `relationships` object, so `filter[license]` on `machines.list` is the only
-  thing that ties a machine to a license — there is nothing on the resource to check the answer
-  against. `find_by_fingerprint` therefore *requires* a `license_id` rather than defaulting to an
+- **Do not rely on a listed machine carrying its license.** `MachineResource.license_id` (and
+  `policy_id`, `owner_id`, `group_id`, `environment_id`) are filled when the server sends them —
+  a machine out of a verified `.mach` file always has the first two — but an older server omits
+  them, so `filter[license]` on `machines.list` stays the thing that ties a machine to a license
+  and there may be nothing on the resource to check the answer against. `find_by_fingerprint` therefore *requires* a `license_id` rather than defaulting to an
   account-wide scan: an unscoped result is a row the caller cannot attribute and must not act on.
   A deliberate account-wide search is still available through `machines.list(search=...)`, where
   it is explicit.

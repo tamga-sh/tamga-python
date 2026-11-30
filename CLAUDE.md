@@ -419,14 +419,14 @@ wrong — these replace it.
   `Page` synthesizes its cursor from `len(items) == limit`, which is wrong here and is exactly the
   shape of the bug that made `list_all` loop forever. `page[after]` on this route is accepted and
   ignored, and so is a page number on a keyset route.
-- **There is no exact fingerprint filter, and a machine carries no license id.**
+- **There is no exact fingerprint filter, and an online machine may carry no license id.**
   `filter[q]` is a substring `ILIKE` over `name`/`hostname`/`fingerprint`, truncated to 200
   characters, so `machines.find_by_fingerprint` narrows with it and then compares exactly in
   Python — both approximations run toward a superset, so it never returns the wrong machine.
-  `license_id` is a **required** argument, not an optional narrowing: `MachineResource` serializes
-  no `license_id` and no `relationships`, so `filter[license]` is the only thing scoping the
-  result and there is nothing on the resource to verify it against — an unscoped hit is a row the
-  caller cannot attribute. (`filter[license]` is genuinely applied, unlike `page[after]` on
+  `license_id` is a **required** argument, not an optional narrowing: `MachineResource.license_id`
+  is filled when the server sends it (a verified machine file always has it), but an older server's
+  online response may omit it, so `filter[license]` is the only thing scoping the result that this
+  SDK may rely on — an unscoped hit is a row the caller cannot reliably attribute. (`filter[license]` is genuinely applied, unlike `page[after]` on
   entitlements: `queries.rs:257` → `any_uuid("m.license_id", …)` → a bound `= ANY($n)` at
   `list_filter.rs:256-263`.) The scan is bounded three ways (`max_pages`, the server's
   `totalPages`, an empty page) and written as a `range`, not a `while`.
@@ -451,8 +451,8 @@ wrong — these replace it.
     An empty lookup therefore means the conflict came from **another** license, and that machine
     is not ours to hand back: the client would heartbeat and check it out while this license's
     `machines_count` stayed at zero, which is the seat-sharing `service.rs:47-50` says the wider
-    scopes exist to prevent, and the caller could not detect it because the resource carries no
-    license id. Re-raise the conflict. (tamga-js ships the same behaviour; a divergence between
+    scopes exist to prevent, and the caller could not reliably detect it because the online
+    resource does not always carry a license id. Re-raise the conflict. (tamga-js ships the same behaviour; a divergence between
     two SDKs on one 409 is worse than either choice alone.)
 - **Nothing reaps process rows.** `DELETE /processes/{id}` exists and returns `204`; no scheduled
   job calls anything equivalent, so a process that stops pinging holds its `max_processes` slot

@@ -272,7 +272,16 @@ def _parse_machine_resource(data: dict[str, Any]) -> MachineResource:
         last_check_out_at=_parse_datetime(attrs.get("last_check_out_at")),
         created=_parse_datetime(attrs.get("created")),
         updated=_parse_datetime(attrs.get("updated")),
+        license_id=_optional_uuid(attrs.get("license_id")),
+        policy_id=_optional_uuid(attrs.get("policy_id")),
+        owner_id=_optional_uuid(attrs.get("owner_id")),
+        group_id=_optional_uuid(attrs.get("group_id")),
+        environment_id=_optional_uuid(attrs.get("environment_id")),
     )
+
+
+def _optional_uuid(value: object) -> UUID | None:
+    return None if value is None else UUID(str(value))
 
 
 def _parse_component_resource(data: dict[str, Any]) -> ComponentResource:
@@ -1568,9 +1577,10 @@ class MachinesClient:
                 result as a superset to filter locally — see
                 ``find_by_fingerprint``.
             license_id: Restrict to machines on one license, sent as
-                ``filter[license]``. Note the machine resource carries no
-                license id of its own, so this filter is the *only* way to tie
-                a listed machine to a license.
+                ``filter[license]``. ``MachineResource.license_id`` is filled
+                when the server sends it, but this SDK does not rely on that
+                (an older server may omit it), so this filter stays the way to
+                tie a listed machine to a license.
             platform: Restrict to one platform string, sent as
                 ``filter[platform]``.
 
@@ -1861,12 +1871,13 @@ class MachinesClient:
         process ran out of memory.
 
         **``license_id`` is required, and that is a correctness constraint rather
-        than caution.** A machine resource carries no license id and no
-        relationships, so the only thing tying a listed machine to a license is
-        this filter — an unscoped search returns rows the caller cannot attribute
-        and must not act on. See ``activate_machine_idempotent`` for why handing
-        one back would be actively wrong. A deliberate account-wide search is
-        still possible through ``list(search=...)``, where it is explicit.
+        than caution.** ``MachineResource.license_id`` is populated only when the
+        server sends it, and nothing here may depend on that, so the thing tying
+        a listed machine to a license is this filter — an unscoped search returns
+        rows the caller cannot reliably attribute and must not act on. See
+        ``activate_machine_idempotent`` for why handing one back would be
+        actively wrong. A deliberate account-wide search is still possible
+        through ``list(search=...)``, where it is explicit.
 
         Scoping costs nothing in recall for the case this exists to serve. All
         three machine-uniqueness strategies include the caller's own license in
@@ -1954,9 +1965,9 @@ class MachinesClient:
         ``machines_count`` stayed at zero: exactly the seat-sharing the wider
         uniqueness scopes exist to prevent, per the server's own note that "a
         customer could register one fingerprint against N licenses and share
-        seats". The caller could not even detect it, since the machine resource
-        carries no license id. The conflict is the honest answer, so the
-        conflict is what is raised.
+        seats". The caller could not reliably detect it, since the machine
+        resource does not always carry a license id. The conflict is the honest
+        answer, so the conflict is what is raised.
 
         (An empty lookup can also mean the credential lacks ``machine.read``, or
         that the row was deleted between the two calls. All three cases are
