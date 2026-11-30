@@ -314,14 +314,18 @@ individually; see `.github/workflows/ci.yml` for the exact order
   `TamgaConfig.product_id` and the client-side scope assertion (`_assert_scope`) are the
   defences; do not weaken any of them, and keep the assertion even though the server enforces
   `scope` (an old server drops it silently on `validate-key`).
-- **Check order is contract (B3).** signature → `require_encrypted` → decrypt → payload shape
-  (`product_id`/`policy_id`; machine: `license_id`/`policy_id`) → plain-file key compare →
-  `exp`/`require_expiry`/`iat` → product/policy → licence state → entitlements. Errors before the
-  state step never expose the payload. `enforce_license_state` defaults to **on**.
-- **The server-produced machine-file fixtures predate the signed ids**, so the public pipeline
-  rejects them; `tests/test_machine_file_fixtures.py` drives the crypto stages through
-  `MachineFile._verify_signed` and asserts the public rejection separately. Do not "fix" it by
-  making the ids optional; ask for regenerated fixtures instead.
+- **Check order is contract (B3, revised 2026-12-01).** signature → `require_encrypted` →
+  decrypt → payload shape (`product_id`/`policy_id`) → plain-file key compare → **product/policy**
+  → `exp`/`require_expiry`/`iat` → licence state → entitlements (exact, case-sensitive). Errors
+  from the first six steps never expose the licence or claims; file-`exp`, `LicenseExpired` and
+  `LicenseSuspended` carry them *because* product/policy already passed. `enforce_license_state`
+  defaults to **on**.
+- **TODO-MACH-IDS.** The server-produced machine-file fixtures carry no `license_id`/`policy_id`.
+  A stand-alone `MachineFile.verify` without expectations therefore still opens them; the ids are
+  required (absent is a payload error) in `verify_license_and_machine` and whenever
+  `expected_license_id`/`expected_policy_ids` is set. When the fixtures are regenerated the
+  stand-alone case tightens too (a contract revision-log entry will say so) — do not tighten it
+  earlier, and do not replace the fixtures with locally generated ones.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never
   merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
   tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client
@@ -329,13 +333,24 @@ individually; see `.github/workflows/ci.yml` for the exact order
 - **`exp` has no server default.** `meta.exp = min(now+ttl, licence.expiry)`; with neither it is
   absent and the file never expires on purpose (perpetual on-prem licences). Do not describe a
   server default ttl anywhere; `require_expiry` is the app's choice.
-- **`activate_machine` rolls back on any non-`VALID` verdict** and reports a failed rollback
-  (`ActivationRejected.rollback_error`) instead of swallowing it. A network error while
-  validating is not a verdict and deletes nothing.
-- **Signed validation replies** are requested and verified in `_request_with_retry` only, for 2xx
-  replies of the three validation endpoints, with `Accept-Encoding: identity` so the digest covers
-  the signed bytes. The nonce factory is injectable (`ResponseSigning.nonce_factory`) for the
-  vectors in `tests/fixtures/hardening/`.
+- **`activate_machine` rolls back on any non-`VALID` verdict except `HEARTBEAT_NOT_STARTED`** (a
+  machine created a moment ago cannot have pinged) and reports a failed rollback
+  (`ActivationRollbackFailed`, code `ACTIVATION_ROLLBACK_FAILED`, a subclass of
+  `ActivationRejected`) instead of swallowing it. A network/5xx/429 while validating is not a
+  verdict and deletes nothing.
+- **Scope assertion is fail-closed** (`_assert_scope`): under `scope.product`/`scope.policy` a
+  2xx reply whose `product_id`/`policy_id` is absent *or* different is flipped. Quick-validate is
+  a flat reply with no licence data, so it cannot be asserted: a pinned or scoped client must use
+  `validate_by_id`.
+- **Signed validation replies (A5, v2)** are requested and verified in `_request_with_retry`
+  only. The request body is serialised once there (`_encode_json_body`), those bytes are both
+  sent and hashed, and a body means the 5-component form with the extra
+  `"content-digest";req` base line (recomputed from the sent bytes, never read from the reply);
+  no body means the 4-component form; the wrong form is `RESPONSE_SIGNATURE_INVALID`.
+  `Accept-Encoding: identity` keeps the response digest over the signed bytes. `require`
+  applies to 2xx only; a non-2xx reply that carries signature headers is still verified. The
+  nonce factory is injectable (`ResponseSigning.nonce_factory`) for the 11 vectors in
+  `tests/fixtures/hardening/` (version 2, byte-identical to the contract copy).
 - **Secrets never print.** Auth dataclasses are `repr=False` with a redacting `__repr__`;
   `LicenseResource.__repr__` redacts `attributes["key"]`; `LicenseFile.enc`/`MachineFile.enc` are
   `repr=False` (a plain `.lic` `enc` is base64 of the key). Transport errors are re-raised

@@ -246,18 +246,70 @@ def test_verified_machine_exposes_ids_and_raw_payload(
     assert machine.raw == payload
 
 
-@pytest.mark.parametrize("missing", ["license_id", "policy_id"])
-def test_a_machine_file_without_its_signed_ids_is_a_payload_error(
-    private: ed25519.Ed25519PrivateKey, missing: str
+def test_a_stand_alone_machine_verify_may_leave_the_signed_ids_absent() -> None:
+    # TODO-MACH-IDS: tightens to "required on every verified .mach" once the server-produced
+    # fixtures carry the ids.
+    private = ed25519.Ed25519PrivateKey.generate()
+    payload = _machine_payload()
+    del payload["data"]["attributes"]["license_id"]
+    del payload["data"]["attributes"]["policy_id"]
+
+    machine = MachineFile.parse(_mach(private, payload, encrypted=False)).verify(
+        private.public_key().public_bytes_raw(), LicenseScheme.ED25519_SIGN, now=NOW
+    )
+
+    assert machine.license_id is None
+    assert machine.policy_id is None
+
+
+@pytest.mark.parametrize(
+    ("missing", "options"),
+    [
+        ("license_id", MachineVerifyOptions(expected_license_id=LICENSE_ID)),
+        ("policy_id", MachineVerifyOptions(expected_policy_ids=[POLICY])),
+    ],
+)
+def test_an_expectation_makes_the_matching_machine_id_required(
+    private: ed25519.Ed25519PrivateKey, missing: str, options: MachineVerifyOptions
 ) -> None:
     payload = _machine_payload()
     del payload["data"]["attributes"][missing]
     cert = _mach(private, payload, encrypted=False)
 
-    with pytest.raises(ValueError, match=missing):
+    with pytest.raises(ValueError, match=f"{missing}.*missing"):
+        MachineFile.parse(cert).verify(
+            private.public_key().public_bytes_raw(),
+            LicenseScheme.ED25519_SIGN,
+            now=NOW,
+            options=options,
+        )
+
+
+@pytest.mark.parametrize("field", ["license_id", "policy_id"])
+def test_a_malformed_machine_id_is_always_a_payload_error(
+    private: ed25519.Ed25519PrivateKey, field: str
+) -> None:
+    payload = _machine_payload(attributes={field: "not-a-uuid"})
+    cert = _mach(private, payload, encrypted=False)
+
+    with pytest.raises(ValueError, match=field):
         MachineFile.parse(cert).verify(
             private.public_key().public_bytes_raw(), LicenseScheme.ED25519_SIGN, now=NOW
         )
+
+
+@pytest.mark.parametrize("missing", ["license_id", "policy_id"])
+def test_the_pair_helper_requires_the_machine_ids(
+    private: ed25519.Ed25519PrivateKey, missing: str
+) -> None:
+    key_set = SigningKeySet.from_public_keys(
+        [base64.b64encode(private.public_key().public_bytes_raw()).decode()]
+    )
+    mach = _machine_payload()
+    del mach["data"]["attributes"][missing]
+
+    with pytest.raises(ValueError, match=missing):
+        _pair(private, key_set, mach=mach)
 
 
 def test_the_key_set_result_exposes_the_raw_payload(private: ed25519.Ed25519PrivateKey) -> None:
@@ -489,7 +541,7 @@ def test_the_file_exp_error_now_carries_the_verified_license_and_claims(
 
 
 def test_checks_run_in_the_documented_order(private: ed25519.Ed25519PrivateKey) -> None:
-    """Encryption (2) before key compare (5) before exp (6) before product (7) before state (8)."""
+    """Encryption (2), key compare (5), product/policy (6), exp (7), state (8)."""
     payload = _license_payload(
         exp=NOW - 1000, attributes={"suspended": True, "product_id": OTHER_PRODUCT}
     )
@@ -500,12 +552,12 @@ def test_checks_run_in_the_documented_order(private: ed25519.Ed25519PrivateKey) 
     opts = LicenseVerifyOptions(expected_product_id=PRODUCT)
     with pytest.raises(LicenseKeyMismatch):
         _verify_lic(private, payload, options=opts, license_key="wrong")
+    with pytest.raises(ProductMismatch):  # before exp and state, which would carry the licence
+        _verify_lic(private, payload, options=opts)
+    payload["data"]["attributes"]["product_id"] = PRODUCT
     with pytest.raises(LicenseFileExpired):
         _verify_lic(private, payload, options=opts)
     payload["meta"]["exp"] = NOW + 100
-    with pytest.raises(ProductMismatch):
-        _verify_lic(private, payload, options=opts)
-    payload["data"]["attributes"]["product_id"] = PRODUCT
     with pytest.raises(LicenseSuspended):
         _verify_lic(private, payload, options=opts)
 
@@ -712,31 +764,68 @@ def test_the_pair_helper_needs_a_recognised_scheme_on_the_signed_licence(
 # ----------------------------------------------------------------------------- review follow-ups
 
 
-def test_an_expired_file_of_another_product_does_not_hand_back_its_licence(
-    private: ed25519.Ed25519PrivateKey,
+@pytest.mark.parametrize(
+    "attributes",
+    [{}, {"suspended": True}, {"expiry": "2020-01-01T00:00:00Z"}],
+    ids=["file_exp_only", "suspended", "licence_expired"],
+)
+def test_an_expired_or_suspended_file_of_another_product_is_a_product_mismatch(
+    private: ed25519.Ed25519PrivateKey, attributes: dict[str, Any]
 ) -> None:
-    # The file's `exp` is checked before product/policy (B3 order). The licence it carries
-    # must not reach a grace-period handler when it belongs to someone else's product.
-    payload = _license_payload(exp=NOW - 1000, attributes={"product_id": OTHER_PRODUCT})
+    # Product/policy come before anything that carries the licence: a foreign licence must
+    # never reach a grace-period handler as an "expired" or "suspended" error.
+    payload = _license_payload(
+        exp=NOW - 1000, attributes={"product_id": OTHER_PRODUCT, **attributes}
+    )
 
-    with pytest.raises(LicenseFileExpired) as caught:
+    with pytest.raises(ProductMismatch) as caught:
         _verify_lic(private, payload, options=LicenseVerifyOptions(expected_product_id=PRODUCT))
 
-    assert caught.value.license is None
-    assert caught.value.claims.exp == NOW - 1000
+    assert not hasattr(caught.value, "license")
+    assert not hasattr(caught.value, "claims")
 
 
-def test_an_expired_file_of_a_wrong_policy_does_not_hand_back_its_licence(
-    private: ed25519.Ed25519PrivateKey,
+@pytest.mark.parametrize(
+    "attributes",
+    [{}, {"suspended": True}, {"expiry": "2020-01-01T00:00:00Z"}],
+    ids=["file_exp_only", "suspended", "licence_expired"],
+)
+def test_an_expired_or_suspended_file_of_another_policy_is_a_policy_mismatch(
+    private: ed25519.Ed25519PrivateKey, attributes: dict[str, Any]
 ) -> None:
-    payload = _license_payload(exp=NOW - 1000)
+    payload = _license_payload(exp=NOW - 1000, attributes=attributes)
 
-    with pytest.raises(LicenseFileExpired) as caught:
+    with pytest.raises(PolicyMismatch):
         _verify_lic(
             private, payload, options=LicenseVerifyOptions(expected_policy_ids=[OTHER_POLICY])
         )
 
-    assert caught.value.license is None
+
+def test_the_matching_product_still_gets_the_carrying_errors(
+    private: ed25519.Ed25519PrivateKey,
+) -> None:
+    opts = LicenseVerifyOptions(expected_product_id=PRODUCT, expected_policy_ids=[POLICY])
+
+    with pytest.raises(LicenseFileExpired) as expired:
+        _verify_lic(private, _license_payload(exp=NOW - 1000), options=opts)
+    with pytest.raises(LicenseSuspended) as suspended:
+        _verify_lic(private, _license_payload(attributes={"suspended": True}), options=opts)
+
+    assert expired.value.license.product_id == UUID(PRODUCT)
+    assert suspended.value.license.product_id == UUID(PRODUCT)
+    assert suspended.value.claims.jti == "jti-1"
+
+
+def test_required_entitlements_are_exact_and_case_sensitive(
+    private: ed25519.Ed25519PrivateKey,
+) -> None:
+    payload = _license_payload(attributes={"entitlements": ["pro"]})
+
+    with pytest.raises(EntitlementsMissing) as caught:
+        _verify_lic(private, payload, options=LicenseVerifyOptions(required_entitlements=["Pro"]))
+
+    assert caught.value.missing == ("Pro",)
+    _verify_lic(private, payload, options=LicenseVerifyOptions(required_entitlements=["pro"]))
 
 
 def test_a_deeply_nested_unauthenticated_payload_is_not_a_recursion_error(

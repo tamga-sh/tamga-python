@@ -27,7 +27,10 @@ def normalize_uuids(values: Collection[UUID | str] | None) -> frozenset[UUID] | 
     """Parse a collection of ids once, so comparisons never depend on string casing."""
     if values is None:
         return None
-    return frozenset(_as_uuid(v) for v in values)
+    try:
+        return frozenset(_as_uuid(v) for v in values)
+    except ValueError as exc:
+        raise ValueError("expected_policy_ids contains a value that is not a UUID") from exc
 
 
 @dataclass(frozen=True)

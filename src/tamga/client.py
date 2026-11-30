@@ -47,6 +47,7 @@ import httpx
 from tamga.checkout.key_set import SigningKeySet
 from tamga.errors import (
     ActivationRejected,
+    ActivationRollbackFailed,
     ArtifactDownloadError,
     FingerprintTakenError,
     MachineOverLimitError,
@@ -932,6 +933,20 @@ def _send(
     raise failure
 
 
+def _encode_json_body(json_body: dict[str, Any] | None) -> bytes | None:
+    """Serialise a request body once; the same bytes are hashed (A5) and sent.
+
+    Mirrors ``httpx``'s own ``json=`` encoding (compact separators, no ASCII
+    escaping), so a request body is byte-identical to what ``json=`` produced
+    before bodies were serialised here.
+    """
+    if json_body is None:
+        return None
+    return json.dumps(json_body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode(
+        "utf-8"
+    )
+
+
 def _request_with_retry(
     http: httpx.Client,
     config: TamgaConfig,
@@ -941,6 +956,7 @@ def _request_with_retry(
     json_body: dict[str, Any] | None,
     params: dict[str, Any],
     headers: dict[str, str],
+    raw_body: bytes | None = None,
 ) -> httpx.Response:
     """Send a request, transparently retrying while the server answers ``429``.
 
@@ -949,20 +965,27 @@ def _request_with_retry(
 
     This is also the one place signed validation replies are requested and
     verified (``TamgaConfig.response_signing``), so no endpoint method can
-    forget to: every validation call funnels through here.
+    forget to: every validation call funnels through here. The request body is
+    serialised once, here, and those exact bytes are both sent and hashed for the
+    signature check; bodies are never compressed. ``raw_body`` (bytes already
+    encoded, used by the golden-vector tests) takes the place of ``json_body``.
     """
     retryable = _is_retryable(method, path)
     signing = config.response_signing if is_validation_path(path) else None
+    body = raw_body if raw_body is not None else _encode_json_body(json_body)
+    request_headers = dict(headers)
+    if body is not None and not any(name.lower() == "content-type" for name in request_headers):
+        request_headers["Content-Type"] = "application/json"
     attempt = 0
     while True:
-        attempt_headers = headers
+        attempt_headers = request_headers
         nonce = ""
         if signing is not None:
             nonce = signing.next_nonce()
             # `identity`: the digest must cover the bytes the server signed, and an
             # intermediary that re-compresses would hand us a different body.
             attempt_headers = {
-                **headers,
+                **request_headers,
                 accept_header_name(): accept_header_value(nonce),
                 "Accept-Encoding": "identity",
             }
@@ -971,13 +994,13 @@ def _request_with_retry(
             config,
             method,
             path,
-            json=json_body,
+            content=body,
             params=params,
             headers=attempt_headers,
         )
         if response.status_code != 429 or not retryable or attempt >= config.max_retries:
-            if signing is not None and 200 <= response.status_code < 300:
-                verify_response(response, signing, nonce)
+            if signing is not None:
+                verify_response(response, signing, nonce, body)
             return response
         time.sleep(_retry_delay(attempt, parse_retry_after(response)))
         attempt += 1
@@ -1044,36 +1067,44 @@ def _same_id(actual: object, expected: UUID) -> bool:
 
 
 def _assert_scope(result: ValidationResult, scope: LicenseScope | None) -> ValidationResult:
-    """Client-side scope assertion — always on, defence in depth.
+    """Client-side scope assertion — always on, fail-closed, defence in depth.
 
     An old server **silently drops** ``scope`` on ``validate-key``, and any
     intermediary can edit an unsigned reply, so the verdict is not taken on the
-    server's word: when the reply carries the licence's ``product_id`` (or
-    ``policy_id``) and it differs from the scope that was asked for, the result
-    is rewritten to ``valid=False`` with ``PRODUCT_SCOPE_MISMATCH`` (or
-    ``POLICY_SCOPE_MISMATCH``) whatever the server said. A reply that does not
-    carry the id — quick-validate's flat body — cannot be checked and is
-    returned as is.
+    server's word. Under ``scope.product`` (``scope.policy``) a 2xx reply whose
+    licence ``product_id`` (``policy_id``) is **absent or differs** is rewritten
+    to ``valid=False`` with ``PRODUCT_SCOPE_MISMATCH`` (``POLICY_SCOPE_MISMATCH``)
+    whatever the server said. An absent id fails because a reply that does not
+    say which product it is for has not shown that it is for yours.
+
+    It cannot run on quick-validate: that reply is flat and carries no licence
+    data, so a client with a product pin or any explicit scope must use
+    ``validate_by_id``.
     """
-    if scope is None or result.license is None:
+    if scope is None:
         return result
     attributes = getattr(result.license, "attributes", None)
     if not isinstance(attributes, dict):
-        return result
+        attributes = {}
     checks = (
         ("product_id", scope.product, ValidationCode.PRODUCT_SCOPE_MISMATCH, "product"),
         ("policy_id", scope.policy, ValidationCode.POLICY_SCOPE_MISMATCH, "policy"),
     )
     for attribute, wanted, code, label in checks:
+        if wanted is None:
+            continue
         actual = attributes.get(attribute)
-        if wanted is not None and actual is not None and not _same_id(actual, wanted):
+        if actual is None or not _same_id(actual, wanted):
             return ValidationResult(
                 license=result.license,
                 meta=replace(
                     result.meta,
                     valid=False,
                     code=code,
-                    detail=f"the license belongs to a different {label} than the requested scope",
+                    detail=(
+                        f"the reply does not show a license of the requested {label} "
+                        f"({'absent' if actual is None else 'different'} {attribute})"
+                    ),
                 ),
             )
     return result
@@ -1236,12 +1267,15 @@ class LicensesClient:
             overdue sweeps. When the write must happen, use
             ``validate_by_id`` (``POST``), which has no ``Origin`` branch.
 
-        Note:
-            Takes no scope, and its flat reply carries no licence data, so a
-            ``TamgaConfig.product_id`` pin **cannot be asserted** here — the
-            result is the server's word, protected only by ``response_signing``.
-            Use ``validate_by_key`` or ``validate_by_id`` when the product
-            binding matters.
+        Warning:
+            **Not product-bound.** Quick-validate takes no scope and its reply
+            is flat — ``{ts, valid, detail, code}`` with no ``data`` — so neither
+            ``scope.product`` nor ``TamgaConfig.product_id`` is sent, and the
+            client-side scope assertion cannot run on it: the verdict is the
+            server's word for whichever licence the id names, protected only by
+            ``response_signing``. A client with a product pin, or any explicit
+            scope, must use :meth:`validate_by_id`. This method does not refuse
+            the call; it just does not give you the binding.
         """
         data = _send_request(
             self._http,
@@ -1250,10 +1284,7 @@ class LicensesClient:
             f"/licenses/{license_id}/actions/validate",
             is_quick_validate=True,
         )
-        return _assert_scope(
-            ValidationResult(license=None, meta=_parse_validation_meta(data)),
-            _effective_scope(self._config, None),
-        )
+        return ValidationResult(license=None, meta=_parse_validation_meta(data))
 
     def get(self, license_id: UUID) -> LicenseResource:
         """``GET /licenses/{license_id}`` — read a license without validating it.
@@ -1780,9 +1811,11 @@ class MachinesClient:
             fingerprint: The machine's unique fingerprint.
             scope: What the licence must match for the activation to stand.
                 Pass ``LicenseScope(entitlements=[...])`` to require entitlements.
-                Note a ``fingerprint`` scope under ``require_heartbeat`` answers
-                ``HEARTBEAT_NOT_STARTED`` for a machine that has not pinged
-                yet, which rolls the activation back.
+                Under ``require_heartbeat`` a fingerprint scope answers
+                ``HEARTBEAT_NOT_STARTED`` for a machine that has not pinged yet;
+                that verdict does **not** roll the machine back (every other
+                non-``VALID`` one does) and the call returns the machine — start
+                its heartbeat.
             **attrs: Additional optional machine attributes (``name``,
                 ``ip``, ``hostname``, ``platform``, ``cores``, ``memory``,
                 ``disk``, ``metadata``). ``memory``/``disk`` are in
@@ -1847,6 +1880,12 @@ class MachinesClient:
         verdict = result.meta.code
         if verdict is ValidationCode.VALID and result.meta.valid:
             return machine
+        if verdict is ValidationCode.HEARTBEAT_NOT_STARTED:
+            # A machine created a moment ago cannot have pinged yet, so a policy that
+            # requires heartbeats reports this on every fresh activation. Rolling back
+            # would make every such activation fail: keep the machine, the app starts
+            # the heartbeat.
+            return machine
 
         over_limit = verdict in _OVER_LIMIT_CODES
         # `status=200`: validation reports its verdict inside a *successful*
@@ -1869,23 +1908,26 @@ class MachinesClient:
                 validation_code=verdict,
                 rolled_back=True,
             )
+        rejection = (
+            f"machine activation rejected: license validation returned {verdict.value} "
+            f"({result.meta.detail})"
+        )
+        if rollback_error is not None:
+            raise ActivationRollbackFailed(
+                status=200,
+                rejection_code=verdict.value,
+                rejection_detail=rejection,
+                validation_code=verdict,
+                rollback_error=rollback_error,
+                machine_id=machine.id,
+            ) from rollback_error
         raise ActivationRejected(
             status=200,
             code=verdict.value,
-            detail=(
-                f"machine activation rejected: license validation returned {verdict.value} "
-                f"({result.meta.detail})"
-                + (
-                    " — ROLLBACK FAILED, the created machine still holds a seat and must be "
-                    f"deleted (machine id {machine.id}): {type(rollback_error).__name__}"
-                    if rollback_error is not None
-                    else " — the created machine has been rolled back"
-                )
-            ),
+            detail=rejection + " — the created machine has been rolled back",
             validation_code=verdict,
-            rollback_error=rollback_error,
             machine_id=machine.id,
-        ) from rollback_error
+        )
 
     def _roll_back_untrusted_activation(self, machine_id: UUID, cause: BaseException) -> NoReturn:
         """Delete a just-created machine whose validation reply could not be trusted, then raise.
@@ -1899,22 +1941,26 @@ class MachinesClient:
             self.delete(machine_id)
         except Exception as exc:  # recorded on the raised error, never dropped
             rollback_error = exc
-        code = getattr(cause, "code", None) or type(cause).__name__
+        code = str(getattr(cause, "code", None) or type(cause).__name__)
+        status = int(getattr(cause, "status", 0))
+        rejection = (
+            "machine activation rejected: the license validation reply could not be "
+            f"trusted ({type(cause).__name__})"
+        )
+        if rollback_error is not None:
+            raise ActivationRollbackFailed(
+                status=status,
+                rejection_code=code,
+                rejection_detail=rejection,
+                validation_code=ValidationCode.UNKNOWN,
+                rollback_error=rollback_error,
+                machine_id=machine_id,
+            ) from rollback_error
         raise ActivationRejected(
-            status=getattr(cause, "status", 0),
-            code=str(code),
-            detail=(
-                "machine activation rejected: the license validation reply could not be "
-                f"trusted ({type(cause).__name__})"
-                + (
-                    " — ROLLBACK FAILED, the created machine still holds a seat and must be "
-                    f"deleted (machine id {machine_id})"
-                    if rollback_error is not None
-                    else " — the created machine has been rolled back"
-                )
-            ),
+            status=status,
+            code=code,
+            detail=rejection + " — the created machine has been rolled back",
             validation_code=ValidationCode.UNKNOWN,
-            rollback_error=rollback_error,
             machine_id=machine_id,
         ) from cause
 

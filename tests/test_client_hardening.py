@@ -13,6 +13,7 @@ import pytest
 from tamga.client import TamgaClient, TamgaConfig
 from tamga.errors import (
     ActivationRejected,
+    ActivationRollbackFailed,
     EncryptionRequiredError,
     LicenseExpiredError,
     LicenseSuspendedError,
@@ -186,16 +187,69 @@ def test_the_flip_overrides_whatever_code_the_server_gave() -> None:
     assert result.meta.code is ValidationCode.PRODUCT_SCOPE_MISMATCH
 
 
-def test_a_matching_reply_and_an_absent_id_are_left_alone() -> None:
-    scope = LicenseScope(product=PRODUCT)
-
-    ok = _client(lambda request: _validation()).licenses.validate_by_key("KEY", scope=scope)
-    unknown = _client(lambda request: _validation(product=None)).licenses.validate_by_key(
-        "KEY", scope=scope
+def test_a_matching_reply_is_left_alone() -> None:
+    result = _client(lambda request: _validation()).licenses.validate_by_key(
+        "KEY", scope=LicenseScope(product=PRODUCT)
     )
 
-    assert ok.meta.valid is True
-    assert unknown.meta.valid is True  # cannot be checked; documented, not silently "mismatch"
+    assert result.meta.valid is True
+    assert result.meta.code is ValidationCode.VALID
+
+
+def test_an_absent_product_id_under_a_product_scope_is_a_mismatch() -> None:
+    # Fail-closed: a reply that does not say which product it is for has not shown it is yours.
+    client = _client(lambda request: _validation(product=None))
+
+    by_key = client.licenses.validate_by_key("KEY", scope=LicenseScope(product=PRODUCT))
+    by_id = client.licenses.validate_by_id(LICENSE_ID, LicenseScope(product=PRODUCT))
+
+    for result in (by_key, by_id):
+        assert result.meta.valid is False
+        assert result.meta.code is ValidationCode.PRODUCT_SCOPE_MISMATCH
+        assert "absent" in result.meta.detail
+
+
+def test_an_absent_policy_id_under_a_policy_scope_is_a_mismatch() -> None:
+    client = _client(lambda request: _validation(policy=None))
+
+    result = client.licenses.validate_by_key("KEY", scope=LicenseScope(policy=POLICY))
+
+    assert result.meta.valid is False
+    assert result.meta.code is ValidationCode.POLICY_SCOPE_MISMATCH
+
+
+def test_a_reply_with_no_licence_data_at_all_under_a_scope_is_a_mismatch() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": None,
+                "meta": {
+                    "ts": "2026-01-01T00:00:00Z",
+                    "valid": True,
+                    "detail": "d",
+                    "code": "VALID",
+                },
+            },
+        )
+
+    result = _client(handler).licenses.validate_by_key("KEY", scope=LicenseScope(product=PRODUCT))
+
+    assert result.meta.valid is False
+    assert result.meta.code is ValidationCode.PRODUCT_SCOPE_MISMATCH
+
+
+def test_the_scope_assertion_does_not_relabel_a_non_2xx_reply() -> None:
+    with pytest.raises(NotFoundError):
+        _client(lambda request: _error(404, "NOT_FOUND")).licenses.validate_by_key(
+            "KEY", scope=LicenseScope(product=PRODUCT)
+        )
+
+
+def test_an_unscoped_validation_is_not_asserted() -> None:
+    result = _client(lambda request: _validation(product=None)).licenses.validate_by_key("KEY")
+
+    assert result.meta.valid is True
 
 
 def test_the_assertion_runs_on_a_server_that_dropped_the_scope() -> None:
@@ -209,7 +263,7 @@ def test_the_assertion_runs_on_a_server_that_dropped_the_scope() -> None:
     assert result.meta.valid is False
 
 
-def test_quick_validate_cannot_assert_a_product_and_says_so_in_its_docs() -> None:
+def test_quick_validate_is_flat_unscoped_and_documented_as_not_product_bound() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200, json={"ts": "2026-01-01T00:00:00Z", "valid": True, "detail": "d", "code": "VALID"}
@@ -219,7 +273,9 @@ def test_quick_validate_cannot_assert_a_product_and_says_so_in_its_docs() -> Non
 
     assert result.license is None
     assert result.meta.valid is True
-    assert "cannot be asserted" in (type(_client(handler).licenses).quick_validate.__doc__ or "")
+    doc = " ".join((type(_client(handler).licenses).quick_validate.__doc__ or "").split())
+    assert "Not product-bound" in doc
+    assert "validate_by_id" in doc
 
 
 # ----------------------------------------------------------------------------- B5.3
@@ -340,16 +396,32 @@ def test_over_limit_keeps_its_dedicated_error_when_the_rollback_succeeds() -> No
 def test_a_failed_rollback_is_reported_with_both_failures(code: str) -> None:
     handler = _activation_handler({"valid": False, "code": code}, delete_status=500)
 
-    with pytest.raises(ActivationRejected) as caught:
+    with pytest.raises(ActivationRollbackFailed) as caught:
         _client(handler).machines.activate_machine(LICENSE_ID, "fp")
 
     error = caught.value
+    assert isinstance(error, ActivationRejected)  # one `except ActivationRejected` covers both
+    assert error.code == "ACTIVATION_ROLLBACK_FAILED"
+    assert error.rejection_code == code
+    assert code in error.rejection_detail
     assert error.validation_code.value == code
     assert error.machine_id == MACHINE_ID
     assert error.rollback_error is not None
     assert error.__cause__ is error.rollback_error
     assert "ROLLBACK FAILED" in error.detail
     assert str(MACHINE_ID) in error.detail
+
+
+def test_heartbeat_not_started_keeps_the_machine() -> None:
+    # A machine created a moment ago cannot have pinged; rolling back would fail every
+    # activation under a policy that requires heartbeats.
+    calls: list[str] = []
+    handler = _activation_handler({"valid": False, "code": "HEARTBEAT_NOT_STARTED"}, calls=calls)
+
+    machine = _client(handler).machines.activate_machine(LICENSE_ID, "fp")
+
+    assert machine.id == MACHINE_ID
+    assert not any(c.startswith("DELETE") for c in calls)
 
 
 def test_a_network_error_during_validation_is_surfaced_and_deletes_nothing() -> None:

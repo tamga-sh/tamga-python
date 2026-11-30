@@ -11,7 +11,8 @@ on it without importing a dozen classes.
 :class:`LicenseExpired`) are raised only *after* the signature, the payload shape
 and the key/``exp``/``iat`` checks have passed, so ``license`` and ``claims`` on
 them are authentic. An application with a grace period can catch one and keep
-reading the signed limits. Errors raised by earlier steps never expose the
+reading the signed limits. Errors raised by steps 1-6 (signature, encryption, decode,
+shape, key, product/policy) never expose the
 payload.
 """
 

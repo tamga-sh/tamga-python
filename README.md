@@ -86,9 +86,13 @@ and a validation answered by anything on the network path says whatever it likes
    yields a file that never expires — which is exactly right for a site that must keep running
    without reaching Tamga, and exactly wrong for a subscription you want to bound.
 3. **Pin the client to your product**: `TamgaConfig.product_id`. Validation and activation then
-   send `scope.product` *and* check the reply client-side, so a server that drops `scope` (an
-   older one does) cannot make another product's licence validate.
-4. **Verify validation replies**: `response_signing=ResponseSigning(key_set, require=True)`.
+   send `scope.product` *and* check the reply client-side (a reply whose `product_id` is absent
+   *or* different is refused), so a server that drops `scope` (an older one does) cannot make
+   another product's licence validate. Use `validate_by_id` / `validate_by_key`, **not**
+   `quick_validate`: its flat reply carries no `product_id`, so it cannot be product-bound.
+4. **Verify validation replies**: `response_signing=ResponseSigning(key_set, require=True)`. The
+   signature also covers the request body you sent, so a relay cannot strip `scope.fingerprint`
+   / `entitlements` from your request and forward the server's VALID for the unscoped call.
 5. **Gate features on the signed `entitlements` list or signed `metadata`**, never on
    entitlements found under `included`, which are unsigned.
 6. **Use offline proofs v2** with a fresh random nonce in `dataset` and a `max_age`.
@@ -516,15 +520,17 @@ What `verify` checks after the signature, in this order (`LicenseVerifyOptions`)
 |---|---|---|
 | 2 | `require_encrypted` and the file is plain | `EncryptionRequired` (`ENCRYPTION_REQUIRED`) |
 | 5 | plain file embeds a different key than `license_key` (always on, constant time) | `LicenseKeyMismatch` |
-| 6 | signed `exp` passed (60 s skew) / `require_expiry` and none / `iat` ahead of the clock (always on) | `LicenseFileExpired` / `ExpiryRequired` / `FileNotYetValid` |
-| 7 | `expected_product_id` / `expected_policy_ids` | `ProductMismatch` / `PolicyMismatch` |
+| 6 | `expected_product_id` / `expected_policy_ids` | `ProductMismatch` / `PolicyMismatch` |
+| 7 | signed `exp` passed (60 s skew) / `require_expiry` and none / `iat` ahead of the clock (always on) | `LicenseFileExpired` / `ExpiryRequired` / `FileNotYetValid` |
 | 8 | `enforce_license_state` (**on by default**): suspended, or the licence's own `expiry` + 60 s passed | `LicenseSuspended` / `LicenseExpired` |
-| 9 | `required_entitlements` against the signed list; absent list fails closed | `EntitlementsMissing` / `EntitlementsUnavailable` |
+| 9 | `required_entitlements` against the signed list, **exact and case-sensitive** (`"Pro"` does not match a signed `"pro"`, although the online scope matching is case-insensitive); an absent list fails closed | `EntitlementsMissing` / `EntitlementsUnavailable` |
 
 Every one is a `ValueError` carrying a stable `.code`. `LicenseSuspended`, `LicenseExpired` and
 `LicenseFileExpired` carry the verified licence (`exc.license`, `exc.claims`), so an app with a
-grace period can catch them and keep reading the signed limits. Errors from steps 1–5 never expose
-the payload. The verified `LicenseResource` has typed `product_id`, `policy_id`, `owner_id`,
+grace period can catch them and keep reading the signed limits — they are raised only after steps
+1–6 passed, so an expired or suspended file of *another* product or policy is a `ProductMismatch` /
+`PolicyMismatch`, never an error that hands you a foreign licence. Errors from steps 1–6 never
+expose the licence or claims. The verified `LicenseResource` has typed `product_id`, `policy_id`, `owner_id`,
 `group_id`, `environment_id`, `max_*` and `entitlements`, and `.raw` — the whole signed payload —
 so a field added to it later is never lost.
 
@@ -568,8 +574,11 @@ Machine files are format v2 as well:
   `MachineVerifyOptions` adds `require_encrypted`, `require_expiry`, `expected_license_id` and
   `expected_policy_ids`; the machine file carries **no** `product_id`, so bind its product through
   its `.lic` — which is what `verify_license_and_machine` does. The verified `MachineResource`
-  carries `license_id` and `policy_id` (required: their absence is a payload error), `owner_id`,
-  `group_id`, `environment_id` and `.raw`.
+  carries `license_id`, `policy_id`, `owner_id`, `group_id`, `environment_id` and `.raw`. The first
+  two are required (absent is a payload error, never a pass) in `verify_license_and_machine` and
+  whenever you set `expected_license_id` / `expected_policy_ids`; a stand-alone verify without
+  expectations may still see them absent until the server-produced fixtures carry them
+  (`TODO-MACH-IDS`, tracked in the contract).
 - **`meta.exp` is enforced**, sharing `CLOCK_SKEW_TOLERANCE_SECONDS` with the `.lic` path and
   raising `MachineFileExpired` — a subclass of `LicenseFileExpired`, so one `except` clause covers
   both file types. `exp` is optional by design: a checkout made without a `ttl` produces a file
@@ -869,9 +878,10 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
 - **Six `LicenseScope` fields are enforced** — `product`, `policy`, `user`, `environment`,
   `entitlements`, and `fingerprint` — by `validate_by_id` and, as a top-level `scope` member, by
   `validate_by_key`. An older server drops `scope` on `validate-key` silently; the SDK therefore
-  also checks `product`/`policy` against the reply's ids and flips a mismatch to
-  `PRODUCT_SCOPE_MISMATCH`/`POLICY_SCOPE_MISMATCH`. `quick_validate` takes no scope and returns no
-  licence data, so a product pin cannot be asserted on it. `version` and `checksum` are **not** ignored: sending either
+  also checks `product`/`policy` against the reply's ids and flips an absent or different one to
+  `PRODUCT_SCOPE_MISMATCH`/`POLICY_SCOPE_MISMATCH`. `quick_validate` takes no scope and its flat
+  reply carries no licence data, so a product pin cannot be asserted on it — a pinned or scoped
+  client must use `validate_by_id`. `version` and `checksum` are **not** ignored: sending either
   makes the server reject the entire validate call with `422 SCOPE_NOT_SUPPORTED`, so this SDK
   deprecates them and does not put them on the wire.
 - **License entitlements cannot be paginated.** The server ignores `page[after]` on

@@ -20,11 +20,14 @@ from __future__ import annotations
 
 from tamga.client import TamgaClient, TamgaConfig
 from tamga.errors import (
+    ActivationRejected,
+    ActivationRollbackFailed,
     ArtifactDownloadError,
     CheckInNotRequiredError,
     CoreLimitExceededError,
     DatasetInvalidError,
     DiskLimitExceededError,
+    EncryptionRequiredError,
     FingerprintTakenError,
     ForbiddenError,
     InternalServerError,
@@ -40,6 +43,8 @@ from tamga.errors import (
     NotFoundError,
     PidTakenError,
     PresignTtlInvalidError,
+    ResponseSignatureInvalidError,
+    ResponseSignatureMissingError,
     SchemeNotSupportedError,
     SecretKeyMissingError,
     SigningKeyMissingError,
@@ -62,11 +67,14 @@ from tamga.fingerprint import (
 __version__ = "1.1.5"  # x-release-please-version
 
 __all__ = [
+    "ActivationRejected",
+    "ActivationRollbackFailed",
     "ArtifactDownloadError",
     "CheckInNotRequiredError",
     "CoreLimitExceededError",
     "DatasetInvalidError",
     "DiskLimitExceededError",
+    "EncryptionRequiredError",
     "FingerprintComponentError",
     "FingerprintTakenError",
     "ForbiddenError",
@@ -83,6 +91,8 @@ __all__ = [
     "NotFoundError",
     "PidTakenError",
     "PresignTtlInvalidError",
+    "ResponseSignatureInvalidError",
+    "ResponseSignatureMissingError",
     "SchemeNotSupportedError",
     "SecretKeyMissingError",
     "SigningKeyMissingError",

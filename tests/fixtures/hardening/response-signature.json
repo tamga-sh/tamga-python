@@ -1,73 +1,273 @@
 {
+  "version": 2,
   "public_key_b64": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
   "kid": "fa2c5e76886abdef",
   "other_public_key_b64": "2inpWwLgD/oVZFd1+x0roiKhlDOV7qBrlOLAV7e+adA=",
   "expected_product_id": "01936f3e-0000-7000-8000-00000000d001",
   "cases": [
     {
-      "name": "valid",
+      "name": "valid_validate_key_with_body",
       "request": {
         "method": "POST",
         "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
       },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
       "response": {
         "status": 200,
         "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
         "headers": {
           "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
-          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:sxSih98IGWGaOsAg05i5ma4SGdIzLeGBEpEb+0I2ocMy9Qszl1i4W28xL28MnJnxW/G0w7YuQe/24Q+FpX8wBQ==:"
         }
       },
-      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "OK"
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "OK",
+      "outcome": {
+        "verification": "OK",
+        "failed_step": null,
+        "client_scope_assertion": null
+      }
+    },
+    {
+      "name": "valid_validate_by_id_with_body",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate",
+        "body": "{\"meta\":{\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"},\"skip_touch\":false}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": "{\"meta\":{\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"},\"skip_touch\":false}}",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:pQkCSsFCmOZKRLPyYR71QsxTZ2GpipfRkRq7ondH9F8mVLW6FzozZPh87UfExVYmf0HIDgNbixXCW7FLiZEOAg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate\n\"content-digest\";req: sha-256=:Pyn6rMNV8GTizSiz7x/fCrSAFd8KCl3FkmqG6ahrLaM=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "OK",
+      "outcome": {
+        "verification": "OK",
+        "failed_step": null,
+        "client_scope_assertion": null
+      }
+    },
+    {
+      "name": "valid_quick_validate_no_body_flat_reply",
+      "request": {
+        "method": "GET",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate",
+        "body": null,
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": null,
+      "response": {
+        "status": 200,
+        "body": "{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}",
+        "headers": {
+          "Content-Digest": "sha-256=:nrYrYsu5pYmeqqcYpr/y8j2+4uIpsU0IwOQojL1m/po=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:iEv0Xwd0v/7A1Hhx/EGWvLaVf4quMfsRsSB4pENy83smH+y7gVKDVBOaeYl+E8X/3ti+4BmiRpL0x1BiEgxZDw==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:nrYrYsu5pYmeqqcYpr/y8j2+4uIpsU0IwOQojL1m/po=:\n\"@method\";req: GET\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "OK (4-component form; skew is checked against the top-level ts)",
+      "outcome": {
+        "verification": "OK",
+        "failed_step": null,
+        "client_scope_assertion": null
+      }
     },
     {
       "name": "tampered_body_valid_flipped",
       "request": {
         "method": "POST",
         "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
       },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
       "response": {
         "status": 200,
         "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":false,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
         "headers": {
           "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
-          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:sxSih98IGWGaOsAg05i5ma4SGdIzLeGBEpEb+0I2ocMy9Qszl1i4W28xL28MnJnxW/G0w7YuQe/24Q+FpX8wBQ==:"
         }
       },
-      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "RESPONSE_SIGNATURE_INVALID (content-digest mismatch)"
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (content-digest mismatch)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "content_digest",
+        "client_scope_assertion": null
+      }
     },
     {
       "name": "replayed_with_other_request_nonce",
       "request": {
         "method": "POST",
         "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\""
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\""
+        }
       },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
       "response": {
         "status": 200,
         "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
         "headers": {
           "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
-          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:sxSih98IGWGaOsAg05i5ma4SGdIzLeGBEpEb+0I2ocMy9Qszl1i4W28xL28MnJnxW/G0w7YuQe/24Q+FpX8wBQ==:"
         }
       },
-      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "RESPONSE_SIGNATURE_INVALID (nonce mismatch)"
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (nonce mismatch)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "nonce",
+        "client_scope_assertion": null
+      }
     },
     {
       "name": "replayed_on_other_path",
       "request": {
         "method": "POST",
         "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
       },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:sxSih98IGWGaOsAg05i5ma4SGdIzLeGBEpEb+0I2ocMy9Qszl1i4W28xL28MnJnxW/G0w7YuQe/24Q+FpX8wBQ==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (signature does not verify)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "signature",
+        "client_scope_assertion": null
+      }
+    },
+    {
+      "name": "created_far_from_meta_ts",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:XBaW9eeLZJRnFN/wH0BFelratUOx3wy8aca3ZsaCgVKkT+fRVs+WB5B4S6ov7v5stQi7u2nXGQq6PxCEz1DBAQ==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (|created - meta.ts| > 60 s)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "skew",
+        "client_scope_assertion": null
+      }
+    },
+    {
+      "name": "valid_but_other_product",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d999\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:a4n7XWJGVuiOWQpuXTAUHfDpC1DucYwrZ62a82Ke2Z3A/j/c+8R338+jANifJyyrGt6UiPwNyI0WU07Jqs6+Bg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:/r48cPjn+goqvIn2gDoTWhQOMJsAvVbrN6RnMU28qb4=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "signature verifies; with expected product 01936f3e-0000-7000-8000-00000000d001 the SDK reports PRODUCT_SCOPE_MISMATCH",
+      "outcome": {
+        "verification": "OK",
+        "failed_step": null,
+        "client_scope_assertion": "PRODUCT_SCOPE_MISMATCH"
+      }
+    },
+    {
+      "name": "stripped_request_body",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\"}",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:G7pyQ48wG+LDde7syoIOCqFQHKgQI7UCc+SZg9F7w2oJKW4Sl1FZ2TACkoWg2+jCk3UMH3BtY1fmN00sfvv2AQ==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"content-digest\";req: sha-256=:bNx/JDlUox3aFuPVMr5zM4mJmrTjJ/Mi4TdVCE01BbA=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (signed request digest is for a different body than the SDK sent)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "signature",
+        "client_scope_assertion": null
+      }
+    },
+    {
+      "name": "downgrade_4_component_reply_to_request_with_body",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "body": "{\"key\":\"TAMGA-VECTOR-KEY-0001\",\"scope\":{\"product\":\"01936f3e-0000-7000-8000-00000000d001\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}",
+        "headers": {
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+        }
+      },
+      "signed_request_body": null,
       "response": {
         "status": 200,
         "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
@@ -78,45 +278,40 @@
         }
       },
       "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "RESPONSE_SIGNATURE_INVALID (signature does not verify)"
+      "expect": "RESPONSE_SIGNATURE_INVALID (4-component form where the 5-component form is required)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "form",
+        "client_scope_assertion": null
+      }
     },
     {
-      "name": "created_far_from_meta_ts",
+      "name": "five_component_reply_to_request_without_body",
       "request": {
-        "method": "POST",
-        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
-      },
-      "response": {
-        "status": 200,
-        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "method": "GET",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate",
+        "body": null,
         "headers": {
-          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
-          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-          "Signature": "sig1=:fW/gz+dMj37nDS6Y9bhs6EdhGBLsdw7gNKDLQz1NNlqSeBPESyyd5RvDcOfQ3X4cQkkO6+R7y6oIrLh4qwrvCA==:"
+          "Tamga-Accept-Signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
         }
       },
-      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "RESPONSE_SIGNATURE_INVALID (|created - meta.ts| > 60 s)"
-    },
-    {
-      "name": "valid_but_other_product",
-      "request": {
-        "method": "POST",
-        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
-        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
-      },
+      "signed_request_body": "{}",
       "response": {
         "status": 200,
-        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d999\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "body": "{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}",
         "headers": {
-          "Content-Digest": "sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:",
-          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-          "Signature": "sig1=:MYm1B+Hy15b7Vpc8rxDXHnF76K7BrofM0M5u5nmcRAGwuvYBIV8BKXGslNIex8og+uswFmZxoaf87xDkmUE0AA==:"
+          "Content-Digest": "sha-256=:nrYrYsu5pYmeqqcYpr/y8j2+4uIpsU0IwOQojL1m/po=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:XyUz1cpPBXfEZjvrT/ZbMGgI5N1LB3T/WYQyes75qU1niDNGbvOGaN7n+rzclRFx1PWNG0/ONZZV8jXPNQiXDQ==:"
         }
       },
-      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
-      "expect": "signature verifies; with expected product 01936f3e-0000-7000-8000-00000000d001 the SDK reports PRODUCT_SCOPE_MISMATCH"
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:nrYrYsu5pYmeqqcYpr/y8j2+4uIpsU0IwOQojL1m/po=:\n\"@method\";req: GET\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate\n\"content-digest\";req: sha-256=:RBNvo1WzZ4oRRq0W9+hknpT7T8If536DEMBg9hyq/4o=:\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req \"content-digest\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (5-component form where the 4-component form is required)",
+      "outcome": {
+        "verification": "RESPONSE_SIGNATURE_INVALID",
+        "failed_step": "form",
+        "client_scope_assertion": null
+      }
     }
   ]
 }

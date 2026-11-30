@@ -331,6 +331,13 @@ class MachineFile:
         resource, so "expired, fetch a fresh one" stays distinguishable from
         "forged or corrupt".
 
+        The signed ``license_id``/``policy_id`` may be absent from a stand-alone
+        verify that sets no ``expected_license_id``/``expected_policy_ids``
+        (``TODO-MACH-IDS``: this tightens to required once the server-produced
+        fixtures carry them). Setting either expectation — which
+        :func:`tamga.checkout.verify_license_and_machine` always does — makes the
+        matching id required: absent is a payload error, never a pass.
+
         Args:
             public_key: Public key bytes/PEM matching ``scheme``'s algorithm family.
             scheme: The license's signing scheme, driving verifier dispatch.
@@ -510,11 +517,21 @@ class MachineFile:
             public_key, scheme, license_key, fingerprint, reference, opts
         )
 
-        for key in ("license_id", "policy_id"):
-            if not _is_uuid_string(attributes.get(key)):
+        # TODO-MACH-IDS: a stand-alone verify without expectations may leave the ids absent
+        # until the server-produced fixtures are regenerated with them. Whenever the caller
+        # states what it expects (the pair helper always does), an absent id is a payload
+        # error — never a pass. A present id must always be a well-formed UUID.
+        for key, required in (
+            ("license_id", opts.expected_license_id is not None),
+            ("policy_id", opts.expected_policy_ids is not None),
+        ):
+            value = attributes.get(key)
+            if value is None and not required:
+                continue
+            if not _is_uuid_string(value):
                 raise ValueError(
-                    f"malformed machine file: payload's 'data.attributes.{key}' is missing "
-                    "or not a UUID"
+                    f"malformed machine file: payload's 'data.attributes.{key}' is "
+                    f"{'missing or ' if value is None else ''}not a UUID"
                 )
 
         # A plain file's payload is readable, so nothing about it proves it was
@@ -561,10 +578,9 @@ class MachineFile:
 
         Signature, encryption requirement, decrypt, JSON shape, claims, ``exp``.
         Returns ``(data, attributes, claims, parsed_payload)``. Split from
-        :meth:`_verify` so the cryptographic path can be exercised on the
-        server-produced fixtures under ``tests/fixtures/machine_files/``, which
-        predate the signed ``license_id``/``policy_id`` and so cannot pass the
-        full public pipeline (see ``tests/test_machine_file_fixtures.py``).
+        :meth:`_verify` so the id, fingerprint and option checks follow the
+        authenticated stage; ``tests/test_machine_file_fixtures.py`` also reads a
+        fixture's claims through it without tripping the ``iat`` check.
         """
         # Reject up front, before touching any parsing/crypto — never let
         # RSA_2048_JWT_RS256 fall through to a different verifier.

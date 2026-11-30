@@ -378,17 +378,18 @@ class ActivationRejected(TamgaError):
 
     Raised for any verdict other than ``VALID`` — a suspended or expired
     license, a product or policy scope mismatch, a missing entitlement and so
-    on. The machine row that was just created is deleted first, so no seat is
-    held. The over-limit verdicts keep their dedicated
-    :class:`MachineOverLimitError`; this class also covers an over-limit
-    rejection whose rollback itself failed, so that the failed rollback is
-    never swallowed.
+    on, **except** ``HEARTBEAT_NOT_STARTED``, which keeps the machine (a machine
+    created a moment ago cannot have pinged). The machine row that was just
+    created is deleted first, so no seat is held. The over-limit verdicts keep
+    their dedicated :class:`MachineOverLimitError`. If the delete itself fails
+    the error is :class:`ActivationRollbackFailed` instead — a subclass, so one
+    ``except ActivationRejected`` still covers every refusal.
 
     Attributes:
         validation_code: The validation ``meta.code`` that caused the rejection.
         rollback_error: The exception raised while deleting the just-created
-            machine, or ``None`` when the rollback succeeded. When it is set the
-            machine **still holds a seat** and the caller must delete it.
+            machine, or ``None`` when the rollback succeeded. Set only on
+            :class:`ActivationRollbackFailed`.
         machine_id: Id of the machine that was created and should have been
             rolled back.
     """
@@ -408,6 +409,47 @@ class ActivationRejected(TamgaError):
         self.validation_code = validation_code
         self.rollback_error = rollback_error
         self.machine_id = machine_id
+
+
+class ActivationRollbackFailed(ActivationRejected):
+    """``ACTIVATION_ROLLBACK_FAILED`` — the activation was rejected **and** the delete failed.
+
+    The just-created machine **still holds a seat**; ``machine_id`` names it and
+    the caller must delete it. The error carries both failures and swallows
+    neither: the rejection as ``rejection_code`` / ``rejection_detail`` (and
+    ``validation_code``), the delete failure as ``rollback_error`` (also set as
+    ``__cause__``). ``code`` is always ``"ACTIVATION_ROLLBACK_FAILED"``.
+
+    Attributes:
+        rejection_code: The code that caused the rejection (a validation
+            ``meta.code``, or a transport-level code for an untrusted reply).
+        rejection_detail: The human-readable rejection.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int,
+        rejection_code: str,
+        rejection_detail: str,
+        validation_code: ValidationCode,
+        rollback_error: BaseException,
+        machine_id: UUID | None = None,
+    ) -> None:
+        """Build an ``ActivationRollbackFailed``; see the class docstring."""
+        super().__init__(
+            status=status,
+            code="ACTIVATION_ROLLBACK_FAILED",
+            detail=(
+                f"{rejection_detail} — ROLLBACK FAILED ({type(rollback_error).__name__}): the "
+                f"created machine still holds a seat and must be deleted (machine id {machine_id})"
+            ),
+            validation_code=validation_code,
+            rollback_error=rollback_error,
+            machine_id=machine_id,
+        )
+        self.rejection_code = rejection_code
+        self.rejection_detail = rejection_detail
 
 
 class LicenseNotAllowedError(TamgaError):

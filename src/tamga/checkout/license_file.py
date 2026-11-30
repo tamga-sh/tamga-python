@@ -108,10 +108,8 @@ class LicenseFileExpired(OfflineVerificationError):
         exp: The signed ``exp`` claim that failed the check.
         license: The verified license, when raised from a ``.lic`` file, so an
             application with a grace period can keep reading the signed limits.
-            It is ``None`` when the licence does not satisfy the caller's
-            ``expected_product_id``/``expected_policy_ids``: the file's ``exp``
-            is checked first, and a licence of another product must not reach a
-            grace-period handler.
+            Product and policy are checked first, so a licence of another
+            product never reaches a grace-period handler.
         claims: The verified signed claims.
     """
 
@@ -256,8 +254,8 @@ class LicenseFile:
         using ``public_key`` -> base64-decode ``self.enc`` -> if
         ``self.alg == ALG_ENCRYPTED``, derive the AES key with HKDF and
         AES-256-GCM-open the payload -> parse the resulting bytes as
-        ``{"data": <LicenseResource>, "meta": <claims>}`` -> **enforce**
-        ``meta.exp``.
+        ``{"data": <LicenseResource>, "meta": <claims>}`` -> product/policy ->
+        **enforce** ``meta.exp``/``iat``, then the licence's state.
 
         The signature only establishes that the file is authentic. Without the
         expiry check, verifying it would say nothing about whether it is still
@@ -460,20 +458,16 @@ class LicenseFile:
                     "the license file embeds a different license key than the one supplied"
                 )
 
-        # 6. exp / iat.
-        # The file's `exp` is checked before product/policy (B3 order), so an expired file
-        # of another product must not hand its licence to a grace-period handler.
-        _enforce_expiry(
-            claims,
-            reference,
-            license=resource if _product_and_policy_match(resource, opts) else None,
-        )
+        # 6. Product / policy. Before anything that carries the licence: an expired or
+        # suspended file of another product must be PRODUCT_MISMATCH, never an error a
+        # grace-period handler would receive the foreign licence from.
+        _enforce_product_and_policy(resource, opts)
+
+        # 7. exp / iat. From here on the errors carry the (now trusted) licence.
+        _enforce_expiry(claims, reference, license=resource)
         if opts.require_expiry and claims.exp is None:
             raise ExpiryRequired("the license file carries no signed exp and require_expiry is set")
         _enforce_not_before(claims, reference, file_kind="license file")
-
-        # 7. Product / policy.
-        _enforce_product_and_policy(resource, opts)
 
         # 8. Licence state.
         if opts.enforce_license_state:
@@ -767,15 +761,6 @@ def _uuid_of(value: object, what: str) -> UUID:
         return UUID(str(value))
     except ValueError as exc:
         raise ValueError(f"malformed license file: {what} is not a UUID") from exc
-
-
-def _product_and_policy_match(resource: LicenseResource, opts: LicenseVerifyOptions) -> bool:
-    """Whether :func:`_enforce_product_and_policy` would pass, without raising."""
-    try:
-        _enforce_product_and_policy(resource, opts)
-    except OfflineVerificationError:
-        return False
-    return True
 
 
 def _enforce_product_and_policy(resource: LicenseResource, opts: LicenseVerifyOptions) -> None:
