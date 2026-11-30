@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.2.0](https://github.com/tamga-sh/tamga-python/compare/v1.1.5...v1.2.0) (2026-11-30)
+
+
+### Features
+
+* **security:** product-bound verification, signed validation replies and offline proof v2 ([#48](https://github.com/tamga-sh/tamga-python/issues/48)) ([a853e7d](https://github.com/tamga-sh/tamga-python/commit/a853e7d05fe2700df0a1517a0c93b37a07201098))
+
 ## [1.1.5](https://github.com/tamga-sh/tamga-python/compare/v1.1.4...v1.1.5) (2026-11-30)
 
 
