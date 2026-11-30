@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.1.5](https://github.com/tamga-sh/tamga-python/compare/v1.1.4...v1.1.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** refresh locked dependencies and ignore negative Retry-After ([#46](https://github.com/tamga-sh/tamga-python/issues/46)) ([4dac37d](https://github.com/tamga-sh/tamga-python/commit/4dac37dc7a0f719d6e33890b5675367931838fe3))
+
 ## [1.1.4](https://github.com/tamga-sh/tamga-python/compare/v1.1.3...v1.1.4) (2026-09-12)
 
 
