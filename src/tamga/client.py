@@ -2691,20 +2691,27 @@ class AccountsClient:
         changed to select it.
 
         Warning:
+            **Trust anchor.** A key set fetched at runtime is only trustworthy in a
+            backend the vendor controls. An application installed on a customer's
+            machine or site must verify only against keys compiled into its
+            build, and must never merge fetched keys into that set — merging lets
+            a rogue host, a TLS-intercepting proxy or an edited config inject the
+            attacker's own key and sign any licence. Rotation is handled by
+            shipping the new public key in a release *before* rotating, and
+            keeping retired keys in the set. Use this method in vendor backends
+            and in build tooling that produces the pinned list.
+
+        Warning:
             **Answers ``403`` under license-key auth.** The route requires
             ``account.read`` (``accounts/policy.rs:16-18``), which
             ``Role::LicenseToken`` does not hold
             (``shared/authz/mod.rs:241-267``) — and there is no second route
             serving the same resource under a permission it does hold, unlike
             ``policies.get`` and ``licenses.get_policy``. An embedded client
-            authenticating with a license key cannot call this.
-
-            That is not fatal to key rotation, because a key set does not have to
-            arrive over the wire: build one with
-            ``SigningKeySet.from_public_keys([...])`` from keys pinned into your
-            application, or fetched at build time with a privileged token. An
-            offline verifier that only works while it has a network is not
-            offline.
+            authenticating with a license key cannot call this, which is
+            consistent with the rule above: build the key set it verifies
+            against with ``SigningKeySet.from_public_keys([...])`` from keys
+            compiled into your application.
 
         Note:
             **An empty list marks a pre-patch server.** Before the API patch
@@ -2731,6 +2738,14 @@ class AccountsClient:
         Convenience over :meth:`list_signing_keys` — same request, same
         caveats (notably the ``403`` under license-key auth), wrapped for
         ``LicenseFile.verify_with_key_set`` / ``MachineFile.verify_with_key_set``.
+
+        **Trust anchor: use this in a vendor-controlled backend only.** A key set
+        fetched at runtime is only trustworthy there. An application installed on
+        a customer's machine or site must verify only against keys compiled into
+        its build and must never merge fetched keys into that set (a rogue host,
+        a TLS-intercepting proxy or an edited config could inject the attacker's
+        own key and sign any licence). Ship a new public key in a release
+        *before* rotating, and keep retired keys in the set.
 
         Returns:
             The key set. Possibly empty; see :meth:`list_signing_keys`.

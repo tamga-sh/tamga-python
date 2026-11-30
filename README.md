@@ -29,6 +29,8 @@ import tamga
 ## Quickstart
 
 ```python
+from uuid import UUID
+
 from tamga import TamgaClient, TamgaConfig
 from tamga.transport import LicenseAuth
 
@@ -36,6 +38,8 @@ config = TamgaConfig(
     account_id="your-account-id",
     host="api.tamga.sh",
     default_auth=LicenseAuth(key="YOUR-LICENSE-KEY"),
+    # Your product. One account can run several, and a licence of another one must not validate.
+    product_id=UUID("018f2f3a-0000-7000-8000-0000000000d1"),
 )
 
 with TamgaClient(config) as client:
@@ -64,6 +68,123 @@ Runnable end-to-end scripts live in [`examples/`](examples/):
   including disposing of the process row afterwards.
 - [`offline_proof.py`](examples/offline_proof.py) — air-gapped machine proof generation and
   verification.
+
+## Secure integration checklist
+
+A signature proves a file or reply came from *an* account's key. One account runs every product
+on **one** signing key set, so a licence file of your customer's other product verifies in yours,
+and a validation answered by anything on the network path says whatever it likes. Do all six:
+
+1. **Embed the public key set in your build. Never fetch it at run time.** `GET /signing-keys`
+   needs `account.read`, which licence keys do not have, and a set fetched on the customer's
+   machine is only as trustworthy as whoever answered the request (see
+   [Trust anchor](#trust-anchor-keys-compiled-into-the-build) below).
+2. **Verify files with `verify_license_and_machine`**, with `expected_product_id` and
+   `require_encrypted=True`, and a trusted clock. Add `require_expiry=True` too, unless your app
+   deliberately supports perpetual licences offline: the server applies **no** default `ttl` and
+   caps `exp` at the licence's own expiry, so a perpetual licence checked out without a `ttl`
+   yields a file that never expires — which is exactly right for a site that must keep running
+   without reaching Tamga, and exactly wrong for a subscription you want to bound.
+3. **Pin the client to your product**: `TamgaConfig.product_id`. Validation and activation then
+   send `scope.product` *and* check the reply client-side, so a server that drops `scope` (an
+   older one does) cannot make another product's licence validate.
+4. **Verify validation replies**: `response_signing=ResponseSigning(key_set, require=True)`.
+5. **Gate features on the signed `entitlements` list or signed `metadata`**, never on
+   entitlements found under `included`, which are unsigned.
+6. **Use offline proofs v2** with a fresh random nonce in `dataset` and a `max_age`.
+
+```python
+import secrets
+import time
+from uuid import UUID
+
+from tamga import TamgaClient, TamgaConfig
+from tamga.checkout import (
+    LicenseVerifyOptions,
+    OfflineVerificationError,
+    SigningKeySet,
+    verify_license_and_machine,
+)
+from tamga.proof import verify_offline_proof_v2
+from tamga.response_signing import ResponseSigning
+from tamga.transport import LicenseAuth
+
+# 1. Compiled into the build. Keep retired keys; ship a new key in a release BEFORE rotating.
+KEY_SET = SigningKeySet.from_public_keys(
+    ["CURRENT+ACCOUNT+PUBLIC+KEY+BASE64=", "PREVIOUS+ACCOUNT+PUBLIC+KEY+BASE64="]
+)
+PRODUCT_ID = UUID("018f2f3a-0000-7000-8000-0000000000d1")  # YOUR product
+
+# 3 + 4. Product-pinned client with signed validation replies required.
+config = TamgaConfig(
+    account_id="your-account-id",
+    host="api.tamga.sh",
+    default_auth=LicenseAuth(key="YOUR-LICENSE-KEY"),
+    product_id=PRODUCT_ID,
+    response_signing=ResponseSigning(key_set=KEY_SET, require=True),
+)
+
+
+def trusted_now() -> int:
+    """Replace with a time source the user cannot wind back (a server timestamp, a TPM...)."""
+    return int(time.time())
+
+
+def open_licence(license_pem: str, machine_pem: str, license_key: str, fingerprint: str):
+    """2 + 5. Verify both files together and read only signed fields."""
+    options = LicenseVerifyOptions(
+        expected_product_id=PRODUCT_ID,
+        require_encrypted=True,
+        require_expiry=True,  # drop only if you deliberately support perpetual offline licences
+        required_entitlements=["export"],  # signed list; fails closed on an older server
+    )
+    try:
+        verified = verify_license_and_machine(
+            license_pem, machine_pem, license_key, fingerprint, KEY_SET, options, now=trusted_now()
+        )
+    except OfflineVerificationError as exc:
+        # Authentic but not acceptable: wrong product, suspended, expired, missing entitlement...
+        # `exc.code` is the stable name, e.g. "PRODUCT_MISMATCH". Subclasses carrying a verified
+        # licence (`LicenseExpired`, `LicenseSuspended`) expose it as `exc.license`.
+        raise
+    return verified.license.license  # a LicenseResource: .product_id, .max_machines, .entitlements
+
+
+def check_proof(client: TamgaClient, machine_id: UUID, account_id: UUID, fingerprint: str):
+    """6. Challenge with a nonce, then accept only a fresh proof that echoes it."""
+    nonce = {"nonce": secrets.token_urlsafe(24)}
+    proof = client.machines.generate_offline_proof(machine_id, nonce)
+    if proof.proof_v2 is None:
+        raise RuntimeError("the server predates proof v2; refusing to fall back to the v1x0 proof")
+    return verify_offline_proof_v2(
+        proof.proof_v2,
+        KEY_SET,
+        account_id=account_id,
+        machine_id=machine_id,
+        fingerprint=fingerprint,
+        max_age=300,
+        product_id=PRODUCT_ID,
+        dataset=nonce,
+        now=trusted_now(),
+    )
+```
+
+`generate_offline_proof` needs a privileged token (a licence key gets `403`), so run it in your
+backend and hand the proof string to the verifier. Everything else in the example runs inside the
+customer's application with a licence key.
+
+### Trust anchor: keys compiled into the build
+
+- A key set fetched at run time (`client.accounts.signing_key_set()` / `list_signing_keys()`) is
+  only trustworthy **in a backend the vendor controls**.
+- An application installed on a customer's machine or site must verify **only** against keys
+  compiled into its build, and must **never merge fetched keys into that set**. Merging lets a
+  rogue host, a TLS-intercepting proxy or an edited config inject the attacker's own key and sign
+  any licence.
+- Rotation is handled by shipping the new public key in a release *before* rotating, and keeping
+  retired keys in the set.
+- On `UnknownSigningKeyError` a client app does **not** fetch the set again: it asks the user to
+  update the application. (Re-fetching is fine in a vendor backend.)
 
 ## Auth transports
 
@@ -340,13 +461,22 @@ one fails too, the server is unreachable and no credential would have helped.
 ## Offline verification
 
 `.lic` license files and machine files verify entirely offline once the account's public key is
-embedded in your application — no network round-trip per check.
+embedded in your application — no network round-trip per check. **Start from
+[`verify_license_and_machine`](#secure-integration-checklist)**; the single-file calls below are
+the building blocks it uses.
+
+> ⚠️ A verified signature says the file was issued by *an* account key, not that it is *your
+> product's* licence or still in force. Always pass `expected_product_id`
+> (`LicenseVerifyOptions`), and set `require_encrypted=True` — a plain `.lic` embeds the licence
+> key in readable base64.
 
 ```python
-from tamga.checkout.license_file import LicenseFile, LicenseFileExpired
+from tamga.checkout import LicenseFile, LicenseVerifyOptions
+from tamga.checkout.license_file import LicenseFileExpired
 
 # The account's raw 32-byte Ed25519 public key, embedded in your application.
 ACCOUNT_PUBLIC_KEY = b"...32 bytes..."
+OPTIONS = LicenseVerifyOptions(expected_product_id=PRODUCT_ID, require_encrypted=True)
 
 with TamgaClient(config) as client:
     checkout = client.licenses.check_out(license_id, ttl=86_400)
@@ -354,7 +484,9 @@ with TamgaClient(config) as client:
 
     license_file = LicenseFile.parse(checkout.certificate)
     try:
-        license_resource = license_file.verify(ACCOUNT_PUBLIC_KEY)
+        license_resource = license_file.verify(
+            ACCOUNT_PUBLIC_KEY, license_key="YOUR-LICENSE-KEY", options=OPTIONS
+        )
     except LicenseFileExpired as exc:
         print("license file expired at unix timestamp", exc.exp)
     else:
@@ -362,20 +494,39 @@ with TamgaClient(config) as client:
 ```
 
 Pass `as_bytes=True` to use the `GET` variant instead, which returns the raw `.lic` bytes with no
-surrounding metadata. For an encrypted checkout, supply the license key so the AES key can be
-derived, and use `verify_with_claims` when you want the signed `jti` (replay detection) or `kid`
-(key rotation):
+surrounding metadata. Under licence-key auth `check_out` is **encrypted by default** (the server
+refuses a plain file to a licence-key bearer with `422 ENCRYPTION_REQUIRED`). Supply the license
+key so the AES key can be derived, and use `verify_with_claims` when you want the signed `jti`
+(replay detection) or `kid` (key rotation):
 
 ```python
-encrypted = client.licenses.check_out(license_id, encrypt=True, ttl=86_400)
+encrypted = client.licenses.check_out(license_id, ttl=86_400)  # encrypt=True under a licence key
 assert not isinstance(encrypted, bytes)
 
 license_resource, claims = LicenseFile.parse(encrypted.certificate).verify_with_claims(
-    ACCOUNT_PUBLIC_KEY,
-    license_key="YOUR-LICENSE-KEY",
+    ACCOUNT_PUBLIC_KEY, license_key="YOUR-LICENSE-KEY", options=OPTIONS
 )
 print(claims.iat, claims.exp, claims.jti, claims.kid)
+print(license_resource.product_id, license_resource.policy_id, license_resource.max_machines)
 ```
+
+What `verify` checks after the signature, in this order (`LicenseVerifyOptions`):
+
+| Step | Check | Error (`.code`) |
+|---|---|---|
+| 2 | `require_encrypted` and the file is plain | `EncryptionRequired` (`ENCRYPTION_REQUIRED`) |
+| 5 | plain file embeds a different key than `license_key` (always on, constant time) | `LicenseKeyMismatch` |
+| 6 | signed `exp` passed (60 s skew) / `require_expiry` and none / `iat` ahead of the clock (always on) | `LicenseFileExpired` / `ExpiryRequired` / `FileNotYetValid` |
+| 7 | `expected_product_id` / `expected_policy_ids` | `ProductMismatch` / `PolicyMismatch` |
+| 8 | `enforce_license_state` (**on by default**): suspended, or the licence's own `expiry` + 60 s passed | `LicenseSuspended` / `LicenseExpired` |
+| 9 | `required_entitlements` against the signed list; absent list fails closed | `EntitlementsMissing` / `EntitlementsUnavailable` |
+
+Every one is a `ValueError` carrying a stable `.code`. `LicenseSuspended`, `LicenseExpired` and
+`LicenseFileExpired` carry the verified licence (`exc.license`, `exc.claims`), so an app with a
+grace period can catch them and keep reading the signed limits. Errors from steps 1–5 never expose
+the payload. The verified `LicenseResource` has typed `product_id`, `policy_id`, `owner_id`,
+`group_id`, `environment_id`, `max_*` and `entitlements`, and `.raw` — the whole signed payload —
+so a field added to it later is never lost.
 
 > ⚠️ **Compatibility break: license files must be format v2.** `alg` must be
 > `base64+ed25519+v2` or `aes-256-gcm+ed25519+v2`; every v1-issued `.lic` file is rejected with a
@@ -399,8 +550,8 @@ try:
     machine, claims = machine_file.verify_with_claims(
         ACCOUNT_PUBLIC_KEY,
         LicenseScheme.ED25519_SIGN,  # from the license, never from the file's own `alg`
-        license_key="YOUR-LICENSE-KEY",  # encrypted files only
-        fingerprint=THIS_MACHINE_FINGERPRINT,  # encrypted files only
+        license_key="YOUR-LICENSE-KEY",  # encrypted files
+        fingerprint=THIS_MACHINE_FINGERPRINT,  # decrypts an encrypted file; compared on a plain one
     )
 except MachineFileExpired as exc:
     ...  # authentic but lapsed -> check out a fresh one; `exc.exp` says when
@@ -412,6 +563,13 @@ Machine files are format v2 as well:
 - **`alg` carries the mandatory `+v2` suffix** — `base64+ed25519+v2`,
   `aes-256-gcm+rsa-pss-sha256+v2`, and the six other combinations of encoding prefix and signing
   suffix. A file without it is rejected with no fallback, for the same reason a v1 `.lic` is.
+- **A fingerprint you pass is always compared** with the signed one, plain file or encrypted
+  (`FingerprintMismatch`). A plain `.mach` otherwise copies to any number of machines.
+  `MachineVerifyOptions` adds `require_encrypted`, `require_expiry`, `expected_license_id` and
+  `expected_policy_ids`; the machine file carries **no** `product_id`, so bind its product through
+  its `.lic` — which is what `verify_license_and_machine` does. The verified `MachineResource`
+  carries `license_id` and `policy_id` (required: their absence is a payload error), `owner_id`,
+  `group_id`, `environment_id` and `.raw`.
 - **`meta.exp` is enforced**, sharing `CLOCK_SKEW_TOLERANCE_SECONDS` with the `.lic` path and
   raising `MachineFileExpired` — a subclass of `LicenseFileExpired`, so one `except` clause covers
   both file types. `exp` is optional by design: a checkout made without a `ttl` produces a file
@@ -421,7 +579,15 @@ Machine files are format v2 as well:
   base64-encoded halves, not the single `base64(nonce ‖ ciphertext ‖ tag)` blob a `.lic` uses.
   The signature covers the whole `enc` string, so verification happens before the split.
 
-`src/tamga/proof.py::ProofResult.verify` covers the lighter air-gapped machine offline proof.
+### Offline proofs
+
+`generate_offline_proof` returns a `ProofResult` with `proof_v2` (Ed25519, bound to a time, the
+licence and its product, and to a verifier-chosen `dataset` nonce) next to the legacy v1x0 proof.
+Verify `proof_v2` with `tamga.proof.verify_offline_proof_v2` — see the checklist above; `max_age`
+is required (pass `MAX_AGE_UNLIMITED` to say so explicitly). `ProofResult.verify` (v1x0) is
+**deprecated**: it has no time and no licence or product binding, so one proof verifies forever.
+Use a fresh random `dataset` per request — a static one such as `{"checked_at": "startup"}` makes
+every proof replayable.
 
 ### Surviving a signing-key rotation
 
@@ -430,7 +596,8 @@ rotation is still authentic — but verified against the single current key it f
 the error a forgery produces, and the caller cannot tell "my keys are stale" from "refuse this
 customer". Every signed file already names the key that signed it, in the `kid` claim.
 
-Verify against a **key set** instead of one key, and the two outcomes separate:
+Verify against a **key set** instead of one key, and the two outcomes separate. The set must be
+**compiled into your build** (see [Trust anchor](#trust-anchor-keys-compiled-into-the-build)):
 
 ```python
 from cryptography.exceptions import InvalidSignature
@@ -442,32 +609,31 @@ from tamga.checkout import (
     SigningKeyNotPublishedError,
 )
 
-# Either fetch the account's published key set (needs `account.read` — see below) ...
-with TamgaClient(config) as client:
-    key_set = client.accounts.signing_key_set()
-
-# ... or pin the keys into your application, which works with no network at all:
-# Keep the old keys — that is the point.
+# Pinned into the application at build time. Keep the old keys — that is the point.
 key_set = SigningKeySet.from_public_keys(
     ["CURRENT+ACCOUNT+PUBLIC+KEY+BASE64=", "PREVIOUS+ACCOUNT+PUBLIC+KEY+BASE64="]
 )
 
 try:
-    verified = LicenseFile.parse(certificate).verify_with_key_set(key_set)
+    verified = LicenseFile.parse(certificate).verify_with_key_set(
+        key_set, license_key="YOUR-LICENSE-KEY", options=OPTIONS
+    )
 except SigningKeyNotPublishedError:
     # Narrower, so it goes first: the signing account has no published key at
     # all, so no key set can ever verify this file. A server-side fix, and
     # refetching the key set will not help.
     ...
 except UnknownSigningKeyError as exc:
-    # NOT a forgery: the file names key `exc.kid`, which we do not hold.
-    # Refresh the key set or ship an update.
+    # NOT a forgery: the file names key `exc.kid`, which this build does not hold. In an
+    # installed app, tell the user to update the application. Do NOT fetch a set at run time and
+    # merge it in. (Only a vendor-controlled backend may re-fetch.)
     ...
 except InvalidSignature:
     # The key it names IS in the set and the signature still fails. Forged.
     ...
 else:
     print(verified.license.id, verified.claims.jti, verified.key.kid)
+    print(verified.raw_payload["meta"])  # the whole signed payload
     if verified.key.is_retired:
         # Authentic, but issued before the last rotation — due a fresh checkout.
         ...
@@ -484,10 +650,11 @@ key, so no other scheme has a rotation to survive.
 
 Three things worth knowing about `client.accounts.list_signing_keys()` / `signing_key_set()`:
 
-- **It answers `403` under license-key auth.** The route needs `account.read`, which a license
-  credential does not hold, and there is no license-scoped alternative route. An embedded client
-  doing offline verification is precisely the one that cannot call it — pin the keys instead. An
-  offline verifier that only works while it has a network is not offline.
+- **It answers `403` under license-key auth**, and must not be used by an installed application
+  anyway. The route needs `account.read`, which a license credential does not hold. Fetching and
+  merging keys at run time hands the trust anchor to whoever answers the request — a rogue host, a
+  TLS-intercepting proxy, an edited config — so installed apps pin their keys at build time. The
+  fetch methods exist for **vendor backends and build tooling** (to produce the pinned list).
 - **An empty result marks a pre-patch server.** Since the API patch every account publishes its
   active key from creation and existing accounts were backfilled at startup; before it, the key
   table was written only by a rotation. Files stamped with `key_id("")` come from that era and are
@@ -510,12 +677,27 @@ it.
   (`src/tamga/crypto/hkdf.py::derive_machine_file_key`), so a machine file only decrypts on the
   machine it was issued for. The former zero-pad/truncate license-file transform was **removed,
   not deprecated** — the module that implemented it no longer exists.
-- **Signed expiry is enforced, not advisory.** Format v2 moves `iat`/`exp`/`jti`/`kid` inside the
-  signed bytes, and `src/tamga/checkout/license_file.py::LicenseFile.verify` rejects an expired
-  file with `LicenseFileExpired` using a deliberately small 60-second clock-skew tolerance
-  (`CLOCK_SKEW_TOLERANCE_SECONDS`). The client's clock is under the attacker's control, so pass
+- **The file's signed `exp` and the licence's own `expiry` are two different checks.** Format v2
+  moves `iat`/`exp`/`jti`/`kid` inside the signed bytes, and
+  `src/tamga/checkout/license_file.py::LicenseFile.verify` rejects a file past its `exp` with
+  `LicenseFileExpired` using a deliberately small 60-second clock-skew tolerance
+  (`CLOCK_SKEW_TOLERANCE_SECONDS`). That is the *file's* lifetime: the server caps it at the
+  licence expiry but applies no default `ttl`, so a perpetual licence's file has no `exp` at all.
+  The licence's own `expiry` and `suspended` flag are enforced separately by
+  `enforce_license_state` (on by default), which also covers an older server that issues an `exp`
+  beyond the licence's expiry. A file issued in the future (`iat` ahead of the clock) is refused
+  as `FileNotYetValid`. The client's clock is under the attacker's control, so pass
   `verify(..., now=<server-supplied timestamp>)` if you are defending against a rewound clock.
   `LicenseFile.is_expired()` reads the *unsigned* `expiry` metadata and is advisory only.
+- **Secrets never print.** `BearerAuth`, `BasicAuth`, `LicenseAuth`, `QueryParamAuth`,
+  `TamgaConfig`, `TamgaClient` and `LicenseResource` redact the credential in `repr`/`str`
+  (`***`), and a transport error raised by this SDK has its query string and the request's
+  credentials stripped (query-param auth puts the credential in the URL; prefer a header
+  transport). Redaction is display-only: `resource.attributes["key"]` still holds the key.
+- **Validation replies can be signed and checked.** `TamgaConfig.response_signing` asks the three
+  validation endpoints to sign their reply (RFC 9421 subset, Ed25519) and refuses any that does
+  not verify; with `require=True` an unsigned reply is refused too. Only 2xx replies are checked.
+  The digest covers the bytes on the wire, so signed requests send `Accept-Encoding: identity`.
 - **Signatures cover `enc`'s base64 string, not its decoded bytes.** Both file types sign
   `enc.encode("ascii")` (`src/tamga/checkout/license_file.py::LicenseFile.verify`). It is the
   easiest thing to get backwards when reimplementing verification.
@@ -559,6 +741,10 @@ it.
   purpose: `InvalidSignature` (not authentic), `InvalidTag` (authentic but decryption failed),
   `LicenseFileExpired` (authentic but expired), `ValueError` (malformed input that never reached
   a cryptographic operation).
+- **`activate_machine` never fails open.** After creating the machine it validates (with your
+  `scope` and `TamgaConfig.product_id`) and keeps the seat only on `VALID`; any other verdict
+  deletes the machine and raises, and a failed delete is reported with both failures
+  (`ActivationRejected.rollback_error`) instead of swallowed.
 - **`except TamgaError:` catches everything raised against the server.** That includes
   `MachineOverLimitError` from `activate_machine`, which reports a licence at its machine / core /
   memory / disk limit. It also subclasses `ValueError`, deliberately and permanently, because both
@@ -680,7 +866,11 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
   `require_heartbeat`) and `TOO_MANY_USERS` are reachable since the API patch; none is an
   over-limit code. Per-member reachability is documented in `src/tamga/models/validation.py`.
 - **Six `LicenseScope` fields are enforced** — `product`, `policy`, `user`, `environment`,
-  `entitlements`, and `fingerprint`. `version` and `checksum` are **not** ignored: sending either
+  `entitlements`, and `fingerprint` — by `validate_by_id` and, as a top-level `scope` member, by
+  `validate_by_key`. An older server drops `scope` on `validate-key` silently; the SDK therefore
+  also checks `product`/`policy` against the reply's ids and flips a mismatch to
+  `PRODUCT_SCOPE_MISMATCH`/`POLICY_SCOPE_MISMATCH`. `quick_validate` takes no scope and returns no
+  licence data, so a product pin cannot be asserted on it. `version` and `checksum` are **not** ignored: sending either
   makes the server reject the entire validate call with `422 SCOPE_NOT_SUPPORTED`, so this SDK
   deprecates them and does not put them on the wire.
 - **License entitlements cannot be paginated.** The server ignores `page[after]` on

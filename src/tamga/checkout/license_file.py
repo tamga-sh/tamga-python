@@ -374,7 +374,10 @@ class LicenseFile:
                 the empty key — the signing account published none at all, and
                 refetching will not help.
             tamga.checkout.key_set.UnknownSigningKeyError: If the file names a
-                key the set does not hold. **Not a forgery** — refresh the set.
+                key the set does not hold. **Not a forgery** — update the
+                application so its compiled-in key set holds the new key. Do not
+                fetch a set at runtime and merge it in; only a vendor backend
+                may re-fetch.
             cryptography.exceptions.InvalidSignature: If the key the file names
                 *is* in the set and the signature still fails. This one really
                 does mean forged or corrupt.

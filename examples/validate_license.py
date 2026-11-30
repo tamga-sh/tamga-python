@@ -1,7 +1,11 @@
-"""Validate a license by key, and by ID with a scope.
+"""Validate a license by key, and by ID with a scope, pinned to your product.
+
+The client is pinned to this application's product (`TamgaConfig.product_id`), which is merged
+into every validation's `scope.product` and checked against the reply client-side. One account
+can run several products, so without it a licence of another product validates here.
 
 Run:
-    TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_LICENSE_KEY=... \
+    TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_LICENSE_KEY=... TAMGA_PRODUCT_ID=... \
         python examples/validate_license.py
 """
 
@@ -18,9 +22,12 @@ def main() -> None:
     account_id = os.environ["TAMGA_ACCOUNT_ID"]
     host = os.environ.get("TAMGA_HOST", "api.tamga.sh")
     license_key = os.environ["TAMGA_LICENSE_KEY"]
+    product_id = UUID(os.environ["TAMGA_PRODUCT_ID"])
 
-    with TamgaClient(TamgaConfig(account_id=account_id, host=host)) as client:
-        # 1. Validate by key — no scope support on this endpoint.
+    config = TamgaConfig(account_id=account_id, host=host, product_id=product_id)
+    with TamgaClient(config) as client:
+        # 1. Validate by key. The pinned product goes out as `scope.product`, and a licence of
+        #    another product comes back valid=False with PRODUCT_SCOPE_MISMATCH.
         result = client.licenses.validate_by_key(license_key)
         print("validate_by_key:", result.meta.code, result.meta.detail)
 
@@ -33,8 +40,7 @@ def main() -> None:
         #    license — this is the anti-key-sharing check). `version` and
         #    `checksum` are deprecated and never sent: the server rejects the
         #    whole call with 422 SCOPE_NOT_SUPPORTED if either is present.
-        product_id = os.environ.get("TAMGA_PRODUCT_ID")
-        scope = LicenseScope(product=UUID(product_id)) if product_id else None
+        scope = LicenseScope(entitlements=["export"])  # the pinned product is merged in
         scoped_result = client.licenses.validate_by_id(
             result.license.id, scope=scope, skip_touch=True
         )
@@ -44,7 +50,8 @@ def main() -> None:
         #    embedded license resource. Note the server skips the
         #    `last_validated_at` write if the request carries an `Origin`
         #    header (this SDK never sends one, but a proxy might), and the
-        #    response looks identical either way.
+        #    response looks identical either way. It takes no scope and returns no
+        #    licence data, so the product pin cannot be asserted on it.
         quick_result = client.licenses.quick_validate(result.license.id)
         print("quick_validate:", quick_result.meta.code, quick_result.meta.valid)
 

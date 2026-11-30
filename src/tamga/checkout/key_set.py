@@ -6,28 +6,38 @@ signed last month, before the account rotated its signing key, is authentic and
 its license may well still be valid — but against the current key it fails with
 exactly the error a forgery produces. The caller cannot tell "my key set is
 stale" from "this file was tampered with", and the two call for opposite
-responses: fetch the key set or ship an update, versus refuse the customer.
+responses: ship an update (or, in a vendor backend, fetch the set), versus refuse the
+customer.
 Every signed file already names the key that signed it, in the ``kid`` claim
 ``LicenseFileClaims`` has always parsed and nothing has ever used.
+
+**Trust anchor: keys compiled into the build.** A key set fetched at runtime is
+only trustworthy in a backend the vendor controls. An application installed on a
+customer's machine or site must verify only against public keys compiled into
+its build, and must **never merge fetched keys into that set**: merging lets a
+rogue host, a TLS-intercepting proxy or an edited config inject the attacker's
+own key and sign any licence. Rotation is handled by shipping the new public key
+in a release *before* rotating, and keeping retired keys in the set. Do not
+treat "pinned in the binary" and "fetched from ``/signing-keys``" as equivalent
+options for a client app; only the first is one.
 
 **Where the keys come from.** ``GET /v1/accounts/{account_id}/signing-keys``
 publishes an account's whole key history, retired keys included
 (``list_signing_keys.rs``) — reachable through
-``TamgaClient.accounts.signing_key_set()``. But that route needs
-``account.read``, which ``Role::LicenseToken`` does not hold
-(``shared/authz/mod.rs:241-267``), so an embedded client authenticating with a
-license key gets ``403`` — and that client is precisely the one doing offline
-verification. :meth:`SigningKeySet.from_public_keys` therefore takes public keys
-directly, so a set can be pinned into a binary, shipped in a config file, or
-handed over by a build step that used a privileged token.
+``TamgaClient.accounts.signing_key_set()`` for vendor backends and build tooling.
+That route needs ``account.read``, which ``Role::LicenseToken`` does not hold
+(``shared/authz/mod.rs:241-267``), so a client authenticating with a license key
+gets ``403`` — and that client is precisely the one doing offline verification.
+:meth:`SigningKeySet.from_public_keys` therefore takes public keys directly: pin
+them into the binary at build time, from a build step that used a privileged
+token.
 
 **An empty set marks a pre-patch server, not a healthy steady state.** Before
 the API patch ``account_signing_keys`` was written only by ``rotate_ed25519``,
 so an account that had never rotated had no rows and the endpoint answered
 ``{"data": []}``; the patched server publishes every account's key from
 creation and backfills existing accounts at startup. Pin the account's
-published key with ``SigningKey.ed25519(...)`` when the endpoint is not
-reachable under your credential (see ``TamgaClient.accounts``), and
+published key with ``SigningKey.ed25519(...)`` (see ``TamgaClient.accounts``), and
 verification works before and after any rotation.
 
 **Order of operations, and why it is this way round.** The obvious
@@ -121,8 +131,10 @@ class UnknownSigningKeyError(SigningKeyError):
     key is simply absent: a set fetched before the last rotation, a pinned key
     that has since been superseded, or a key an operator deleted outright (which
     is how a *compromised* key is retired, and which does invalidate every
-    legitimate file signed with it). Refetch the key set — or ship one — before
-    treating the file as suspect.
+    legitimate file signed with it). In an installed application the remedy is to
+    update the application so its compiled-in key set holds the new key — do
+    **not** fetch a set at runtime and merge it in (see the module docstring).
+    Re-fetching is only appropriate in a vendor-controlled backend.
 
     Never raised while the named key is present: a file whose ``kid`` matches a
     key in the set and still fails verification raises
@@ -164,7 +176,7 @@ class SigningKeyNotPublishedError(UnknownSigningKeyError):
     """The file was signed by an account that has published no signing key at all.
 
     A distinguishable case rather than a generic unknown ``kid``, because the
-    remedy is a different one and refetching the key set will never help. The
+    remedy is a different one and no key set, fetched or pinned, will ever help. The
     file's claim is exactly
     :data:`tamga.crypto.ed25519.UNBACKFILLED_ACCOUNT_KEY_ID` — SHA-256 of the
     empty string — which the server emits whenever ``account.ed25519_public_key``
@@ -261,8 +273,11 @@ class SigningKeySet:
     def from_public_keys(cls, public_keys: Iterable[str]) -> SigningKeySet:
         """Build a set from public keys the caller holds, deriving each ``kid`` locally.
 
-        The offline path: no network access, and no need to be told each key's
-        id, since the id is a pure function of the key. Each entry is marked
+        **This is the trust anchor for an installed application**: pass keys
+        compiled into the build, keep the retired ones, and never merge keys
+        fetched at runtime into the result (a rogue host or a TLS-intercepting
+        proxy could inject its own). No network access, and no need to be told
+        each key's id, since the id is a pure function of the key. Each entry is marked
         ``ACTIVE_STATUS``, which nothing in verification reads.
 
         **Strict, unlike the constructor**, and for the opposite reason: a key

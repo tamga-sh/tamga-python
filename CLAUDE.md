@@ -35,7 +35,8 @@ src/tamga/
 │                         #   components/processes/entitlements/policies/releases/
 │                         #   artifacts) + all endpoint methods + the two heartbeat schedulers
 ├── transport.py          # httpx wiring, 5 auth transports, header handling, URL builders
-├── proof.py               # offline proof payload build + verify
+├── proof.py               # offline proof v1x0 (deprecated) + verify_offline_proof_v2
+├── response_signing.py     # signed validation replies (RFC 9421 subset, Ed25519)
 ├── fingerprint.py          # canonicalise caller-chosen machine components (pure)
 ├── errors.py               # TamgaError hierarchy, JSON:API error envelope parsing
 ├── models/
@@ -56,7 +57,10 @@ src/tamga/
 └── checkout/
     ├── key_set.py         # SigningKeySet + kid selection (survives a signing-key rotation)
     ├── license_file.py    # .lic parse + verify pipeline (format v2, enforces signed exp)
-    └── machine_file.py    # machine-file parse + multi-scheme verify pipeline
+    ├── machine_file.py    # machine-file parse + multi-scheme verify pipeline
+    ├── options.py         # LicenseVerifyOptions / MachineVerifyOptions
+    ├── errors.py          # OfflineVerificationError family (stable .code each)
+    └── pair.py            # verify_license_and_machine — the recommended entry point
 ```
 
 **Vertical-ish grouping, not one flat client.** `TamgaClient` exposes `.licenses`, `.machines`,
@@ -302,6 +306,40 @@ individually; see `.github/workflows/ci.yml` for the exact order
   independent SHA-256 implementation, not by any SDK) and shared across all eight ports; read
   their `_spec` block before touching the algorithm. `<US>` in the file's `canonical` strings is a
   display placeholder for the real U+001F byte.
+
+### 2026-11 security hardening (read before touching verification)
+
+- **Verified != yours.** One account has one signing key set shared by all its products, so a
+  signature only proves "some product of this account". `LicenseVerifyOptions.expected_product_id`,
+  `TamgaConfig.product_id` and the client-side scope assertion (`_assert_scope`) are the
+  defences; do not weaken any of them, and keep the assertion even though the server enforces
+  `scope` (an old server drops it silently on `validate-key`).
+- **Check order is contract (B3).** signature → `require_encrypted` → decrypt → payload shape
+  (`product_id`/`policy_id`; machine: `license_id`/`policy_id`) → plain-file key compare →
+  `exp`/`require_expiry`/`iat` → product/policy → licence state → entitlements. Errors before the
+  state step never expose the payload. `enforce_license_state` defaults to **on**.
+- **The server-produced machine-file fixtures predate the signed ids**, so the public pipeline
+  rejects them; `tests/test_machine_file_fixtures.py` drives the crypto stages through
+  `MachineFile._verify_signed` and asserts the public rejection separately. Do not "fix" it by
+  making the ids optional; ask for regenerated fixtures instead.
+- **Trust anchor.** Installed apps verify only against keys compiled into the build and never
+  merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
+  tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client
+  apps (README, docstrings and `tests/test_trust_anchor_docs.py` pin the wording).
+- **`exp` has no server default.** `meta.exp = min(now+ttl, licence.expiry)`; with neither it is
+  absent and the file never expires on purpose (perpetual on-prem licences). Do not describe a
+  server default ttl anywhere; `require_expiry` is the app's choice.
+- **`activate_machine` rolls back on any non-`VALID` verdict** and reports a failed rollback
+  (`ActivationRejected.rollback_error`) instead of swallowing it. A network error while
+  validating is not a verdict and deletes nothing.
+- **Signed validation replies** are requested and verified in `_request_with_retry` only, for 2xx
+  replies of the three validation endpoints, with `Accept-Encoding: identity` so the digest covers
+  the signed bytes. The nonce factory is injectable (`ResponseSigning.nonce_factory`) for the
+  vectors in `tests/fixtures/hardening/`.
+- **Secrets never print.** Auth dataclasses are `repr=False` with a redacting `__repr__`;
+  `LicenseResource.__repr__` redacts `attributes["key"]`; `LicenseFile.enc`/`MachineFile.enc` are
+  `repr=False` (a plain `.lic` `enc` is base64 of the key). Transport errors are re-raised
+  scrubbed of query strings and credentials (`_send`).
 
 ### Server behaviour this SDK has to match
 
@@ -559,7 +597,7 @@ wrong — these replace it.
   documents it as *no update is available to you*, never "you are up to date" — there is no
   client-side way to separate them and there should not be. A **suspended** license is a distinct
   `403` (`:77-81`), not an ambiguous `204`. An older note here claimed the endpoint 500s and
-  forbade building against it — that was wrong. RFC 9421 response signing genuinely is dead code.
+  forbade building against it — that was wrong. Response signing (RFC 9421 subset) was dead code on the old server; the 2026-11 contract makes the validation endpoints sign on request — see the hardening gotchas below.
   **The artifact routes are no longer walled off** — see the next bullet; the note that said they
   were is stale as of `tamga-api@e6d317b`.
 - **Artifacts are readable and downloadable with a licence key — as of `tamga-api@e6d317b`.**

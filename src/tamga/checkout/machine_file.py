@@ -457,7 +457,10 @@ class MachineFile:
             tamga.checkout.key_set.SigningKeyNotPublishedError: If the file names
                 the empty key — the signing account published none at all.
             tamga.checkout.key_set.UnknownSigningKeyError: If the file names a key
-                the set does not hold. **Not a forgery** — refresh the set.
+                the set does not hold. **Not a forgery** — update the
+                application so its compiled-in key set holds the new key (a
+                vendor backend may re-fetch; an installed app must not merge
+                fetched keys).
             cryptography.exceptions.InvalidSignature: If the key the file names is
                 in the set and the signature still fails.
             MachineFileExpired: If the file is authentic but its signed ``exp``
