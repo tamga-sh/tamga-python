@@ -324,21 +324,132 @@ class MeterLimitExceededError(TamgaError):
 
 
 class LicenseSuspendedError(TamgaError):
-    """401 ``LICENSE_SUSPENDED`` — the license is suspended, so the credential is refused.
+    """``LICENSE_SUSPENDED`` — the license is suspended.
 
-    Distinct from the ``ValidationCode.SUSPENDED`` validation result: this one
-    fails at the auth gate, before any endpoint logic runs.
+    Two server paths share the code. ``401`` is the auth gate refusing the
+    credential before any endpoint logic runs. ``422`` is a check-out (licence
+    file, machine file) or offline-proof request refused for a suspended
+    license. Read ``status`` to tell them apart.
+
+    Distinct from the ``ValidationCode.SUSPENDED`` validation result.
     """
 
 
 class LicenseExpiredError(TamgaError):
-    """401 ``LICENSE_EXPIRED`` — expired license under ``expiration_strategy: REVOKE_ACCESS``.
+    """``LICENSE_EXPIRED`` — expired license under ``expiration_strategy: REVOKE_ACCESS``.
 
-    Only ``REVOKE_ACCESS`` refuses the credential outright;
+    ``401`` from the auth gate, or ``422`` from a check-out / offline-proof
+    request for an expired license. Only ``REVOKE_ACCESS`` refuses outright;
     ``RESTRICT_ACCESS``/``MAINTAIN_ACCESS``/``ALLOW_ACCESS`` still
     authenticate an expired license and report expiry through the validation
     ``meta.code`` instead.
     """
+
+
+class EncryptionRequiredError(TamgaError):
+    """422 ``ENCRYPTION_REQUIRED`` — a plain file was requested but only encrypted ones are issued.
+
+    The server answers it for ``encrypt=false`` when the bearer is a licence
+    key, or the policy has ``encrypted = true``. Vendor tokens may still ask
+    for plain files unless the policy forbids it.
+    """
+
+
+class ResponseSignatureInvalidError(TamgaError):
+    """``RESPONSE_SIGNATURE_INVALID`` — a signed validation response failed verification.
+
+    Raised client-side, never by the server. The response is **not** returned:
+    a verdict whose signature does not verify must not be acted on or cached.
+    ``status`` is the HTTP status of the response that failed; ``detail`` names
+    the step that failed and never echoes the response body.
+    """
+
+
+class ResponseSignatureMissingError(TamgaError):
+    """``RESPONSE_SIGNATURE_MISSING`` — signatures are required and the response carried none.
+
+    Raised client-side when ``ResponseSigning.require`` is set. An attacker who
+    can strip headers would otherwise downgrade every response to unverified.
+    """
+
+
+class ActivationRejected(TamgaError):
+    """``activate_machine`` was refused by the post-create validation verdict.
+
+    Raised for any verdict other than ``VALID`` — a suspended or expired
+    license, a product or policy scope mismatch, a missing entitlement and so
+    on, **except** ``HEARTBEAT_NOT_STARTED``, which keeps the machine (a machine
+    created a moment ago cannot have pinged). The machine row that was just
+    created is deleted first, so no seat is held. The over-limit verdicts keep
+    their dedicated :class:`MachineOverLimitError`. If the delete itself fails
+    the error is :class:`ActivationRollbackFailed` instead — a subclass, so one
+    ``except ActivationRejected`` still covers every refusal.
+
+    Attributes:
+        validation_code: The validation ``meta.code`` that caused the rejection.
+        rollback_error: The exception raised while deleting the just-created
+            machine, or ``None`` when the rollback succeeded. Set only on
+            :class:`ActivationRollbackFailed`.
+        machine_id: Id of the machine that was created and should have been
+            rolled back.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int,
+        code: str,
+        detail: str,
+        validation_code: ValidationCode,
+        rollback_error: BaseException | None = None,
+        machine_id: UUID | None = None,
+    ) -> None:
+        """Build an ``ActivationRejected``; see the class docstring for the attributes."""
+        super().__init__(status=status, code=code, detail=detail)
+        self.validation_code = validation_code
+        self.rollback_error = rollback_error
+        self.machine_id = machine_id
+
+
+class ActivationRollbackFailed(ActivationRejected):
+    """``ACTIVATION_ROLLBACK_FAILED`` — the activation was rejected **and** the delete failed.
+
+    The just-created machine **still holds a seat**; ``machine_id`` names it and
+    the caller must delete it. The error carries both failures and swallows
+    neither: the rejection as ``rejection_code`` / ``rejection_detail`` (and
+    ``validation_code``), the delete failure as ``rollback_error`` (also set as
+    ``__cause__``). ``code`` is always ``"ACTIVATION_ROLLBACK_FAILED"``.
+
+    Attributes:
+        rejection_code: The code that caused the rejection (a validation
+            ``meta.code``, or a transport-level code for an untrusted reply).
+        rejection_detail: The human-readable rejection.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int,
+        rejection_code: str,
+        rejection_detail: str,
+        validation_code: ValidationCode,
+        rollback_error: BaseException,
+        machine_id: UUID | None = None,
+    ) -> None:
+        """Build an ``ActivationRollbackFailed``; see the class docstring."""
+        super().__init__(
+            status=status,
+            code="ACTIVATION_ROLLBACK_FAILED",
+            detail=(
+                f"{rejection_detail} — ROLLBACK FAILED ({type(rollback_error).__name__}): the "
+                f"created machine still holds a seat and must be deleted (machine id {machine_id})"
+            ),
+            validation_code=validation_code,
+            rollback_error=rollback_error,
+            machine_id=machine_id,
+        )
+        self.rejection_code = rejection_code
+        self.rejection_detail = rejection_detail
 
 
 class LicenseNotAllowedError(TamgaError):
@@ -451,6 +562,7 @@ _CODE_TO_EXCEPTION: dict[str, type[TamgaError]] = {
     "LICENSE_SUSPENDED": LicenseSuspendedError,
     "LICENSE_EXPIRED": LicenseExpiredError,
     "LICENSE_NOT_ALLOWED": LicenseNotAllowedError,
+    "ENCRYPTION_REQUIRED": EncryptionRequiredError,
 }
 
 

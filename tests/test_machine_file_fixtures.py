@@ -30,6 +30,7 @@ from tamga.checkout.machine_file import (
     MachineFile,
     MachineFileExpired,
 )
+from tamga.checkout.options import MachineVerifyOptions
 from tamga.errors import SchemeNotSupportedError
 from tamga.models.machine import HeartbeatStatus
 from tamga.models.policy import LicenseScheme
@@ -85,13 +86,22 @@ def _secrets(name: str) -> dict[str, Any]:
 
 
 def _claims(name: str) -> Any:
-    """Read the signed claims back without tripping the expiry check."""
-    _, claims = _parse(name).verify_with_claims(
+    """Read the signed claims back without tripping the expiry or the `iat` sanity check.
+
+    A public `verify` at `now=0` would be refused as clock rollback (the file was issued
+    "in the future"), so the claims come from the authenticated stage that runs before it.
+    """
+    entry = _entry(name)
+    secrets = _secrets(name)
+    _, _, claims, _ = _parse(name)._verify_signed(
         _public_key(name),
         _scheme(name),
-        now=BEFORE_ANY_FIXTURE_WAS_ISSUED,
-        **_secrets(name),
+        secrets.get("license_key"),
+        secrets.get("fingerprint"),
+        BEFORE_ANY_FIXTURE_WAS_ISSUED,
+        MachineVerifyOptions(),
     )
+    assert claims.kid == entry["kid"]
     return claims
 
 
@@ -357,3 +367,40 @@ def test_another_fixtures_public_key_fails_verification(name: str) -> None:
     other = next(n for n in ALL_FIXTURES if _entry(n)["kid"] != _entry(name)["kid"])
     with pytest.raises(InvalidSignature):
         _parse(name).verify(_public_key(other), _scheme(name), **_secrets(name))
+
+
+# -- TODO-MACH-IDS ---------------------------------------------------------------------
+# These certificates came out of the server's encoder and carry no `license_id` or
+# `policy_id`. A stand-alone verify without expectations still opens them (above); the
+# moment the caller states what it expects, an absent id is a payload error, never a pass.
+# When the fixtures are regenerated with the ids, the stand-alone case tightens too.
+
+
+@pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
+def test_legacy_fixtures_are_refused_when_a_license_is_expected(name: str) -> None:
+    claims = _claims(name)
+    with pytest.raises(ValueError, match="license_id"):
+        _parse(name).verify(
+            _public_key(name),
+            _scheme(name),
+            now=claims.iat,
+            options=MachineVerifyOptions(
+                expected_license_id="018f2f3a-0000-7000-8000-0000000000a1"
+            ),
+            **_secrets(name),
+        )
+
+
+@pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
+def test_legacy_fixtures_are_refused_when_a_policy_is_expected(name: str) -> None:
+    claims = _claims(name)
+    with pytest.raises(ValueError, match="policy_id"):
+        _parse(name).verify(
+            _public_key(name),
+            _scheme(name),
+            now=claims.iat,
+            options=MachineVerifyOptions(
+                expected_policy_ids=["018f2f3a-0000-7000-8000-0000000000c1"]
+            ),
+            **_secrets(name),
+        )

@@ -169,7 +169,14 @@ def test_a_fetched_key_set_verifies_a_file_signed_before_the_rotation(
 
     body = {"data": [_publish(active_private, "active"), _publish(retired_private, "retired")]}
     payload = {
-        "data": {"id": "018f2f3a-0000-7000-8000-000000000030", "type": "licenses"},
+        "data": {
+            "id": "018f2f3a-0000-7000-8000-000000000030",
+            "type": "licenses",
+            "attributes": {
+                "product_id": "018f2f3a-0000-7000-8000-0000000000d1",
+                "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
+            },
+        },
         "meta": {"iat": 1767225600, "jti": "j", "kid": body["data"][1]["id"]},
     }
     enc = base64.b64encode(json.dumps(payload).encode()).decode("ascii")

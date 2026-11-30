@@ -13,6 +13,23 @@ hold is reported as such instead of as a forgery.
 
 from __future__ import annotations
 
+from tamga.checkout.errors import (
+    EncryptionRequired,
+    EntitlementsMissing,
+    EntitlementsUnavailable,
+    ExpiryRequired,
+    FileNotYetValid,
+    FingerprintMismatch,
+    LicenseExpired,
+    LicenseKeyMismatch,
+    LicenseMismatch,
+    LicenseSuspended,
+    OfflineVerificationError,
+    PolicyMismatch,
+    ProductMismatch,
+    ProofNotYetValid,
+    ProofTooOld,
+)
 from tamga.checkout.key_set import (
     NoUsableSigningKeyError,
     SigningKeyError,
@@ -21,12 +38,35 @@ from tamga.checkout.key_set import (
     SigningKeySet,
     UnknownSigningKeyError,
 )
-from tamga.checkout.license_file import LicenseFile, VerifiedLicenseFile
-from tamga.checkout.machine_file import MachineFile, VerifiedMachineFile
+from tamga.checkout.license_file import LicenseFile, LicenseFileExpired, VerifiedLicenseFile
+from tamga.checkout.machine_file import MachineFile, MachineFileExpired, VerifiedMachineFile
+from tamga.checkout.options import LicenseVerifyOptions, MachineVerifyOptions
+from tamga.checkout.pair import VerifiedLicenseAndMachine, verify_license_and_machine
 from tamga.crypto.ed25519 import UNBACKFILLED_ACCOUNT_KEY_ID, key_id
 from tamga.models.signing_key import SigningKey
 
 __all__ = [
+    "EncryptionRequired",
+    "EntitlementsMissing",
+    "EntitlementsUnavailable",
+    "ExpiryRequired",
+    "FileNotYetValid",
+    "FingerprintMismatch",
+    "LicenseExpired",
+    "LicenseFileExpired",
+    "LicenseKeyMismatch",
+    "LicenseMismatch",
+    "LicenseSuspended",
+    "LicenseVerifyOptions",
+    "MachineFileExpired",
+    "MachineVerifyOptions",
+    "OfflineVerificationError",
+    "PolicyMismatch",
+    "ProductMismatch",
+    "ProofNotYetValid",
+    "ProofTooOld",
+    "VerifiedLicenseAndMachine",
+    "verify_license_and_machine",
     "UNBACKFILLED_ACCOUNT_KEY_ID",
     "LicenseFile",
     "MachineFile",

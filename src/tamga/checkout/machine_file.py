@@ -85,11 +85,20 @@ the caller-supplied ``scheme`` — never used to select a verifier.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
 from tamga.checkout._envelope import b64decode_strict, parse_certificate_envelope
+from tamga.checkout.errors import (
+    EncryptionRequired,
+    ExpiryRequired,
+    FingerprintMismatch,
+    LicenseMismatch,
+    PolicyMismatch,
+)
 from tamga.checkout.key_set import (
     SigningKeyNotApplicableError,
     SigningKeySet,
@@ -98,9 +107,15 @@ from tamga.checkout.key_set import (
 from tamga.checkout.license_file import (
     LicenseFileClaims,
     LicenseFileExpired,
+    _constant_time_equals,
     _enforce_expiry,
+    _enforce_not_before,
+    _is_uuid_string,
     _parse_claims,
+    _reference_time,
+    _uuid_of,
 )
+from tamga.checkout.options import MachineVerifyOptions, normalize_uuids
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
 from tamga.crypto.ecdsa import verify_p256
 from tamga.crypto.ed25519 import verify as ed25519_verify
@@ -175,9 +190,9 @@ class MachineFileExpired(LicenseFileExpired):
     which file expired.
     """
 
-    def __init__(self, exp: int) -> None:
+    def __init__(self, exp: int, *, claims: LicenseFileClaims | None = None) -> None:
         """Initialize with the signed ``exp`` claim (Unix timestamp) that failed the check."""
-        super().__init__(exp, file_kind="machine file")
+        super().__init__(exp, file_kind="machine file", claims=claims)
 
 
 def _validate_alg(alg: str) -> tuple[str, str]:
@@ -235,6 +250,11 @@ class VerifiedMachineFile:
     claims: LicenseFileClaims
     key: SigningKey
 
+    @property
+    def raw_payload(self) -> dict[str, Any]:
+        """The verified, decrypted payload exactly as signed (``{"data": ..., "meta": ...}``)."""
+        return self.machine.raw if self.machine.raw is not None else {}
+
 
 @dataclass(frozen=True)
 class MachineFile:
@@ -250,7 +270,7 @@ class MachineFile:
             RSA/ECDSA-flavored equivalent. Always carries the ``+v2`` marker.
     """
 
-    enc: str
+    enc: str = field(repr=False)
     sig: bytes
     alg: str
 
@@ -288,6 +308,8 @@ class MachineFile:
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
+        *,
+        options: MachineVerifyOptions | None = None,
     ) -> MachineResource:
         """Run the full verification pipeline and return the embedded machine.
 
@@ -309,18 +331,30 @@ class MachineFile:
         resource, so "expired, fetch a fresh one" stays distinguishable from
         "forged or corrupt".
 
+        The signed ``license_id``/``policy_id`` may be absent from a stand-alone
+        verify that sets no ``expected_license_id``/``expected_policy_ids``
+        (``TODO-MACH-IDS``: this tightens to required once the server-produced
+        fixtures carry them). Setting either expectation — which
+        :func:`tamga.checkout.verify_license_and_machine` always does — makes the
+        matching id required: absent is a payload error, never a pass.
+
         Args:
             public_key: Public key bytes/PEM matching ``scheme``'s algorithm family.
             scheme: The license's signing scheme, driving verifier dispatch.
                 Must come from an authenticated response, never from this
                 file's own ``alg`` — see the module docstring.
             license_key: Required only if the file is encrypted.
-            fingerprint: Required only if the file is encrypted.
+            fingerprint: Required if the file is encrypted. When given for a plain
+                file it is compared with the signed ``attributes.fingerprint``
+                and a mismatch raises
+                :class:`~tamga.checkout.errors.FingerprintMismatch` — a plain
+                ``.mach`` otherwise copies to any number of machines.
             now: Current Unix timestamp, used for the ``exp`` check. Defaults
                 to the system clock. Pass a server-supplied timestamp instead
                 if you are defending against a user winding their clock back
                 to revive an expired file — the same escape hatch
                 ``LicenseFile.verify`` offers, for the same reason.
+            options: Acceptance rules (:class:`~tamga.checkout.options.MachineVerifyOptions`).
 
         Returns:
             The verified, embedded ``MachineResource``. Note its
@@ -343,7 +377,7 @@ class MachineFile:
                 ``license_key``/``fingerprint`` was supplied, or the payload
                 is malformed / missing its signed ``meta`` claims.
         """
-        machine, _ = self._verify(public_key, scheme, license_key, fingerprint, now)
+        machine, _ = self._verify(public_key, scheme, license_key, fingerprint, now, options)
         return machine
 
     def verify_with_claims(
@@ -353,6 +387,8 @@ class MachineFile:
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
+        *,
+        options: MachineVerifyOptions | None = None,
     ) -> tuple[MachineResource, LicenseFileClaims]:
         """As :meth:`verify`, also returning the signed claims.
 
@@ -367,13 +403,14 @@ class MachineFile:
             license_key: Required only if the file is encrypted.
             fingerprint: Required only if the file is encrypted.
             now: Current Unix timestamp; see :meth:`verify`.
+            options: Acceptance rules; see :meth:`verify`.
 
         Returns:
             ``(machine, claims)`` — the verified ``MachineResource`` and the
             signed ``iat``/``exp``/``jti``/``kid`` claims that travelled
             inside the signature.
         """
-        return self._verify(public_key, scheme, license_key, fingerprint, now)
+        return self._verify(public_key, scheme, license_key, fingerprint, now, options)
 
     def verify_with_key_set(
         self,
@@ -382,6 +419,8 @@ class MachineFile:
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
+        *,
+        options: MachineVerifyOptions | None = None,
     ) -> VerifiedMachineFile:
         """As :meth:`verify_with_claims`, against a key set instead of one key.
 
@@ -408,6 +447,7 @@ class MachineFile:
             license_key: Required only if the file is encrypted.
             fingerprint: Required only if the file is encrypted.
             now: Current Unix timestamp; see :meth:`verify`.
+            options: Acceptance rules; see :meth:`verify`.
 
         Returns:
             The verified machine, its signed claims, and the key it verified
@@ -424,7 +464,10 @@ class MachineFile:
             tamga.checkout.key_set.SigningKeyNotPublishedError: If the file names
                 the empty key — the signing account published none at all.
             tamga.checkout.key_set.UnknownSigningKeyError: If the file names a key
-                the set does not hold. **Not a forgery** — refresh the set.
+                the set does not hold. **Not a forgery** — update the
+                application so its compiled-in key set holds the new key (a
+                vendor backend may re-fetch; an installed app must not merge
+                fetched keys).
             cryptography.exceptions.InvalidSignature: If the key the file names is
                 in the set and the signature still fails.
             MachineFileExpired: If the file is authentic but its signed ``exp``
@@ -452,7 +495,9 @@ class MachineFile:
             lambda public_key: ed25519_verify(public_key, message_bytes, self.sig),
             lambda: self._unverified_kid(license_key, fingerprint),
         )
-        machine, claims = self._verify(public_key_bytes, scheme, license_key, fingerprint, now)
+        machine, claims = self._verify(
+            public_key_bytes, scheme, license_key, fingerprint, now, options
+        )
         return VerifiedMachineFile(machine=machine, claims=claims, key=key)
 
     def _verify(
@@ -462,8 +507,81 @@ class MachineFile:
         license_key: str | None,
         fingerprint: str | None,
         now: int | None,
+        options: MachineVerifyOptions | None = None,
     ) -> tuple[MachineResource, LicenseFileClaims]:
         """Shared verification pipeline behind :meth:`verify`/:meth:`verify_with_claims`."""
+        opts = options if options is not None else MachineVerifyOptions()
+        reference = _reference_time(now)
+
+        data, attributes, claims, parsed = self._verify_signed(
+            public_key, scheme, license_key, fingerprint, reference, opts
+        )
+
+        # TODO-MACH-IDS: a stand-alone verify without expectations may leave the ids absent
+        # until the server-produced fixtures are regenerated with them. Whenever the caller
+        # states what it expects (the pair helper always does), an absent id is a payload
+        # error — never a pass. A present id must always be a well-formed UUID.
+        for key, required in (
+            ("license_id", opts.expected_license_id is not None),
+            ("policy_id", opts.expected_policy_ids is not None),
+        ):
+            value = attributes.get(key)
+            if value is None and not required:
+                continue
+            if not _is_uuid_string(value):
+                raise ValueError(
+                    f"malformed machine file: payload's 'data.attributes.{key}' is "
+                    f"{'missing or ' if value is None else ''}not a UUID"
+                )
+
+        # A plain file's payload is readable, so nothing about it proves it was
+        # issued for *this* machine: compare the signed fingerprint. (An encrypted
+        # file already proved it by decrypting under the fingerprint-derived key;
+        # comparing again costs nothing and keeps one rule for both.)
+        if fingerprint is not None and not _constant_time_equals(
+            str(attributes.get("fingerprint", "")), fingerprint
+        ):
+            raise FingerprintMismatch(
+                "the machine file is bound to a different fingerprint than the one supplied"
+            )
+
+        machine = _machine_from(data, attributes, raw=parsed)
+
+        if opts.require_expiry and claims.exp is None:
+            raise ExpiryRequired("the machine file carries no signed exp and require_expiry is set")
+        _enforce_not_before(claims, reference, file_kind="machine file")
+
+        if opts.expected_license_id is not None:
+            expected = _uuid_of(opts.expected_license_id, "expected_license_id")
+            if _uuid_of(attributes.get("license_id"), "license_id") != expected:
+                raise LicenseMismatch("the machine file belongs to a different license")
+        allowed = normalize_uuids(opts.expected_policy_ids)
+        if (
+            allowed is not None
+            and _uuid_of(attributes.get("policy_id"), "policy_id") not in allowed
+        ):
+            raise PolicyMismatch(
+                "the machine file is under a policy that is not in expected_policy_ids"
+            )
+        return machine, claims
+
+    def _verify_signed(
+        self,
+        public_key: bytes,
+        scheme: LicenseScheme,
+        license_key: str | None,
+        fingerprint: str | None,
+        reference: int,
+        opts: MachineVerifyOptions,
+    ) -> tuple[dict[str, Any], dict[str, Any], LicenseFileClaims, dict[str, Any]]:
+        """Authenticate the file and enforce its signed ``exp``: everything before the id checks.
+
+        Signature, encryption requirement, decrypt, JSON shape, claims, ``exp``.
+        Returns ``(data, attributes, claims, parsed_payload)``. Split from
+        :meth:`_verify` so the id, fingerprint and option checks follow the
+        authenticated stage; ``tests/test_machine_file_fixtures.py`` also reads a
+        fixture's claims through it without tripping the ``iat`` check.
+        """
         # Reject up front, before touching any parsing/crypto — never let
         # RSA_2048_JWT_RS256 fall through to a different verifier.
         verifier = _VERIFIERS.get(scheme)
@@ -496,12 +614,11 @@ class MachineFile:
         if not verifier(public_key, message_bytes, self.sig):
             raise InvalidSignature("machine file signature verification failed")
 
+        if opts.require_encrypted and enc_prefix != _ENC_PREFIX_ENCRYPTED:
+            raise EncryptionRequired("a plain machine file was refused: require_encrypted is set")
+
         plaintext = self._decode_payload(enc_prefix, license_key, fingerprint)
 
-        # SECURITY/robustness: same class of gap as license_file.py's verify()
-        # -- without this wrapping, a malformed plaintext leaks a raw
-        # json.JSONDecodeError/KeyError instead of a documented ValueError.
-        # Found via audit; see tests/test_checkout_hardening.py.
         try:
             parsed = json.loads(plaintext)
         except json.JSONDecodeError as exc:
@@ -510,27 +627,12 @@ class MachineFile:
             data = parsed["data"]
         except (KeyError, TypeError) as exc:
             raise ValueError("malformed machine file: payload is missing the 'data' key") from exc
-        # Without this, a `data` that is a list/string reaches `data.get(...)`
-        # below and raises AttributeError -- outside every documented `Raises:`
-        # on verify(). Found by the security-reviewer pass.
         if not isinstance(data, dict):
             raise ValueError("malformed machine file: payload's 'data' is not a JSON object")
 
-        # The signature only establishes that the file is authentic. Without
-        # this, verifying it would say nothing about whether it is still
-        # valid — the v1 behaviour format v2 exists to close.
         claims = _parse_claims(parsed, file_kind="machine file")
-        _enforce_expiry(claims, now, expired_error=MachineFileExpired)
+        _enforce_expiry(claims, reference, expired_error=MachineFileExpired)
 
-        # Same class of gap as the `data` check above, which the first pass
-        # only closed halfway: `data["id"]` below is a bare subscript, so a
-        # payload without it raises KeyError, and an `attributes` that is
-        # present but not an object raises AttributeError from `.get`. Both
-        # are outside every documented `Raises:` on verify()/
-        # verify_with_claims(), so a caller written as the documented
-        # `except (ValueError, MachineFileExpired):` misses the rejection
-        # entirely. Only reachable behind a valid signature, so not a bypass —
-        # a contract gap. Found by the mandatory security-reviewer pass.
         if "id" not in data:
             raise ValueError("malformed machine file: payload's 'data' is missing 'id'")
         attributes = data.get("attributes")
@@ -540,34 +642,7 @@ class MachineFile:
             raise ValueError(
                 "malformed machine file: payload's 'data.attributes' is not a JSON object"
             )
-
-        # SECURITY/robustness: an unrecognized heartbeat_status (a future
-        # server-side addition, or any value not yet modeled) must not crash
-        # verify() with an uncaught ValueError after the signature has
-        # already passed -- fall back the same lenient way
-        # models/policy.py's OverageStrategy/HeartbeatResurrectionStrategy
-        # already handle DENY_ACCESS/NO_RESURRECTION. Found via audit; see
-        # tests/test_checkout_hardening.py.
-        raw_heartbeat_status = attributes.get("heartbeat_status", "NOT_STARTED")
-        try:
-            heartbeat_status = HeartbeatStatus(raw_heartbeat_status)
-        except ValueError:
-            heartbeat_status = HeartbeatStatus.NOT_STARTED
-
-        machine = MachineResource(
-            id=data["id"],
-            fingerprint=attributes.get("fingerprint", ""),
-            name=attributes.get("name"),
-            ip=attributes.get("ip"),
-            hostname=attributes.get("hostname"),
-            platform=attributes.get("platform"),
-            cores=attributes.get("cores"),
-            memory=attributes.get("memory"),
-            disk=attributes.get("disk"),
-            metadata=attributes.get("metadata", {}) or {},
-            heartbeat_status=heartbeat_status,
-        )
-        return machine, claims
+        return data, attributes, claims, parsed
 
     def _decode_payload(
         self, enc_prefix: str, license_key: str | None, fingerprint: str | None
@@ -609,7 +684,7 @@ class MachineFile:
         # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
         # payload that will not decrypt. Not a bare `except`: anything else here
         # is a bug worth surfacing rather than an unreadable `kid`.
-        except (ValueError, InvalidTag):
+        except (ValueError, InvalidTag, RecursionError):
             return None
 
     def _decrypt(self, license_key: str | None, fingerprint: str | None) -> bytes:
@@ -646,3 +721,43 @@ class MachineFile:
             )
         key = derive_machine_file_key(license_key, fingerprint)
         return aes_gcm_decrypt(key, nonce, ciphertext_and_tag)
+
+
+def _optional_uuid(value: object) -> UUID | None:
+    if value is None:
+        return None
+    return UUID(str(value))
+
+
+def _machine_from(
+    data: dict[str, Any], attributes: dict[str, Any], *, raw: dict[str, Any]
+) -> MachineResource:
+    """Build the verified ``MachineResource``, keeping every signed id and the raw payload."""
+    raw_heartbeat_status = attributes.get("heartbeat_status", "NOT_STARTED")
+    try:
+        heartbeat_status = HeartbeatStatus(raw_heartbeat_status)
+    except ValueError:
+        heartbeat_status = HeartbeatStatus.NOT_STARTED
+
+    try:
+        return MachineResource(
+            id=data["id"],
+            fingerprint=attributes.get("fingerprint", ""),
+            name=attributes.get("name"),
+            ip=attributes.get("ip"),
+            hostname=attributes.get("hostname"),
+            platform=attributes.get("platform"),
+            cores=attributes.get("cores"),
+            memory=attributes.get("memory"),
+            disk=attributes.get("disk"),
+            metadata=attributes.get("metadata", {}) or {},
+            heartbeat_status=heartbeat_status,
+            license_id=_optional_uuid(attributes.get("license_id")),
+            policy_id=_optional_uuid(attributes.get("policy_id")),
+            owner_id=_optional_uuid(attributes.get("owner_id")),
+            group_id=_optional_uuid(attributes.get("group_id")),
+            environment_id=_optional_uuid(attributes.get("environment_id")),
+            raw=raw,
+        )
+    except ValueError as exc:
+        raise ValueError("malformed machine file: an id attribute is not a UUID") from exc

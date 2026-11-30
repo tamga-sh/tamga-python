@@ -30,7 +30,12 @@ LICENSE_DATA = {
     "data": {
         "id": "018f2f3a-0000-7000-8000-000000000030",
         "type": "licenses",
-        "attributes": {"key": "TEST-LICENSE-KEY-0000-1111-2222-3333", "status": "ACTIVE"},
+        "attributes": {
+            "key": "TEST-LICENSE-KEY-0000-1111-2222-3333",
+            "status": "ACTIVE",
+            "product_id": "018f2f3a-0000-7000-8000-0000000000d1",
+            "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
+        },
     },
     # Format v2 puts the claims inside the signed bytes. A payload without
     # them is a v1 file and no longer verifies.

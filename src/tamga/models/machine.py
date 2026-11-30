@@ -84,6 +84,9 @@ class HeartbeatStatus(str, Enum):
 class MachineResource:
     """A machine activated against a license.
 
+    A machine out of a verified ``.mach`` file always carries ``license_id`` and
+    ``policy_id`` (the server signs them); online responses may omit them.
+
     Attributes:
         id: Resource UUID.
         fingerprint: Unique within the policy's machine-uniqueness scope —
@@ -116,6 +119,13 @@ class MachineResource:
         last_check_out_at: When a machine file was last checked out.
         created: Creation timestamp.
         updated: Last-update timestamp.
+        license_id: The owning licence.
+        policy_id: The governing policy.
+        owner_id: The owning user, if any.
+        group_id: The owning group, if any.
+        environment_id: The environment, if any.
+        raw: The whole verified payload (``{"data": ..., "meta": ...}``) when
+            this machine came out of a verified ``.mach`` file, else ``None``.
     """
 
     id: UUID
@@ -134,6 +144,12 @@ class MachineResource:
     last_check_out_at: datetime | None = None
     created: datetime | None = None
     updated: datetime | None = None
+    license_id: UUID | None = None
+    policy_id: UUID | None = None
+    owner_id: UUID | None = None
+    group_id: UUID | None = None
+    environment_id: UUID | None = None
+    raw: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -215,17 +231,17 @@ class MachineFileResource:
             passing the license's own ``scheme``.
         algorithm: An encryption prefix (``base64`` or ``aes-256-gcm``) plus
             a signing suffix (``ed25519``, ``rsa-sha256``,
-            ``rsa-pss-sha256``, or ``ecdsa-p256``), e.g.
-            ``"aes-256-gcm+ecdsa-p256"``. Unlike license files, machine
-            files carry no ``+v2`` suffix — see
+            ``rsa-pss-sha256``, or ``ecdsa-p256``) and the mandatory ``+v2``
+            marker, e.g. ``"aes-256-gcm+ecdsa-p256+v2"`` — see
             ``tamga.checkout.machine_file.VALID_ALGORITHMS``.
         includes: Always ``[]`` today, same caveat as license checkout.
-        ttl: TTL in seconds, as requested. Metadata only.
-        expiry: Computed expiry timestamp. Metadata only.
+        ttl: TTL in seconds, as requested. Echoed outside the signature; the
+            enforced copy is the signed ``exp`` claim.
+        expiry: Computed expiry timestamp, same caveat as ``ttl``.
         issued: Issuance timestamp.
     """
 
-    certificate: str
+    certificate: str = field(repr=False)
     algorithm: str
     includes: list[Any]
     ttl: int | None

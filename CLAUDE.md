@@ -35,7 +35,8 @@ src/tamga/
 │                         #   components/processes/entitlements/policies/releases/
 │                         #   artifacts) + all endpoint methods + the two heartbeat schedulers
 ├── transport.py          # httpx wiring, 5 auth transports, header handling, URL builders
-├── proof.py               # offline proof payload build + verify
+├── proof.py               # offline proof v1x0 (deprecated) + verify_offline_proof_v2
+├── response_signing.py     # signed validation replies (RFC 9421 subset, Ed25519)
 ├── fingerprint.py          # canonicalise caller-chosen machine components (pure)
 ├── errors.py               # TamgaError hierarchy, JSON:API error envelope parsing
 ├── models/
@@ -56,7 +57,10 @@ src/tamga/
 └── checkout/
     ├── key_set.py         # SigningKeySet + kid selection (survives a signing-key rotation)
     ├── license_file.py    # .lic parse + verify pipeline (format v2, enforces signed exp)
-    └── machine_file.py    # machine-file parse + multi-scheme verify pipeline
+    ├── machine_file.py    # machine-file parse + multi-scheme verify pipeline
+    ├── options.py         # LicenseVerifyOptions / MachineVerifyOptions
+    ├── errors.py          # OfflineVerificationError family (stable .code each)
+    └── pair.py            # verify_license_and_machine — the recommended entry point
 ```
 
 **Vertical-ish grouping, not one flat client.** `TamgaClient` exposes `.licenses`, `.machines`,
@@ -303,6 +307,55 @@ individually; see `.github/workflows/ci.yml` for the exact order
   their `_spec` block before touching the algorithm. `<US>` in the file's `canonical` strings is a
   display placeholder for the real U+001F byte.
 
+### 2026-11 security hardening (read before touching verification)
+
+- **Verified != yours.** One account has one signing key set shared by all its products, so a
+  signature only proves "some product of this account". `LicenseVerifyOptions.expected_product_id`,
+  `TamgaConfig.product_id` and the client-side scope assertion (`_assert_scope`) are the
+  defences; do not weaken any of them, and keep the assertion even though the server enforces
+  `scope` (an old server drops it silently on `validate-key`).
+- **Check order is contract (B3, revised 2026-12-01).** signature → `require_encrypted` →
+  decrypt → payload shape (`product_id`/`policy_id`) → plain-file key compare → **product/policy**
+  → `exp`/`require_expiry`/`iat` → licence state → entitlements (exact, case-sensitive). Errors
+  from the first six steps never expose the licence or claims; file-`exp`, `LicenseExpired` and
+  `LicenseSuspended` carry them *because* product/policy already passed. `enforce_license_state`
+  defaults to **on**.
+- **TODO-MACH-IDS.** The server-produced machine-file fixtures carry no `license_id`/`policy_id`.
+  A stand-alone `MachineFile.verify` without expectations therefore still opens them; the ids are
+  required (absent is a payload error) in `verify_license_and_machine` and whenever
+  `expected_license_id`/`expected_policy_ids` is set. When the fixtures are regenerated the
+  stand-alone case tightens too (a contract revision-log entry will say so) — do not tighten it
+  earlier, and do not replace the fixtures with locally generated ones.
+- **Trust anchor.** Installed apps verify only against keys compiled into the build and never
+  merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
+  tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client
+  apps (README, docstrings and `tests/test_trust_anchor_docs.py` pin the wording).
+- **`exp` has no server default.** `meta.exp = min(now+ttl, licence.expiry)`; with neither it is
+  absent and the file never expires on purpose (perpetual on-prem licences). Do not describe a
+  server default ttl anywhere; `require_expiry` is the app's choice.
+- **`activate_machine` rolls back on any non-`VALID` verdict except `HEARTBEAT_NOT_STARTED`** (a
+  machine created a moment ago cannot have pinged) and reports a failed rollback
+  (`ActivationRollbackFailed`, code `ACTIVATION_ROLLBACK_FAILED`, a subclass of
+  `ActivationRejected`) instead of swallowing it. A network/5xx/429 while validating is not a
+  verdict and deletes nothing.
+- **Scope assertion is fail-closed** (`_assert_scope`): under `scope.product`/`scope.policy` a
+  2xx reply whose `product_id`/`policy_id` is absent *or* different is flipped. Quick-validate is
+  a flat reply with no licence data, so it cannot be asserted: a pinned or scoped client must use
+  `validate_by_id`.
+- **Signed validation replies (A5, v2)** are requested and verified in `_request_with_retry`
+  only. The request body is serialised once there (`_encode_json_body`), those bytes are both
+  sent and hashed, and a body means the 5-component form with the extra
+  `"content-digest";req` base line (recomputed from the sent bytes, never read from the reply);
+  no body means the 4-component form; the wrong form is `RESPONSE_SIGNATURE_INVALID`.
+  `Accept-Encoding: identity` keeps the response digest over the signed bytes. `require`
+  applies to 2xx only; a non-2xx reply that carries signature headers is still verified. The
+  nonce factory is injectable (`ResponseSigning.nonce_factory`) for the 11 vectors in
+  `tests/fixtures/hardening/` (version 2, byte-identical to the contract copy).
+- **Secrets never print.** Auth dataclasses are `repr=False` with a redacting `__repr__`;
+  `LicenseResource.__repr__` redacts `attributes["key"]`; `LicenseFile.enc`/`MachineFile.enc` are
+  `repr=False` (a plain `.lic` `enc` is base64 of the key). Transport errors are re-raised
+  scrubbed of query strings and credentials (`_send`).
+
 ### Server behaviour this SDK has to match
 
 Verified against the server source. Where an older note in this file said otherwise, the note was
@@ -381,14 +434,14 @@ wrong — these replace it.
   `Page` synthesizes its cursor from `len(items) == limit`, which is wrong here and is exactly the
   shape of the bug that made `list_all` loop forever. `page[after]` on this route is accepted and
   ignored, and so is a page number on a keyset route.
-- **There is no exact fingerprint filter, and a machine carries no license id.**
+- **There is no exact fingerprint filter, and an online machine may carry no license id.**
   `filter[q]` is a substring `ILIKE` over `name`/`hostname`/`fingerprint`, truncated to 200
   characters, so `machines.find_by_fingerprint` narrows with it and then compares exactly in
   Python — both approximations run toward a superset, so it never returns the wrong machine.
-  `license_id` is a **required** argument, not an optional narrowing: `MachineResource` serializes
-  no `license_id` and no `relationships`, so `filter[license]` is the only thing scoping the
-  result and there is nothing on the resource to verify it against — an unscoped hit is a row the
-  caller cannot attribute. (`filter[license]` is genuinely applied, unlike `page[after]` on
+  `license_id` is a **required** argument, not an optional narrowing: `MachineResource.license_id`
+  is filled when the server sends it (a verified machine file always has it), but an older server's
+  online response may omit it, so `filter[license]` is the only thing scoping the result that this
+  SDK may rely on — an unscoped hit is a row the caller cannot reliably attribute. (`filter[license]` is genuinely applied, unlike `page[after]` on
   entitlements: `queries.rs:257` → `any_uuid("m.license_id", …)` → a bound `= ANY($n)` at
   `list_filter.rs:256-263`.) The scan is bounded three ways (`max_pages`, the server's
   `totalPages`, an empty page) and written as a `range`, not a `while`.
@@ -413,8 +466,8 @@ wrong — these replace it.
     An empty lookup therefore means the conflict came from **another** license, and that machine
     is not ours to hand back: the client would heartbeat and check it out while this license's
     `machines_count` stayed at zero, which is the seat-sharing `service.rs:47-50` says the wider
-    scopes exist to prevent, and the caller could not detect it because the resource carries no
-    license id. Re-raise the conflict. (tamga-js ships the same behaviour; a divergence between
+    scopes exist to prevent, and the caller could not reliably detect it because the online
+    resource does not always carry a license id. Re-raise the conflict. (tamga-js ships the same behaviour; a divergence between
     two SDKs on one 409 is worse than either choice alone.)
 - **Nothing reaps process rows.** `DELETE /processes/{id}` exists and returns `204`; no scheduled
   job calls anything equivalent, so a process that stops pinging holds its `max_processes` slot
@@ -559,7 +612,7 @@ wrong — these replace it.
   documents it as *no update is available to you*, never "you are up to date" — there is no
   client-side way to separate them and there should not be. A **suspended** license is a distinct
   `403` (`:77-81`), not an ambiguous `204`. An older note here claimed the endpoint 500s and
-  forbade building against it — that was wrong. RFC 9421 response signing genuinely is dead code.
+  forbade building against it — that was wrong. Response signing (RFC 9421 subset) was dead code on the old server; the 2026-11 contract makes the validation endpoints sign on request — see the hardening gotchas below.
   **The artifact routes are no longer walled off** — see the next bullet; the note that said they
   were is stale as of `tamga-api@e6d317b`.
 - **Artifacts are readable and downloadable with a licence key — as of `tamga-api@e6d317b`.**

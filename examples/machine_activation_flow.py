@@ -1,21 +1,22 @@
-"""Create a machine, then validate the license, handling an over-limit rollback.
+"""Create a machine, then validate the license, and keep the seat only if it is VALID.
 
-A limit can stop the activation at either of two points, and `activate_machine`
-handles both:
+`activate_machine` validates right after creating the machine and rolls the machine back on
+**any** verdict other than VALID — a suspended or expired license, a licence of another product,
+a missing entitlement, a limit. A seat is therefore only ever held by a licence that passed.
 
-- At creation, with a `422` (`MACHINE_LIMIT_EXCEEDED` and friends) — no row was
-  created, so there is nothing to roll back.
-- At validation, when the policy's overage strategy let the create through — the
-  row exists and is deleted before the error is raised.
+- A limit refused at creation (`422 MACHINE_LIMIT_EXCEEDED` and friends) created no row, so there
+  is nothing to roll back; one refused at validation had its row deleted first. Both raise
+  `MachineOverLimitError` with the equivalent `ValidationCode` and a `rolled_back` flag.
+- Every other rejection raises `ActivationRejected`. If the delete itself failed it carries
+  `rollback_error` and `machine_id`: that machine STILL HOLDS A SEAT and must be deleted.
 
-Either way the caller sees one `MachineOverLimitError` carrying the equivalent
-`ValidationCode`, so there is one branch to write instead of two, plus a
-`rolled_back` flag saying which of the two happened.
+The client is pinned to this application's product (`TamgaConfig.product_id`), so a licence of
+another product on the same account is rejected even by a server that ignores `scope`.
 
 `memory` and `disk`, if reported, are in **megabytes**.
 
 Run:
-    TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_LICENSE_ID=... \
+    TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_LICENSE_ID=... TAMGA_PRODUCT_ID=... \
         TAMGA_MACHINE_FINGERPRINT=... python examples/machine_activation_flow.py
 """
 
@@ -26,6 +27,7 @@ import platform
 from uuid import UUID
 
 from tamga import MachineOverLimitError, TamgaClient, TamgaConfig
+from tamga.errors import ActivationRejected
 
 
 def main() -> None:
@@ -33,8 +35,10 @@ def main() -> None:
     host = os.environ.get("TAMGA_HOST", "api.tamga.sh")
     license_id = UUID(os.environ["TAMGA_LICENSE_ID"])
     fingerprint = os.environ["TAMGA_MACHINE_FINGERPRINT"]
+    product_id = UUID(os.environ["TAMGA_PRODUCT_ID"])
 
-    with TamgaClient(TamgaConfig(account_id=account_id, host=host)) as client:
+    config = TamgaConfig(account_id=account_id, host=host, product_id=product_id)
+    with TamgaClient(config) as client:
         try:
             machine = client.machines.activate_machine(
                 license_id,
@@ -55,6 +59,12 @@ def main() -> None:
             # `.validation_code` and `.rolled_back`.
             print("Activation rejected:", exc.validation_code.value)
             print("  a machine row was created and rolled back:", exc.rolled_back)
+            return
+        except ActivationRejected as exc:
+            # Suspended, expired, wrong product/policy, missing entitlement...
+            print("Activation rejected:", exc.code, "-", exc.detail)
+            if exc.rollback_error is not None:
+                print("  ROLLBACK FAILED; delete machine", exc.machine_id, "manually")
             return
 
         print("Machine activated:", machine.id, machine.heartbeat_status)

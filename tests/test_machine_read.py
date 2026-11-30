@@ -598,3 +598,33 @@ def test_idempotent_activation_falls_back_to_the_search_when_the_named_machine_i
         f"GET {ACCOUNT_PATH}/machines/{MACHINE_ID}",
         f"GET {ACCOUNT_PATH}/machines",
     ]
+
+
+def test_an_online_machine_exposes_the_ids_the_server_sends(
+    make_client: Callable[[Callable[[httpx.Request], httpx.Response]], TamgaClient],
+) -> None:
+    license_id = "018f2f3a-0000-7000-8000-0000000000a1"
+    policy_id = "018f2f3a-0000-7000-8000-0000000000c1"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        data = _machine_data()
+        data["attributes"].update({"license_id": license_id, "policy_id": policy_id})
+        return httpx.Response(200, json={"data": data})
+
+    machine = make_client(handler).machines.get(MACHINE_ID)
+
+    assert str(machine.license_id) == license_id
+    assert str(machine.policy_id) == policy_id
+    assert machine.owner_id is None
+
+
+def test_an_online_machine_without_ids_still_parses(
+    make_client: Callable[[Callable[[httpx.Request], httpx.Response]], TamgaClient],
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": _machine_data()})
+
+    machine = make_client(handler).machines.get(MACHINE_ID)
+
+    assert machine.license_id is None
+    assert machine.policy_id is None

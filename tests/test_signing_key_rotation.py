@@ -63,7 +63,9 @@ MACHINE_MANIFEST: dict[str, dict[str, Any]] = json.loads(
 
 #: Far enough in the past that no fixture's signed `exp` has been reached, so the
 #: `valid` fixtures (which expire an hour after generation) stay verifiable forever.
-BEFORE_ANY_FIXTURE_WAS_ISSUED = 0
+#: The ed25519 server fixtures' signed `iat`. `now` must not precede it (a file issued in the
+#: future is refused as clock rollback) and the valid ones expire an hour later.
+BEFORE_ANY_FIXTURE_WAS_ISSUED = 1787279069
 
 LICENSE_ID = "018f2f3a-0000-7000-8000-000000000030"
 
@@ -81,7 +83,12 @@ def _payload(kid: str, exp: int | None = None) -> dict[str, Any]:
         "data": {
             "id": LICENSE_ID,
             "type": "licenses",
-            "attributes": {"key": "TEST-LICENSE-KEY", "status": "ACTIVE"},
+            "attributes": {
+                "key": "TEST-LICENSE-KEY",
+                "status": "ACTIVE",
+                "product_id": "018f2f3a-0000-7000-8000-0000000000d1",
+                "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
+            },
         },
         "meta": meta,
     }

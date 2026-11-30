@@ -61,26 +61,127 @@ class LicenseScope:
     checksum: str | None = None
 
 
-@dataclass(frozen=True)
+REDACTED: str = "***"
+"""What a secret is replaced with in ``repr`` output."""
+
+
+@dataclass(frozen=True, repr=False)
 class LicenseResource:
     """Generic JSON:API license resource.
+
+    The raw ``attributes`` dict stays the source of truth; the typed
+    properties below read from it. Security-relevant ids — ``product_id`` and
+    ``policy_id`` above all — are reachable as properties so an application
+    can bind a licence to *its* product without indexing a dict by string.
+
+    ``repr`` redacts ``attributes["key"]``: the licence key is a credential and
+    a resource ends up in logs and tracebacks.
 
     Attributes:
         id: Resource UUID.
         type: JSON:API resource type, always ``"licenses"``.
-        attributes: Raw attribute dict as returned by the server. Left
-            untyped pending a published OpenAPI schema for licenses.
+        attributes: Raw attribute dict as returned by the server. Contains the
+            cleartext ``key`` when the server sent it.
         relationships: Raw relationships dict as returned by the server.
+        raw: The whole verified payload (``{"data": ..., "meta": ...}``) when
+            this resource came out of a verified ``.lic`` file, else ``None``.
+            Exposed so a field added to the signed payload later is never lost.
     """
 
     id: UUID
     type: str
     attributes: dict[str, Any]
     relationships: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] | None = field(default=None, repr=False, compare=False)
     _entitlements_fetcher: Callable[[], list[Entitlement]] | None = field(
         default=None, repr=False, compare=False
     )
     _entitlements_cache: list[Entitlement] | None = field(default=None, repr=False, compare=False)
+
+    def __repr__(self) -> str:
+        """Render the resource with the licence ``key`` redacted."""
+        shown = {
+            k: (REDACTED if k == "key" and v is not None else v) for k, v in self.attributes.items()
+        }
+        return (
+            f"LicenseResource(id={self.id!r}, type={self.type!r}, "
+            f"attributes={shown!r}, relationships={self.relationships!r})"
+        )
+
+    def _uuid_attribute(self, name: str) -> UUID | None:
+        value = self.attributes.get(name)
+        if value is None:
+            return None
+        return value if isinstance(value, UUID) else UUID(str(value))
+
+    @property
+    def product_id(self) -> UUID | None:
+        """The owning product. Always present on a verified ``.lic``; may be absent online."""
+        return self._uuid_attribute("product_id")
+
+    @property
+    def policy_id(self) -> UUID | None:
+        """The governing policy. Always present on a verified ``.lic``; may be absent online."""
+        return self._uuid_attribute("policy_id")
+
+    @property
+    def owner_id(self) -> UUID | None:
+        """The owning user, if any."""
+        return self._uuid_attribute("owner_id")
+
+    @property
+    def group_id(self) -> UUID | None:
+        """The owning group, if any."""
+        return self._uuid_attribute("group_id")
+
+    @property
+    def environment_id(self) -> UUID | None:
+        """The environment the licence is scoped to, if any."""
+        return self._uuid_attribute("environment_id")
+
+    @property
+    def max_machines(self) -> int | None:
+        """``max_machines`` as signed/served, or ``None``."""
+        return self.attributes.get("max_machines")
+
+    @property
+    def max_users(self) -> int | None:
+        """``max_users`` as signed/served, or ``None``."""
+        return self.attributes.get("max_users")
+
+    @property
+    def max_cores(self) -> int | None:
+        """``max_cores`` as signed/served, or ``None``."""
+        return self.attributes.get("max_cores")
+
+    @property
+    def max_memory(self) -> int | None:
+        """``max_memory`` as signed/served, or ``None``."""
+        return self.attributes.get("max_memory")
+
+    @property
+    def max_disk(self) -> int | None:
+        """``max_disk`` as signed/served, or ``None``."""
+        return self.attributes.get("max_disk")
+
+    @property
+    def max_processes(self) -> int | None:
+        """``max_processes`` as signed/served, or ``None``."""
+        return self.attributes.get("max_processes")
+
+    @property
+    def entitlements(self) -> list[str] | None:
+        """Signed entitlement **codes**, sorted ascending; ``None`` when the file has none.
+
+        Present only in check-out payloads, and absent from files an older
+        server produced — ``None`` means "unknown", never "none granted".
+        Gate on this list or on signed ``metadata``, never on entitlements
+        found under ``included``, which are unsigned.
+        """
+        value = self.attributes.get("entitlements")
+        if value is None:
+            return None
+        return [str(code) for code in value]
 
     def has_entitlement(self, code: str) -> bool:
         """Check whether this license carries an entitlement with the given ``code``.
@@ -152,7 +253,7 @@ class LicenseFileResource:
         issued: Issuance timestamp.
     """
 
-    certificate: str
+    certificate: str = field(repr=False)
     algorithm: str
     includes: list[Any]
     ttl: int | None
