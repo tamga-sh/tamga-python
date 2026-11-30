@@ -22,7 +22,7 @@ from tamga.client import (
     _retry_delay,
 )
 from tamga.errors import RateLimitedError
-from tamga.transport import LicenseAuth
+from tamga.transport import LicenseAuth, parse_retry_after
 
 ACCOUNT = "acc-123"
 MACHINE_ID = UUID("018f2f3a-0000-7000-8000-000000000051")
@@ -169,3 +169,33 @@ def test_an_absurd_retry_after_is_capped() -> None:
 def test_backoff_grows_when_the_server_says_nothing() -> None:
     # Guessing the same short delay every time is just the original burst again.
     assert _retry_delay(2, None) > _retry_delay(0, None)
+
+
+def test_a_negative_retry_after_never_yields_a_negative_delay() -> None:
+    # `time.sleep` raises ValueError on a negative duration, so a hostile or
+    # buggy proxy sending `Retry-After: -1` must not reach it unclamped.
+    assert _retry_delay(0, -1) == 0
+    assert _retry_delay(0, -86_400) == 0
+
+
+def test_a_negative_retry_after_header_is_ignored_by_the_parser() -> None:
+    assert parse_retry_after(httpx.Response(429, headers={"Retry-After": "-5"})) is None
+    assert parse_retry_after(httpx.Response(429, headers={"Retry-After": "7"})) == 7
+
+
+def test_a_negative_retry_after_header_does_not_crash_the_retry_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tamga.client.time.sleep", lambda _seconds: None)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, content=_rate_limited_body(), headers={"Retry-After": "-5"})
+        return httpx.Response(200, content=_validation_body())
+
+    result = _client(handler).licenses.validate_by_key("K")
+
+    assert result.meta.valid is True
+    assert calls["n"] == 2

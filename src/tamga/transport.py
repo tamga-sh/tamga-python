@@ -298,12 +298,14 @@ def parse_retry_after(response: httpx.Response) -> int | None:
 
     The HTTP-date form is ignored deliberately: the server sends seconds, and
     misreading a date as a duration would be far worse than falling back to
-    the client's own backoff.
+    the client's own backoff. A negative value is ignored for the same reason.
     """
     raw = response.headers.get("Retry-After")
     if raw is None:
         return None
     try:
-        return int(raw.strip())
+        seconds = int(raw.strip())
     except ValueError:
         return None
+    # A negative delay is meaningless, and would reach `time.sleep` as-is.
+    return seconds if seconds >= 0 else None
