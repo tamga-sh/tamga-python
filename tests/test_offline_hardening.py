@@ -707,3 +707,68 @@ def test_the_pair_helper_needs_a_recognised_scheme_on_the_signed_licence(
 
     with pytest.raises(ValueError, match="scheme"):
         _pair(private, key_set, lic=lic)
+
+
+# ----------------------------------------------------------------------------- review follow-ups
+
+
+def test_an_expired_file_of_another_product_does_not_hand_back_its_licence(
+    private: ed25519.Ed25519PrivateKey,
+) -> None:
+    # The file's `exp` is checked before product/policy (B3 order). The licence it carries
+    # must not reach a grace-period handler when it belongs to someone else's product.
+    payload = _license_payload(exp=NOW - 1000, attributes={"product_id": OTHER_PRODUCT})
+
+    with pytest.raises(LicenseFileExpired) as caught:
+        _verify_lic(private, payload, options=LicenseVerifyOptions(expected_product_id=PRODUCT))
+
+    assert caught.value.license is None
+    assert caught.value.claims.exp == NOW - 1000
+
+
+def test_an_expired_file_of_a_wrong_policy_does_not_hand_back_its_licence(
+    private: ed25519.Ed25519PrivateKey,
+) -> None:
+    payload = _license_payload(exp=NOW - 1000)
+
+    with pytest.raises(LicenseFileExpired) as caught:
+        _verify_lic(
+            private, payload, options=LicenseVerifyOptions(expected_policy_ids=[OTHER_POLICY])
+        )
+
+    assert caught.value.license is None
+
+
+def test_a_deeply_nested_unauthenticated_payload_is_not_a_recursion_error(
+    private: ed25519.Ed25519PrivateKey,
+) -> None:
+    # Read after every key failed, to pick between two error labels; it must stay a ValueError
+    # family / InvalidSignature, never a RecursionError out of json.loads.
+    from tamga.checkout.key_set import SigningKeySet
+
+    other = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    key_set = SigningKeySet.from_public_keys([base64.b64encode(other).decode()])
+    enc = base64.b64encode(b"[" * 200_000 + b"]" * 200_000).decode()
+    cert = _pem(LIC_HEADER, LIC_FOOTER, enc, private.sign(enc.encode()), ALG_PLAIN)
+
+    with pytest.raises((InvalidSignature, ValueError)):
+        LicenseFile.parse(cert).verify_with_key_set(key_set, LICENSE_KEY, NOW)
+
+
+def test_a_trailing_newline_does_not_pass_the_strict_timestamp_parser() -> None:
+    from tamga.checkout.license_file import parse_rfc3339_to_unix
+
+    with pytest.raises(ValueError, match="RFC 3339"):
+        parse_rfc3339_to_unix("2030-01-01T00:00:00Z\n")
+
+
+def test_certificate_resources_do_not_print_the_certificate() -> None:
+    from tamga.models.license import LicenseFileResource
+    from tamga.models.machine import MachineFileResource
+
+    secret_looking = "BASE64OFAPLAINLICENSEWITHTHEKEYINSIDE"
+    lic = LicenseFileResource(secret_looking, "a", [], None, None, "x")
+    mach = MachineFileResource(secret_looking, "a", [], None, None, "x")
+
+    assert secret_looking not in repr(lic)
+    assert secret_looking not in repr(mach)

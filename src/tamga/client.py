@@ -32,13 +32,14 @@ from __future__ import annotations
 import builtins
 import contextlib
 import copy
+import hmac
 import json
 import random
 import re
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, NoReturn, TypeVar
 from uuid import UUID
 
 import httpx
@@ -50,6 +51,8 @@ from tamga.errors import (
     FingerprintTakenError,
     MachineOverLimitError,
     NotFoundError,
+    RateLimitedError,
+    ResponseSignatureInvalidError,
     TamgaError,
     TtlInvalidError,
     parse_error_envelope,
@@ -1076,6 +1079,31 @@ def _assert_scope(result: ValidationResult, scope: LicenseScope | None) -> Valid
     return result
 
 
+def _require_reply_for_key(
+    response: httpx.Response, result: ValidationResult, requested_key: str
+) -> None:
+    """Refuse a signed ``validate-key`` reply that is for a different licence key.
+
+    The response signature binds status, digest, method, path and nonce — **not**
+    the request body. A rogue host could therefore replay this request's nonce
+    against another valid licence's key and relay a genuinely signed ``valid`` for
+    *that* licence. When the reply embeds its key (the licence resource carries
+    ``attributes.key``), it must be the key that was asked about. A reply that
+    carries no key cannot be checked this way; closing that fully needs the
+    signature to cover the request body, which is a contract decision.
+    """
+    attributes = getattr(result.license, "attributes", None)
+    echoed = attributes.get("key") if isinstance(attributes, dict) else None
+    if echoed is not None and not hmac.compare_digest(
+        str(echoed).encode("utf-8"), requested_key.encode("utf-8")
+    ):
+        raise ResponseSignatureInvalidError(
+            status=response.status_code,
+            code="RESPONSE_SIGNATURE_INVALID",
+            detail="the validation response is for a different licence key than the one requested",
+        )
+
+
 def _license_key_auth(auth: AuthTransport | None) -> bool:
     """Whether ``auth`` is a licence-key credential (not a vendor token)."""
     return isinstance(auth, LicenseAuth) or (
@@ -1142,13 +1170,13 @@ class LicensesClient:
         parsed = parse_response(response)
         meta = _raw_response_meta(response)
         license_data = parsed.data
-        return _assert_scope(
-            ValidationResult(
-                license=self._license_from_data(license_data) if license_data else None,
-                meta=_parse_validation_meta(meta),
-            ),
-            effective,
+        result = ValidationResult(
+            license=self._license_from_data(license_data) if license_data else None,
+            meta=_parse_validation_meta(meta),
         )
+        if self._config.response_signing is not None:
+            _require_reply_for_key(response, result, key)
+        return _assert_scope(result, effective)
 
     def validate_by_id(
         self,
@@ -1738,8 +1766,11 @@ class MachinesClient:
         ``tamga.errors.ActivationRejected`` is raised with the rejecting verdict
         in ``validation_code`` and the delete failure in ``rollback_error``; the
         machine then still holds a seat and ``machine_id`` says which. A network
-        error while *validating* is not a verdict: it propagates and the machine
-        is left alone, so the caller can retry the validation.
+        error (or a 5xx / rate-limit answer) while *validating* is not a verdict: it
+        propagates and the machine is left alone — it still holds a seat, and
+        ``activate_machine_idempotent`` recovers it on the retry. A reply that
+        cannot be trusted (bad or missing signature, a 4xx refusal, a malformed
+        body) rolls the machine back and raises ``ActivationRejected`` naming it.
 
         The validation runs with ``scope`` merged with ``TamgaConfig.product_id``
         (an explicit ``scope.product`` wins) and is asserted client-side.
@@ -1798,7 +1829,20 @@ class MachinesClient:
             ) from exc
 
         licenses = LicensesClient(_http=self._http, _config=self._config)
-        result = licenses.validate_by_id(license_id, scope)
+        try:
+            result = licenses.validate_by_id(license_id, scope)
+        except httpx.HTTPError:
+            raise  # no verdict, and no way to know one: surfaced, machine left for a retry
+        except RateLimitedError:
+            raise
+        except TamgaError as exc:
+            if exc.status >= 500:
+                raise
+            # A reply we cannot trust (bad/missing signature) or a refusal we cannot read:
+            # fail closed, and say which machine was created.
+            self._roll_back_untrusted_activation(machine.id, exc)
+        except (ValueError, KeyError, TypeError) as exc:
+            self._roll_back_untrusted_activation(machine.id, exc)
 
         verdict = result.meta.code
         if verdict is ValidationCode.VALID and result.meta.valid:
@@ -1842,6 +1886,37 @@ class MachinesClient:
             rollback_error=rollback_error,
             machine_id=machine.id,
         ) from rollback_error
+
+    def _roll_back_untrusted_activation(self, machine_id: UUID, cause: BaseException) -> NoReturn:
+        """Delete a just-created machine whose validation reply could not be trusted, then raise.
+
+        Not a verdict, so there is no ``ValidationCode`` to report — ``UNKNOWN`` stands
+        in. The point is that the created machine never silently keeps a seat, and that
+        the error names it (``machine_id``) and any failure to delete it.
+        """
+        rollback_error: Exception | None = None
+        try:
+            self.delete(machine_id)
+        except Exception as exc:  # recorded on the raised error, never dropped
+            rollback_error = exc
+        code = getattr(cause, "code", None) or type(cause).__name__
+        raise ActivationRejected(
+            status=getattr(cause, "status", 0),
+            code=str(code),
+            detail=(
+                "machine activation rejected: the license validation reply could not be "
+                f"trusted ({type(cause).__name__})"
+                + (
+                    " — ROLLBACK FAILED, the created machine still holds a seat and must be "
+                    f"deleted (machine id {machine_id})"
+                    if rollback_error is not None
+                    else " — the created machine has been rolled back"
+                )
+            ),
+            validation_code=ValidationCode.UNKNOWN,
+            rollback_error=rollback_error,
+            machine_id=machine_id,
+        ) from cause
 
     def find_by_fingerprint(
         self,

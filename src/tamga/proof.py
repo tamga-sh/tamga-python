@@ -221,7 +221,7 @@ MAX_AGE_UNLIMITED: Literal["unlimited"] = "unlimited"
 """Pass as ``max_age`` to accept a proof of any age. Deliberately a word, never ``None``/``0``."""
 
 _PROOF_V2_PREFIX = "v2."
-_B64URL_SEGMENT = re.compile(r"^[A-Za-z0-9_-]+$")
+_B64URL_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
 
 MaxAge = Union[int, Literal["unlimited"]]
 
@@ -249,7 +249,7 @@ class VerifiedProofV2:
 
 
 def _b64url_decode(segment: str, what: str) -> bytes:
-    if not _B64URL_SEGMENT.match(segment):
+    if not _B64URL_SEGMENT.fullmatch(segment):
         raise ValueError(f"malformed proof: {what} is not unpadded base64url")
     try:
         return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
@@ -265,7 +265,7 @@ def _split_proof_v2(proof: str) -> tuple[str, bytes]:
     if len(parts) != 2 or not all(parts):
         raise ValueError("malformed proof: expected exactly 'v2.<payload>.<signature>'")
     payload_segment, signature_segment = parts
-    if not _B64URL_SEGMENT.match(payload_segment):
+    if not _B64URL_SEGMENT.fullmatch(payload_segment):
         raise ValueError("malformed proof: payload is not unpadded base64url")
     return payload_segment, _b64url_decode(signature_segment, "signature")
 
@@ -434,7 +434,7 @@ def _unverified_proof_kid(payload_segment: str) -> str | None:
     """Read the claimed ``kid`` after every key has failed; ``None`` if unreadable."""
     try:
         payload = json.loads(_b64url_decode(payload_segment, "payload"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     kid = payload.get("kid") if isinstance(payload, dict) else None
     return kid if isinstance(kid, str) else None

@@ -241,7 +241,7 @@ class MachineFileResource:
         issued: Issuance timestamp.
     """
 
-    certificate: str
+    certificate: str = field(repr=False)
     algorithm: str
     includes: list[Any]
     ttl: int | None

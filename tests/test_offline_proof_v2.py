@@ -284,3 +284,10 @@ def test_v1_proof_result_has_an_optional_v2_string() -> None:
         ).proof_v2
         is None
     )
+
+
+def test_a_signature_segment_with_a_trailing_newline_is_rejected() -> None:
+    # `$` matches before a trailing newline and urlsafe_b64decode ignores it, which would
+    # make the signature malleable.
+    with pytest.raises(ValueError, match="malformed proof"):
+        _verify(CASES["valid"]["proof"] + "\n")

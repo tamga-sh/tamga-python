@@ -668,7 +668,7 @@ class MachineFile:
         # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
         # payload that will not decrypt. Not a bare `except`: anything else here
         # is a bug worth surfacing rather than an unreadable `kid`.
-        except (ValueError, InvalidTag):
+        except (ValueError, InvalidTag, RecursionError):
             return None
 
     def _decrypt(self, license_key: str | None, fingerprint: str | None) -> bytes:

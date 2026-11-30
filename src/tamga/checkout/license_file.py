@@ -106,9 +106,12 @@ class LicenseFileExpired(OfflineVerificationError):
 
     Attributes:
         exp: The signed ``exp`` claim that failed the check.
-        license: The verified license, when raised from a ``.lic`` file. It is
-            authentic — the signature passed — so an application with a grace
-            period can keep reading the signed limits.
+        license: The verified license, when raised from a ``.lic`` file, so an
+            application with a grace period can keep reading the signed limits.
+            It is ``None`` when the licence does not satisfy the caller's
+            ``expected_product_id``/``expected_policy_ids``: the file's ``exp``
+            is checked first, and a licence of another product must not reach a
+            grace-period handler.
         claims: The verified signed claims.
     """
 
@@ -458,7 +461,13 @@ class LicenseFile:
                 )
 
         # 6. exp / iat.
-        _enforce_expiry(claims, reference, license=resource)
+        # The file's `exp` is checked before product/policy (B3 order), so an expired file
+        # of another product must not hand its licence to a grace-period handler.
+        _enforce_expiry(
+            claims,
+            reference,
+            license=resource if _product_and_policy_match(resource, opts) else None,
+        )
         if opts.require_expiry and claims.exp is None:
             raise ExpiryRequired("the license file carries no signed exp and require_expiry is set")
         _enforce_not_before(claims, reference, file_kind="license file")
@@ -536,12 +545,13 @@ class LicenseFile:
         """
         try:
             return _parse_claims(json.loads(self._decode_payload(license_key))).kid
-        # ValueError covers the malformed-payload/missing-license-key paths and
+        # RecursionError: the payload is unauthenticated here and json.loads recurses on
+        # nesting; ValueError covers the malformed-payload/missing-license-key paths and
         # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
         # payload that will not decrypt. Deliberately not a bare `except`: an
         # unexpected exception here is a bug worth surfacing, not a `kid` that
         # happens to be unreadable.
-        except (ValueError, InvalidTag):
+        except (ValueError, InvalidTag, RecursionError):
             return None
 
     def is_expired(self, as_of: datetime | None = None) -> bool:
@@ -759,6 +769,15 @@ def _uuid_of(value: object, what: str) -> UUID:
         raise ValueError(f"malformed license file: {what} is not a UUID") from exc
 
 
+def _product_and_policy_match(resource: LicenseResource, opts: LicenseVerifyOptions) -> bool:
+    """Whether :func:`_enforce_product_and_policy` would pass, without raising."""
+    try:
+        _enforce_product_and_policy(resource, opts)
+    except OfflineVerificationError:
+        return False
+    return True
+
+
 def _enforce_product_and_policy(resource: LicenseResource, opts: LicenseVerifyOptions) -> None:
     if opts.expected_product_id is not None:
         expected = _uuid_of(opts.expected_product_id, "expected_product_id")
@@ -773,7 +792,7 @@ def _enforce_product_and_policy(resource: LicenseResource, opts: LicenseVerifyOp
 
 
 _RFC3339 = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})$"
+    r"(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})"
 )
 
 
@@ -786,7 +805,7 @@ def parse_rfc3339_to_unix(value: str) -> int:
     Raises:
         ValueError: If ``value`` is not an RFC 3339 timestamp.
     """
-    match = _RFC3339.match(value)
+    match = _RFC3339.fullmatch(value)
     if match is None:
         raise ValueError(f"not an RFC 3339 timestamp: {value!r}")
     year, month, day, hour, minute, second, zone = match.groups()

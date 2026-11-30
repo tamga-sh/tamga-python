@@ -618,3 +618,115 @@ def test_the_presigned_download_url_query_is_not_leaked_by_a_transport_error() -
 def test_not_found_still_raises_its_typed_error() -> None:
     with pytest.raises(NotFoundError):
         _client(lambda request: _error(404, "NOT_FOUND")).licenses.get(LICENSE_ID)
+
+
+# ----------------------------------------------------------------------------- review follow-ups
+
+
+def _signing_client(handler: Handler) -> TamgaClient:
+    from tamga.checkout.key_set import SigningKeySet
+    from tamga.response_signing import ResponseSigning
+
+    key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+    return _client(
+        handler,
+        default_auth=LicenseAuth("KEY"),
+        response_signing=ResponseSigning(key_set=key_set, require=False),
+    )
+
+
+def test_a_reply_for_a_different_licence_key_is_refused_when_signing_is_on() -> None:
+    # A signature does not bind the request body, so a rogue host could replay the nonce
+    # against another licence's key; the reply's own embedded key gives it away.
+    from tamga.errors import ResponseSignatureInvalidError
+
+    client = _signing_client(lambda request: _validation())  # embeds SECRET as the key
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        client.licenses.validate_by_key("A-DIFFERENT-KEY")
+
+    assert "A-DIFFERENT-KEY" not in str(caught.value)
+    assert SECRET not in str(caught.value)
+
+
+def test_a_reply_for_the_same_licence_key_is_accepted() -> None:
+    client = _signing_client(lambda request: _validation())
+
+    assert client.licenses.validate_by_key(SECRET).meta.valid is True
+
+
+def test_the_key_echo_check_is_skipped_when_the_reply_carries_no_key() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = _validation()
+        body = json.loads(response.content)
+        del body["data"]["attributes"]["key"]
+        return httpx.Response(200, json=body)
+
+    assert _signing_client(handler).licenses.validate_by_key("ANY").meta.valid is True
+
+
+@pytest.mark.parametrize("failure", ["signature", "client_error", "malformed"])
+def test_activation_rolls_back_when_the_validation_reply_cannot_be_trusted(failure: str) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path.removeprefix(BASE)}")
+        if request.method == "POST" and request.url.path == f"{BASE}/machines":
+            return httpx.Response(
+                201,
+                json={
+                    "data": {
+                        "id": str(MACHINE_ID),
+                        "type": "machines",
+                        "attributes": {"fingerprint": "fp"},
+                    }
+                },
+            )
+        if request.url.path.endswith("/actions/validate"):
+            if failure == "client_error":
+                return _error(403, "FORBIDDEN")
+            if failure == "malformed":
+                return httpx.Response(200, content=b"not json")
+            return _validation()  # unsigned while signing is required -> MISSING
+        return httpx.Response(204)
+
+    from tamga.checkout.key_set import SigningKeySet
+    from tamga.response_signing import ResponseSigning
+
+    config: dict[str, Any] = {}
+    if failure == "signature":
+        key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+        config["response_signing"] = ResponseSigning(key_set=key_set, require=True)
+    client = _client(handler, **config)
+
+    with pytest.raises(ActivationRejected) as caught:
+        client.machines.activate_machine(LICENSE_ID, "fp")
+
+    assert caught.value.machine_id == MACHINE_ID
+    assert caught.value.rollback_error is None
+    assert "DELETE /machines/" + str(MACHINE_ID) in calls
+    assert caught.value.__cause__ is not None
+
+
+def test_activation_does_not_delete_on_a_transport_or_server_failure() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "POST" and request.url.path == f"{BASE}/machines":
+            return httpx.Response(
+                201,
+                json={
+                    "data": {
+                        "id": str(MACHINE_ID),
+                        "type": "machines",
+                        "attributes": {"fingerprint": "fp"},
+                    }
+                },
+            )
+        return _error(503, "INTERNAL_SERVER_ERROR")
+
+    with pytest.raises(TamgaError):
+        _client(handler).machines.activate_machine(LICENSE_ID, "fp")
+
+    assert "DELETE" not in calls
