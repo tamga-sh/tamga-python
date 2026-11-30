@@ -813,7 +813,7 @@ def _retry_delay(attempt: int, retry_after: int | None) -> float:
     same schedule reconverges into the spike it was backing off from.
     """
     if retry_after is not None:
-        return float(min(retry_after, 60))
+        return float(max(0, min(retry_after, 60)))
     base = float(2 ** min(attempt, 5))
     return base + random.random()
 
