@@ -1,0 +1,122 @@
+{
+  "public_key_b64": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+  "kid": "fa2c5e76886abdef",
+  "other_public_key_b64": "2inpWwLgD/oVZFd1+x0roiKhlDOV7qBrlOLAV7e+adA=",
+  "expected_product_id": "01936f3e-0000-7000-8000-00000000d001",
+  "cases": [
+    {
+      "name": "valid",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "OK"
+    },
+    {
+      "name": "tampered_body_valid_flipped",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":false,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (content-digest mismatch)"
+    },
+    {
+      "name": "replayed_with_other_request_nonce",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (nonce mismatch)"
+    },
+    {
+      "name": "replayed_on_other_path",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/01936f3e-0000-7000-8000-00000000b001/actions/validate",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:s/Ook5OJuhEC4b7C6da4sXxF+WuN65ZUIqQSV7YZd6AlPddjPt+X5vjVh2stgB5pdl9n3YeoJnd2IWSrk1WLBg==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (signature does not verify)"
+    },
+    {
+      "name": "created_far_from_meta_ts",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d001\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:fW/gz+dMj37nDS6Y9bhs6EdhGBLsdw7gNKDLQz1NNlqSeBPESyyd5RvDcOfQ3X4cQkkO6+R7y6oIrLh4qwrvCA==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:UIJN10/VoDr6WrbSPpvSxUlyk3h7faxju95vF4NLGz8=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764464400;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "RESPONSE_SIGNATURE_INVALID (|created - meta.ts| > 60 s)"
+    },
+    {
+      "name": "valid_but_other_product",
+      "request": {
+        "method": "POST",
+        "path": "/v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key",
+        "tamga_accept_signature": "algorithm=\"ed25519\"; nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\""
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"type\":\"licenses\",\"id\":\"01936f3e-0000-7000-8000-00000000b001\",\"attributes\":{\"policy_id\":\"01936f3e-0000-7000-8000-00000000c001\",\"product_id\":\"01936f3e-0000-7000-8000-00000000d999\",\"status\":\"ACTIVE\"}},\"meta\":{\"ts\":\"2025-11-30T00:00:00.000Z\",\"valid\":true,\"detail\":\"is valid\",\"code\":\"VALID\"}}",
+        "headers": {
+          "Content-Digest": "sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:",
+          "Signature-Input": "sig1=(\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+          "Signature": "sig1=:MYm1B+Hy15b7Vpc8rxDXHnF76K7BrofM0M5u5nmcRAGwuvYBIV8BKXGslNIex8og+uswFmZxoaf87xDkmUE0AA==:"
+        }
+      },
+      "signature_base": "\"@status\": 200\n\"content-digest\": sha-256=:nk8AJi2mITE+LfGlTbvPLxIMslFQKCCMQaERaQcFMko=:\n\"@method\";req: POST\n\"@path\";req: /v1/accounts/01936f3e-0000-7000-8000-00000000a001/licenses/actions/validate-key\n\"@signature-params\": (\"@status\" \"content-digest\" \"@method\";req \"@path\";req);created=1764460800;keyid=\"fa2c5e76886abdef\";alg=\"ed25519\";nonce=\"q3JpX0dLm9wT2fV8aZcE1uYbN4sRhK7d\"",
+      "expect": "signature verifies; with expected product 01936f3e-0000-7000-8000-00000000d001 the SDK reports PRODUCT_SCOPE_MISMATCH"
+    }
+  ]
+}

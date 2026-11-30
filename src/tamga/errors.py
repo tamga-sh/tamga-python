@@ -324,21 +324,90 @@ class MeterLimitExceededError(TamgaError):
 
 
 class LicenseSuspendedError(TamgaError):
-    """401 ``LICENSE_SUSPENDED`` — the license is suspended, so the credential is refused.
+    """``LICENSE_SUSPENDED`` — the license is suspended.
 
-    Distinct from the ``ValidationCode.SUSPENDED`` validation result: this one
-    fails at the auth gate, before any endpoint logic runs.
+    Two server paths share the code. ``401`` is the auth gate refusing the
+    credential before any endpoint logic runs. ``422`` is a check-out (licence
+    file, machine file) or offline-proof request refused for a suspended
+    license. Read ``status`` to tell them apart.
+
+    Distinct from the ``ValidationCode.SUSPENDED`` validation result.
     """
 
 
 class LicenseExpiredError(TamgaError):
-    """401 ``LICENSE_EXPIRED`` — expired license under ``expiration_strategy: REVOKE_ACCESS``.
+    """``LICENSE_EXPIRED`` — expired license under ``expiration_strategy: REVOKE_ACCESS``.
 
-    Only ``REVOKE_ACCESS`` refuses the credential outright;
+    ``401`` from the auth gate, or ``422`` from a check-out / offline-proof
+    request for an expired license. Only ``REVOKE_ACCESS`` refuses outright;
     ``RESTRICT_ACCESS``/``MAINTAIN_ACCESS``/``ALLOW_ACCESS`` still
     authenticate an expired license and report expiry through the validation
     ``meta.code`` instead.
     """
+
+
+class EncryptionRequiredError(TamgaError):
+    """422 ``ENCRYPTION_REQUIRED`` — a plain file was requested but only encrypted ones are issued.
+
+    The server answers it for ``encrypt=false`` when the bearer is a licence
+    key, or the policy has ``encrypted = true``. Vendor tokens may still ask
+    for plain files unless the policy forbids it.
+    """
+
+
+class ResponseSignatureInvalidError(TamgaError):
+    """``RESPONSE_SIGNATURE_INVALID`` — a signed validation response failed verification.
+
+    Raised client-side, never by the server. The response is **not** returned:
+    a verdict whose signature does not verify must not be acted on or cached.
+    ``status`` is the HTTP status of the response that failed; ``detail`` names
+    the step that failed and never echoes the response body.
+    """
+
+
+class ResponseSignatureMissingError(TamgaError):
+    """``RESPONSE_SIGNATURE_MISSING`` — signatures are required and the response carried none.
+
+    Raised client-side when ``ResponseSigning.require`` is set. An attacker who
+    can strip headers would otherwise downgrade every response to unverified.
+    """
+
+
+class ActivationRejected(TamgaError):
+    """``activate_machine`` was refused by the post-create validation verdict.
+
+    Raised for any verdict other than ``VALID`` — a suspended or expired
+    license, a product or policy scope mismatch, a missing entitlement and so
+    on. The machine row that was just created is deleted first, so no seat is
+    held. The over-limit verdicts keep their dedicated
+    :class:`MachineOverLimitError`; this class also covers an over-limit
+    rejection whose rollback itself failed, so that the failed rollback is
+    never swallowed.
+
+    Attributes:
+        validation_code: The validation ``meta.code`` that caused the rejection.
+        rollback_error: The exception raised while deleting the just-created
+            machine, or ``None`` when the rollback succeeded. When it is set the
+            machine **still holds a seat** and the caller must delete it.
+        machine_id: Id of the machine that was created and should have been
+            rolled back.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int,
+        code: str,
+        detail: str,
+        validation_code: ValidationCode,
+        rollback_error: BaseException | None = None,
+        machine_id: UUID | None = None,
+    ) -> None:
+        """Build an ``ActivationRejected``; see the class docstring for the attributes."""
+        super().__init__(status=status, code=code, detail=detail)
+        self.validation_code = validation_code
+        self.rollback_error = rollback_error
+        self.machine_id = machine_id
 
 
 class LicenseNotAllowedError(TamgaError):
@@ -451,6 +520,7 @@ _CODE_TO_EXCEPTION: dict[str, type[TamgaError]] = {
     "LICENSE_SUSPENDED": LicenseSuspendedError,
     "LICENSE_EXPIRED": LicenseExpiredError,
     "LICENSE_NOT_ALLOWED": LicenseNotAllowedError,
+    "ENCRYPTION_REQUIRED": EncryptionRequiredError,
 }
 
 

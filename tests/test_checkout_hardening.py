@@ -43,6 +43,11 @@ V2_CLAIMS = {
     "kid": "0123456789abcdef",
 }
 
+_LICENSE_IDS = {
+    "product_id": "018f2f3a-0000-7000-8000-0000000000d1",
+    "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
+}
+
 
 def _cert_from_enc_string(private_key, enc: str, alg: str, header: str, footer: str) -> str:
     """Build a {enc, sig, alg} PEM certificate around an already-built `enc` string.
@@ -93,6 +98,8 @@ def test_unrecognized_heartbeat_status_falls_back_to_not_started(ed25519_keypair
             "attributes": {
                 "fingerprint": "fp",
                 "heartbeat_status": "SOME_FUTURE_STATUS_NOT_YET_MODELED",
+                "license_id": "018f2f3a-0000-7000-8000-0000000000a1",
+                "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
             },
         },
         "meta": V2_CLAIMS,
@@ -229,7 +236,11 @@ def _encrypt_machine_payload(license_key: str, fingerprint: str) -> tuple[bytes,
         "data": {
             "id": "018f2f3a-0000-7000-8000-000000000042",
             "type": "machines",
-            "attributes": {"fingerprint": fingerprint},
+            "attributes": {
+                "fingerprint": fingerprint,
+                "license_id": "018f2f3a-0000-7000-8000-0000000000a1",
+                "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
+            },
         },
         "meta": V2_CLAIMS,
     }
@@ -473,20 +484,20 @@ def test_machine_file_non_object_attributes_raises_clear_value_error(  # type: i
         MachineFile.parse(cert).verify(public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN)
 
 
-def test_machine_file_null_attributes_is_treated_as_absent(ed25519_keypair) -> None:  # type: ignore[no-untyped-def]
-    """Guard against an overcorrection: an explicit null is 'no attributes', not an error.
+def test_machine_file_null_attributes_is_refused_for_lacking_the_signed_ids(  # type: ignore[no-untyped-def]
+    ed25519_keypair,
+) -> None:
+    """An explicit null is still 'no attributes' -- which now fails on the missing ids.
 
-    Matches the leniency `metadata=attributes.get("metadata", {}) or {}` already applies
-    one line down, and the absent-`attributes` case that has always worked.
+    It used to verify and yield an empty fingerprint. A verified machine file must
+    carry the always-signed `license_id`/`policy_id`, so it is a payload error and
+    never a half-empty resource.
     """
     private_key, public_key = ed25519_keypair
     cert = _machine_cert(private_key, {"data": {"id": "x", "attributes": None}, "meta": V2_CLAIMS})
 
-    machine = MachineFile.parse(cert).verify(
-        public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN
-    )
-    assert machine.fingerprint == ""
-    assert machine.heartbeat_status is HeartbeatStatus.NOT_STARTED
+    with pytest.raises(ValueError, match="license_id"):
+        MachineFile.parse(cert).verify(public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN)
 
 
 @pytest.mark.parametrize("data", [["not", "an", "object"], "a string", 7])
@@ -532,18 +543,27 @@ def test_license_file_non_object_attributes_or_relationships_is_refused(  # type
         LicenseFile.parse(cert).verify(public_key.public_bytes_raw())
 
 
-@pytest.mark.parametrize("key", ["attributes", "relationships"])
-def test_license_file_null_attributes_or_relationships_is_treated_as_absent(  # type: ignore[no-untyped-def]
-    ed25519_keypair, key: str
-) -> None:
-    """Overcorrection guard, mirroring the machine-file null case."""
+def test_license_file_null_relationships_is_treated_as_absent(ed25519_keypair) -> None:  # type: ignore[no-untyped-def]
+    """Overcorrection guard: a null `relationships` is 'none', not an error."""
     private_key, public_key = ed25519_keypair
-    data = {"id": "x", "type": "licenses", key: None}
+    data = {"id": "x", "type": "licenses", "attributes": _LICENSE_IDS, "relationships": None}
     cert = _license_cert(private_key, {"data": data, "meta": V2_CLAIMS})
 
     license_resource = LicenseFile.parse(cert).verify(public_key.public_bytes_raw())
-    assert license_resource.attributes == {}
+    assert license_resource.attributes == _LICENSE_IDS
     assert license_resource.relationships == {}
+
+
+def test_license_file_null_attributes_is_refused_for_lacking_the_signed_ids(  # type: ignore[no-untyped-def]
+    ed25519_keypair,
+) -> None:
+    """A null `attributes` carries no `product_id`/`policy_id`, which every .lic must have."""
+    private_key, public_key = ed25519_keypair
+    data = {"id": "x", "type": "licenses", "attributes": None}
+    cert = _license_cert(private_key, {"data": data, "meta": V2_CLAIMS})
+
+    with pytest.raises(ValueError, match="product_id"):
+        LicenseFile.parse(cert).verify(public_key.public_bytes_raw())
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +598,10 @@ def test_license_file_verify_with_claims_decrypts_exactly_once(  # type: ignore[
     strips out. Both go away by running the shared pipeline once.
     """
     private_key, public_key = ed25519_keypair
-    payload = {"data": {"id": "x", "type": "licenses"}, "meta": V2_CLAIMS}
+    payload = {
+        "data": {"id": "x", "type": "licenses", "attributes": _LICENSE_IDS},
+        "meta": V2_CLAIMS,
+    }
     key = derive_license_file_key(sample_license_key)
     nonce = os.urandom(12)
     ciphertext_and_tag = AESGCM(key).encrypt(nonce, json.dumps(payload).encode("utf-8"), None)

@@ -37,17 +37,36 @@ to verify even though the key and data are both correct.
 
 from __future__ import annotations
 
+import hmac
 import json
-from dataclasses import dataclass
+import re
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
 from tamga.checkout._envelope import b64decode_strict, parse_certificate_envelope
+from tamga.checkout.errors import (
+    EncryptionRequired,
+    EntitlementsMissing,
+    EntitlementsUnavailable,
+    ExpiryRequired,
+    FileNotYetValid,
+    LicenseExpired,
+    LicenseKeyMismatch,
+    LicenseSuspended,
+    OfflineVerificationError,
+    PolicyMismatch,
+    ProductMismatch,
+)
 from tamga.checkout.key_set import (
     SigningKeySet,
     _resolve_signing_key,
 )
+from tamga.checkout.options import LicenseVerifyOptions, normalize_uuids
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
 from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_license_file_key
@@ -73,7 +92,7 @@ ordinary NTP drift and nothing more.
 """
 
 
-class LicenseFileExpired(ValueError):
+class LicenseFileExpired(OfflineVerificationError):
     """The file's signature verified, but its signed ``exp`` claim has passed.
 
     Distinct from a signature failure on purpose: a caller that cannot tell
@@ -84,9 +103,25 @@ class LicenseFileExpired(ValueError):
     outcome through the
     ``tamga.checkout.machine_file.MachineFileExpired`` subclass, so a single
     ``except LicenseFileExpired:`` covers both offline file types.
+
+    Attributes:
+        exp: The signed ``exp`` claim that failed the check.
+        license: The verified license, when raised from a ``.lic`` file. It is
+            authentic — the signature passed — so an application with a grace
+            period can keep reading the signed limits.
+        claims: The verified signed claims.
     """
 
-    def __init__(self, exp: int, *, file_kind: str = "license file") -> None:
+    code = "FILE_EXPIRED"
+
+    def __init__(
+        self,
+        exp: int,
+        *,
+        file_kind: str = "license file",
+        license: LicenseResource | None = None,
+        claims: LicenseFileClaims | None = None,
+    ) -> None:
         """Initialize with the signed ``exp`` claim (Unix timestamp) that failed the check.
 
         Args:
@@ -94,9 +129,13 @@ class LicenseFileExpired(ValueError):
             file_kind: Human-readable file type used in the message. Only the
                 ``MachineFileExpired`` subclass overrides it; the default
                 keeps this class's own message unchanged.
+            license: The verified license, when known.
+            claims: The verified claims, when known.
         """
         super().__init__(f"{file_kind} expired at unix timestamp {exp}")
         self.exp = exp
+        self.license = license
+        self.claims = claims
 
 
 @dataclass(frozen=True)
@@ -139,6 +178,15 @@ class VerifiedLicenseFile:
     claims: LicenseFileClaims
     key: SigningKey
 
+    @property
+    def raw_payload(self) -> dict[str, Any]:
+        """The verified, decrypted payload exactly as signed (``{"data": ..., "meta": ...}``).
+
+        Read a signed field this SDK does not model from here rather than from
+        anything unsigned; a field added to the payload later is never lost.
+        """
+        return self.license.raw if self.license.raw is not None else {}
+
 
 @dataclass(frozen=True)
 class LicenseFile:
@@ -152,7 +200,7 @@ class LicenseFile:
         alg: One of ``ALG_PLAIN`` or ``ALG_ENCRYPTED``.
     """
 
-    enc: str
+    enc: str = field(repr=False)
     sig: bytes
     alg: str
     expiry: str | None = None
@@ -196,6 +244,8 @@ class LicenseFile:
         public_key: bytes,
         license_key: str | None = None,
         now: int | None = None,
+        *,
+        options: LicenseVerifyOptions | None = None,
     ) -> LicenseResource:
         """Run the full verification pipeline and return the embedded license.
 
@@ -217,6 +267,10 @@ class LicenseFile:
             now: Current Unix timestamp. Defaults to the system clock. Pass a
                 server-supplied timestamp instead if you are defending against
                 a user winding their clock back to revive an expired file.
+            options: What the application will accept — product, policy,
+                encryption, expiry, licence state, entitlements. ``None`` still
+                applies the defaults (``enforce_license_state=True``); see
+                :class:`~tamga.checkout.options.LicenseVerifyOptions`.
 
         Returns:
             The verified, embedded ``LicenseResource``.
@@ -230,7 +284,7 @@ class LicenseFile:
                 supplied, or the payload is malformed / missing its signed
                 ``meta`` claims.
         """
-        license, _ = self._verify(public_key, license_key, now)
+        license, _ = self._verify(public_key, license_key, now, options)
         return license
 
     def verify_with_claims(
@@ -238,6 +292,8 @@ class LicenseFile:
         public_key: bytes,
         license_key: str | None = None,
         now: int | None = None,
+        *,
+        options: LicenseVerifyOptions | None = None,
     ) -> tuple[LicenseResource, LicenseFileClaims]:
         """As :meth:`verify`, also returning the signed claims.
 
@@ -250,19 +306,22 @@ class LicenseFile:
             license_key: The license's raw key string. Required only if
                 ``self.alg == ALG_ENCRYPTED``.
             now: Current Unix timestamp; see :meth:`verify`.
+            options: Acceptance rules; see :meth:`verify`.
 
         Returns:
             ``(license, claims)`` — the verified ``LicenseResource`` and the
             signed ``iat``/``exp``/``jti``/``kid`` claims that travelled
             inside the signature.
         """
-        return self._verify(public_key, license_key, now)
+        return self._verify(public_key, license_key, now, options)
 
     def verify_with_key_set(
         self,
         key_set: SigningKeySet,
         license_key: str | None = None,
         now: int | None = None,
+        *,
+        options: LicenseVerifyOptions | None = None,
     ) -> VerifiedLicenseFile:
         """As :meth:`verify_with_claims`, against a whole key set instead of one key.
 
@@ -299,6 +358,7 @@ class LicenseFile:
             license_key: The license's raw key string. Required only if
                 ``self.alg == ALG_ENCRYPTED``.
             now: Current Unix timestamp; see :meth:`verify`.
+            options: Acceptance rules; see :meth:`verify`.
 
         Returns:
             The verified license, its signed claims, and the key it verified
@@ -332,7 +392,7 @@ class LicenseFile:
             lambda public_key: ed25519_verify(public_key, message_bytes, self.sig),
             lambda: self._unverified_kid(license_key),
         )
-        license, claims = self._verify(public_key_bytes, license_key, now)
+        license, claims = self._verify(public_key_bytes, license_key, now, options)
         return VerifiedLicenseFile(license=license, claims=claims, key=key)
 
     def _verify(
@@ -340,6 +400,7 @@ class LicenseFile:
         public_key: bytes,
         license_key: str | None,
         now: int | None,
+        options: LicenseVerifyOptions | None = None,
     ) -> tuple[LicenseResource, LicenseFileClaims]:
         """Shared verification pipeline behind :meth:`verify`/:meth:`verify_with_claims`.
 
@@ -350,19 +411,27 @@ class LicenseFile:
         once mirrors ``tamga.checkout.machine_file.MachineFile._verify`` and
         removes both. Flagged LOW by the mandatory security-reviewer pass.
         """
-        # ⚠️ Sign over `self.enc`'s ASCII/UTF-8 STRING bytes, never
+        opts = options if options is not None else LicenseVerifyOptions()
+        reference = _reference_time(now)
+
+        # 1. Signature. ⚠️ Sign over `self.enc`'s ASCII/UTF-8 STRING bytes, never
         # `base64.b64decode(self.enc)` — see module docstring.
         message_bytes = self.enc.encode("ascii")
         if not ed25519_verify(public_key, message_bytes, self.sig):
             raise InvalidSignature("license file signature verification failed")
 
+        # 2. Encryption requirement. `alg` is not signed, but it only selects the
+        # decode path: a plain file cannot be made to look encrypted, so a
+        # corrupted `alg` fails to decrypt rather than passing this gate.
+        if opts.require_encrypted and self.alg != ALG_ENCRYPTED:
+            raise EncryptionRequired("a plain license file was refused: require_encrypted is set")
+
+        # 3. Decrypt / decode.
         plaintext = self._decode_payload(license_key)
 
-        # SECURITY/robustness: without this wrapping, a malformed plain (or
-        # a plaintext that ends up mis-routed via the unsigned `alg`-field
-        # corruption scenario documented in machine_file.py's module
-        # docstring) leaks a raw json.JSONDecodeError/KeyError from deep
-        # inside verify() instead of a documented, catchable ValueError.
+        # 4. Payload shape. SECURITY/robustness: without this wrapping, a
+        # malformed plain payload leaks a raw json.JSONDecodeError/KeyError from
+        # deep inside verify() instead of a documented, catchable ValueError.
         # Found via audit; see tests/test_checkout_hardening.py.
         try:
             parsed = json.loads(plaintext)
@@ -374,9 +443,35 @@ class LicenseFile:
             raise ValueError("malformed license file: payload is missing the 'data' key") from exc
 
         claims = _parse_claims(parsed)
-        _enforce_expiry(claims, now)
+        resource = _license_resource_from(data, raw=parsed)
 
-        return _license_resource_from(data), claims
+        # 5. A plain file embeds the key in readable base64, so the caller's key
+        # must match it. (An encrypted file already proved the key by decrypting.)
+        if self.alg != ALG_ENCRYPTED and license_key is not None:
+            embedded = resource.attributes.get("key")
+            if embedded is not None and not _constant_time_equals(str(embedded), license_key):
+                raise LicenseKeyMismatch(
+                    "the license file embeds a different license key than the one supplied"
+                )
+
+        # 6. exp / iat.
+        _enforce_expiry(claims, reference, license=resource)
+        if opts.require_expiry and claims.exp is None:
+            raise ExpiryRequired("the license file carries no signed exp and require_expiry is set")
+        _enforce_not_before(claims, reference, file_kind="license file")
+
+        # 7. Product / policy.
+        _enforce_product_and_policy(resource, opts)
+
+        # 8. Licence state.
+        if opts.enforce_license_state:
+            _enforce_license_state(resource, claims, reference)
+
+        # 9. Entitlements.
+        if opts.required_entitlements:
+            _enforce_entitlements(resource, opts.required_entitlements)
+
+        return resource, claims
 
     def _decode_payload(self, license_key: str | None) -> bytes:
         """Base64-decode ``enc`` and, if the file is encrypted, AES-256-GCM-open it.
@@ -486,7 +581,7 @@ class LicenseFile:
         return expiry_dt < reference
 
 
-def _license_resource_from(data: object) -> LicenseResource:
+def _license_resource_from(data: object, *, raw: dict[str, Any] | None = None) -> LicenseResource:
     """Build a ``LicenseResource`` from an already-verified payload's ``data``.
 
     Every access here used to be a bare subscript or an unchecked
@@ -501,15 +596,23 @@ def _license_resource_from(data: object) -> LicenseResource:
     contract gap rather than a bypass; ``tamga.checkout.machine_file``
     carries the mirror-image guard for the same reason.
 
+    ``product_id`` and ``policy_id`` are required: the server signs them into
+    every checkout, and a file without them cannot be bound to a product, which
+    is the whole reason the check exists. Their absence is a payload error, not
+    "unknown".
+
     Args:
         data: The payload's ``data`` member, post signature verification.
+        raw: The whole decoded payload, kept on the resource for callers who
+            need a signed field this SDK does not model.
 
     Returns:
         The parsed resource.
 
     Raises:
         ValueError: If ``data`` is not an object, is missing ``id``/``type``,
-            or carries a non-object ``attributes``/``relationships``.
+            carries a non-object ``attributes``/``relationships``, or lacks a
+            well-formed ``product_id``/``policy_id``.
     """
     if not isinstance(data, dict):
         raise ValueError("malformed license file: payload's 'data' is not a JSON object")
@@ -524,11 +627,18 @@ def _license_resource_from(data: object) -> LicenseResource:
         if not isinstance(value, dict):
             raise ValueError(f"malformed license file: payload's 'data.{key}' is not a JSON object")
         members[key] = value
+    for key in ("product_id", "policy_id"):
+        if not _is_uuid_string(members["attributes"].get(key)):
+            raise ValueError(
+                f"malformed license file: payload's 'data.attributes.{key}' is missing "
+                "or not a UUID"
+            )
     return LicenseResource(
         id=data["id"],
         type=data["type"],
         attributes=members["attributes"],
         relationships=members["relationships"],
+        raw=raw,
     )
 
 
@@ -582,11 +692,13 @@ def _enforce_expiry(
     now: int | None,
     *,
     expired_error: type[LicenseFileExpired] = LicenseFileExpired,
+    **verified: Any,
 ) -> None:
     """Reject a file whose signed ``exp`` has passed.
 
     ``exp`` is optional by design — a checkout made without a ``ttl`` produces
-    a file that genuinely never expires — so an absent claim is not an error.
+    a file that genuinely never expires — so an absent claim is not an error
+    here; ``require_expiry`` is how a caller turns it into one.
 
     Args:
         claims: The signed claims taken from the verified payload.
@@ -594,9 +706,135 @@ def _enforce_expiry(
             clock. The local clock is attacker-controlled, hence the hatch.
         expired_error: Which ``LicenseFileExpired`` (sub)class to raise, so
             machine files surface the same outcome under their own name.
+        **verified: The already-authenticated resource (``license=`` or
+            ``machine=``), attached to the raised error.
     """
     if claims.exp is None:
         return
-    reference = now if now is not None else int(datetime.now(timezone.utc).timestamp())
+    reference = _reference_time(now)
     if reference - CLOCK_SKEW_TOLERANCE_SECONDS > claims.exp:
-        raise expired_error(claims.exp)
+        raise expired_error(claims.exp, claims=claims, **verified)
+
+
+def _reference_time(now: int | None) -> int:
+    """The caller's clock if given, else the system clock, as Unix seconds."""
+    return now if now is not None else int(datetime.now(timezone.utc).timestamp())
+
+
+def _enforce_not_before(claims: LicenseFileClaims, now: int, *, file_kind: str) -> None:
+    """Reject a file issued in the future — the signal that the clock was wound back.
+
+    ``exp`` alone cannot catch rollback: wind the clock to before ``exp`` and an
+    expired file is valid again. A file whose ``iat`` is ahead of the clock was
+    issued "tomorrow", so the clock is wrong, not the file.
+    """
+    if claims.iat > now + CLOCK_SKEW_TOLERANCE_SECONDS:
+        raise FileNotYetValid(
+            f"{file_kind} was issued in the future (iat {claims.iat} is ahead of the "
+            "clock); the system clock is likely wrong"
+        )
+
+
+def _constant_time_equals(left: str, right: str) -> bool:
+    return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
+def _is_uuid_string(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _uuid_of(value: object, what: str) -> UUID:
+    try:
+        return UUID(str(value))
+    except ValueError as exc:
+        raise ValueError(f"malformed license file: {what} is not a UUID") from exc
+
+
+def _enforce_product_and_policy(resource: LicenseResource, opts: LicenseVerifyOptions) -> None:
+    if opts.expected_product_id is not None:
+        expected = _uuid_of(opts.expected_product_id, "expected_product_id")
+        if _uuid_of(resource.attributes.get("product_id"), "product_id") != expected:
+            raise ProductMismatch("the license belongs to a different product than expected")
+    allowed = normalize_uuids(opts.expected_policy_ids)
+    if (
+        allowed is not None
+        and _uuid_of(resource.attributes.get("policy_id"), "policy_id") not in allowed
+    ):
+        raise PolicyMismatch("the license is under a policy that is not in expected_policy_ids")
+
+
+_RFC3339 = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})$"
+)
+
+
+def parse_rfc3339_to_unix(value: str) -> int:
+    """Whole Unix seconds for an RFC 3339 timestamp (fraction dropped).
+
+    Python 3.9's ``fromisoformat`` rejects ``Z`` and fractions that are not 3 or
+    6 digits, so this does not delegate to it.
+
+    Raises:
+        ValueError: If ``value`` is not an RFC 3339 timestamp.
+    """
+    match = _RFC3339.match(value)
+    if match is None:
+        raise ValueError(f"not an RFC 3339 timestamp: {value!r}")
+    year, month, day, hour, minute, second, zone = match.groups()
+    offset_seconds = 0
+    if zone not in ("Z", "z"):
+        sign = 1 if zone[0] == "+" else -1
+        offset_seconds = sign * (int(zone[1:3]) * 3600 + int(zone[4:6]) * 60)
+    moment = datetime(
+        int(year), int(month), int(day), int(hour), int(minute), int(second), tzinfo=timezone.utc
+    )
+    return int(moment.timestamp()) - offset_seconds
+
+
+def _enforce_license_state(resource: LicenseResource, claims: LicenseFileClaims, now: int) -> None:
+    """Reject a suspended licence or one whose own ``expiry`` has passed.
+
+    Both errors carry the verified licence: an application with a grace period
+    catches them and keeps reading the signed limits.
+    """
+    suspended = resource.attributes.get("suspended")
+    if suspended is not None and not isinstance(suspended, bool):
+        raise ValueError("malformed license file: 'data.attributes.suspended' is not a boolean")
+    if suspended:
+        raise LicenseSuspended("the license is suspended", license=resource, claims=claims)
+    expiry = resource.attributes.get("expiry")
+    if expiry is None:
+        return
+    if not isinstance(expiry, str):
+        raise ValueError("malformed license file: 'data.attributes.expiry' is not a string")
+    try:
+        expiry_ts = parse_rfc3339_to_unix(expiry)
+    except ValueError as exc:
+        raise ValueError(
+            "malformed license file: 'data.attributes.expiry' is not RFC 3339"
+        ) from exc
+    if expiry_ts + CLOCK_SKEW_TOLERANCE_SECONDS < now:
+        raise LicenseExpired(
+            f"the license expired at unix timestamp {expiry_ts}", license=resource, claims=claims
+        )
+
+
+def _enforce_entitlements(resource: LicenseResource, required: Collection[str]) -> None:
+    """Require every code in the signed ``entitlements`` list; fail closed when it is absent."""
+    granted = resource.attributes.get("entitlements")
+    if granted is None:
+        raise EntitlementsUnavailable(
+            "the license file carries no signed entitlements list (older server?), "
+            "so required_entitlements cannot be checked"
+        )
+    if not isinstance(granted, list):
+        raise ValueError("malformed license file: 'data.attributes.entitlements' is not a list")
+    missing = [code for code in required if code not in granted]
+    if missing:
+        raise EntitlementsMissing(missing)

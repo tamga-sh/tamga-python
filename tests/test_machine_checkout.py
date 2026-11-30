@@ -43,6 +43,8 @@ MACHINE_DATA = {
         "attributes": {
             "fingerprint": "test-machine-fingerprint-abc123",
             "heartbeat_status": "NOT_STARTED",
+            "license_id": "018f2f3a-0000-7000-8000-0000000000a1",
+            "policy_id": "018f2f3a-0000-7000-8000-0000000000c1",
         },
     },
     "meta": V2_CLAIMS,

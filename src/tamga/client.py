@@ -31,10 +31,12 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import copy
 import json
 import random
+import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Generic, TypeVar
 from uuid import UUID
@@ -43,6 +45,7 @@ import httpx
 
 from tamga.checkout.key_set import SigningKeySet
 from tamga.errors import (
+    ActivationRejected,
     ArtifactDownloadError,
     FingerprintTakenError,
     MachineOverLimitError,
@@ -66,10 +69,19 @@ from tamga.models.release import ReleaseResource
 from tamga.models.signing_key import ACTIVE_STATUS, ED25519_ALGORITHM, SigningKey
 from tamga.models.validation import ValidationCode, ValidationMeta, ValidationResult
 from tamga.proof import ProofResult
+from tamga.response_signing import (
+    ResponseSigning,
+    accept_header_name,
+    accept_header_value,
+    is_validation_path,
+    verify_response,
+)
 from tamga.transport import (
     DEFAULT_TIMEOUT_SECONDS,
     AuthTransport,
+    BasicAuth,
     LicenseAuth,
+    QueryParamAuth,
     apply_auth,
     build_base_url,
     build_root_url,
@@ -200,6 +212,16 @@ MAX_MACHINE_SEARCH_PAGES: int = 20
 #: multipliers, ``ALLOW_1_25X_OVERAGE`` and friends) creation still succeeds and
 #: the limit only shows up at validate time — which is why
 #: ``MachinesClient.activate_machine`` keeps both paths.
+_OVER_LIMIT_CODES: frozenset[ValidationCode] = frozenset(
+    {
+        ValidationCode.TOO_MANY_MACHINES,
+        ValidationCode.TOO_MANY_CORES,
+        ValidationCode.TOO_MUCH_MEMORY,
+        ValidationCode.TOO_MUCH_DISK,
+        ValidationCode.TOO_MANY_PROCESSES,
+    }
+)
+
 _CREATE_LIMIT_CODE_TO_VALIDATION_CODE: dict[str, ValidationCode] = {
     "MACHINE_LIMIT_EXCEEDED": ValidationCode.TOO_MANY_MACHINES,
     "CORE_LIMIT_EXCEEDED": ValidationCode.TOO_MANY_CORES,
@@ -539,6 +561,17 @@ class TamgaConfig:
         user_agent: Optional courtesy ``User-Agent`` header (e.g.
             ``"tamga-python/<version>"``). The server has no requirement or
             handling for this header.
+        product_id: Pin this client to one product. When set, validation calls
+            (``validate_by_key``, ``validate_by_id``, ``quick_validate``) and
+            ``activate_machine`` merge it into ``scope.product``, and every
+            reply is checked against it client-side — so even a server that
+            silently drops ``scope`` cannot make a licence of another product
+            validate. An explicit ``scope.product`` argument wins on conflict.
+            One account can run several products on one signing key set, so
+            set this.
+        response_signing: Ask the validation endpoints to sign their replies
+            and verify them against a key set — see
+            :mod:`tamga.response_signing`. Set ``require=True``.
     """
 
     account_id: str
@@ -548,6 +581,8 @@ class TamgaConfig:
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     user_agent: str | None = None
     max_retries: int = 3
+    product_id: UUID | str | None = None
+    response_signing: ResponseSigning | None = None
 
 
 @dataclass(frozen=True)
@@ -818,6 +853,73 @@ def _retry_delay(attempt: int, retry_after: int | None) -> float:
     return base + random.random()
 
 
+_URL_QUERY = re.compile(r"\?[^\s'\"<>)]*")
+
+
+def _credential_strings(
+    config: TamgaConfig, headers: dict[str, str], params: dict[str, Any]
+) -> set[str]:
+    """Every secret this request carries, so a transport error message can be scrubbed of them."""
+    secrets_found: set[str] = set()
+    auth = config.default_auth
+    if isinstance(auth, QueryParamAuth):
+        secrets_found.add(auth.value)
+    for value in params.values():
+        if isinstance(value, str) and len(value) >= 8:
+            secrets_found.add(value)
+    authorization = headers.get("Authorization")
+    if authorization:
+        secrets_found.add(authorization)
+        secrets_found.add(authorization.split(" ", 1)[-1])
+    return {secret for secret in secrets_found if secret}
+
+
+def _scrub_transport_error(exc: httpx.HTTPError, secrets_found: set[str]) -> httpx.HTTPError:
+    """A copy of ``exc`` whose message has no query string and none of the request's secrets.
+
+    Query-param auth puts the credential in the URL, and ``httpx`` transport
+    errors may quote the URL. The copy keeps the exception's class, so
+    ``except httpx.ConnectError`` handlers keep working, and its ``.request``
+    loses its query string. The original is not chained: its message is the
+    thing being kept out of logs.
+    """
+    message = _URL_QUERY.sub("?<redacted>", str(exc))
+    for secret in sorted(secrets_found, key=len, reverse=True):
+        message = message.replace(secret, "***")
+    scrubbed = copy.copy(exc)
+    scrubbed.args = (message,)
+    request = getattr(exc, "_request", None)
+    if request is not None:
+        # `_request` backs httpx's read-only `.request` property.
+        scrubbed.__dict__["_request"] = httpx.Request(
+            request.method, request.url.copy_with(query=None)
+        )
+    scrubbed.__traceback__ = None
+    scrubbed.__cause__ = None
+    scrubbed.__context__ = None
+    scrubbed.__suppress_context__ = True
+    return scrubbed
+
+
+def _send(
+    http: httpx.Client,
+    config: TamgaConfig,
+    method: str,
+    url: str,
+    **kwargs: Any,
+) -> httpx.Response:
+    """``http.request`` with transport errors scrubbed of the credentials in the request."""
+    failure: httpx.HTTPError
+    try:
+        return http.request(method, url, **kwargs)
+    except httpx.HTTPError as exc:
+        failure = _scrub_transport_error(
+            exc,
+            _credential_strings(config, kwargs.get("headers") or {}, kwargs.get("params") or {}),
+        )
+    raise failure
+
+
 def _request_with_retry(
     http: httpx.Client,
     config: TamgaConfig,
@@ -832,18 +934,38 @@ def _request_with_retry(
 
     Returns the first non-429 response, or the last 429 once the retry budget
     is spent — the caller then turns it into a ``RateLimitedError``.
+
+    This is also the one place signed validation replies are requested and
+    verified (``TamgaConfig.response_signing``), so no endpoint method can
+    forget to: every validation call funnels through here.
     """
     retryable = _is_retryable(method, path)
+    signing = config.response_signing if is_validation_path(path) else None
     attempt = 0
     while True:
-        response = http.request(
+        attempt_headers = headers
+        nonce = ""
+        if signing is not None:
+            nonce = signing.next_nonce()
+            # `identity`: the digest must cover the bytes the server signed, and an
+            # intermediary that re-compresses would hand us a different body.
+            attempt_headers = {
+                **headers,
+                accept_header_name(): accept_header_value(nonce),
+                "Accept-Encoding": "identity",
+            }
+        response = _send(
+            http,
+            config,
             method,
             path,
             json=json_body,
             params=params,
-            headers=headers,
+            headers=attempt_headers,
         )
         if response.status_code != 429 or not retryable or attempt >= config.max_retries:
+            if signing is not None and 200 <= response.status_code < 300:
+                verify_response(response, signing, nonce)
             return response
         time.sleep(_retry_delay(attempt, parse_retry_after(response)))
         attempt += 1
@@ -863,14 +985,21 @@ def _client_request(
     most likely to be throttled, the ones a client calls on a timer, would be
     exactly the ones without backoff.
     """
+    params: dict[str, Any] = dict(kwargs.get("params") or {})
+    default_auth = sub._config.default_auth
+    headers: dict[str, str] = kwargs.get("headers") or {}
+    # The sub-clients build their headers without a query string, so query-param
+    # auth would silently send no credential at all on these routes.
+    if isinstance(default_auth, QueryParamAuth) and "Authorization" not in headers:
+        params.setdefault(default_auth.param_name, default_auth.value)
     return _request_with_retry(
         sub._http,
         sub._config,
         method,
         path,
         json_body=kwargs.get("json"),
-        params=kwargs.get("params") or {},
-        headers=kwargs.get("headers") or {},
+        params=params,
+        headers=headers,
     )
 
 
@@ -883,6 +1012,79 @@ def _raw_response_meta(response: httpx.Response) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _effective_scope(config: TamgaConfig, scope: LicenseScope | None) -> LicenseScope | None:
+    """Merge the client-level product pin into a call's scope; an explicit scope wins."""
+    if config.product_id is None:
+        return scope
+    pinned = UUID(str(config.product_id))
+    if scope is None:
+        return LicenseScope(product=pinned)
+    if scope.product is not None:
+        return scope
+    return replace(scope, product=pinned)
+
+
+def _same_id(actual: object, expected: UUID) -> bool:
+    try:
+        return UUID(str(actual)) == expected
+    except ValueError:
+        return False
+
+
+def _assert_scope(result: ValidationResult, scope: LicenseScope | None) -> ValidationResult:
+    """Client-side scope assertion — always on, defence in depth.
+
+    An old server **silently drops** ``scope`` on ``validate-key``, and any
+    intermediary can edit an unsigned reply, so the verdict is not taken on the
+    server's word: when the reply carries the licence's ``product_id`` (or
+    ``policy_id``) and it differs from the scope that was asked for, the result
+    is rewritten to ``valid=False`` with ``PRODUCT_SCOPE_MISMATCH`` (or
+    ``POLICY_SCOPE_MISMATCH``) whatever the server said. A reply that does not
+    carry the id — quick-validate's flat body — cannot be checked and is
+    returned as is.
+    """
+    if scope is None or result.license is None:
+        return result
+    attributes = getattr(result.license, "attributes", None)
+    if not isinstance(attributes, dict):
+        return result
+    checks = (
+        ("product_id", scope.product, ValidationCode.PRODUCT_SCOPE_MISMATCH, "product"),
+        ("policy_id", scope.policy, ValidationCode.POLICY_SCOPE_MISMATCH, "policy"),
+    )
+    for attribute, wanted, code, label in checks:
+        actual = attributes.get(attribute)
+        if wanted is not None and actual is not None and not _same_id(actual, wanted):
+            return ValidationResult(
+                license=result.license,
+                meta=replace(
+                    result.meta,
+                    valid=False,
+                    code=code,
+                    detail=f"the license belongs to a different {label} than the requested scope",
+                ),
+            )
+    return result
+
+
+def _license_key_auth(auth: AuthTransport | None) -> bool:
+    """Whether ``auth`` is a licence-key credential (not a vendor token)."""
+    return isinstance(auth, LicenseAuth) or (
+        isinstance(auth, BasicAuth) and auth.license_key is not None
+    )
+
+
+def _default_encrypt(config: TamgaConfig, encrypt: bool | None) -> bool:
+    """Resolve a check-out's ``encrypt``: licence-key bearers default to encrypted files.
+
+    The server answers ``422 ENCRYPTION_REQUIRED`` to a licence-key bearer asking
+    for a plain file, and a plain file embeds the licence key in readable base64.
+    """
+    if encrypt is not None:
+        return encrypt
+    return _license_key_auth(config.default_auth)
+
+
 @dataclass
 class LicensesClient:
     """Namespaced client for ``/licenses`` endpoints. Access via ``TamgaClient.licenses``."""
@@ -891,29 +1093,52 @@ class LicensesClient:
     _config: TamgaConfig
     _entitlements: EntitlementsClient | None = None
 
-    def validate_by_key(self, key: str) -> ValidationResult:
-        """``POST /licenses/actions/validate-key``. No scope support on this endpoint.
+    def validate_by_key(self, key: str, *, scope: LicenseScope | None = None) -> ValidationResult:
+        """``POST /licenses/actions/validate-key``.
 
         Sends ``Authorization: License <key>`` using the key being
         validated, unless ``TamgaConfig.default_auth`` was explicitly set to
         something else — auth isn't enforced server-side on this endpoint
         today, but the SDK sends it anyway for forward-compatibility (see
         module docstring).
+
+        ``scope`` is sent as a top-level ``scope`` member beside ``key``
+        (``{"key": ..., "scope": {...}}``) and takes the same members as
+        :meth:`validate_by_id`; ``version``/``checksum`` are dropped. The
+        configured ``TamgaConfig.product_id`` is merged in. An old server drops
+        ``scope`` silently, so the reply is also checked client-side and a
+        licence of another product comes back ``valid=False`` with
+        ``PRODUCT_SCOPE_MISMATCH`` whatever the server said.
+
+        Args:
+            key: The licence key.
+            scope: What the licence must match.
+
+        Returns:
+            The (client-side asserted) validation result.
         """
         auth = self._config.default_auth or LicenseAuth(key)
+        effective = _effective_scope(self._config, scope)
+        body: dict[str, Any] = {"key": key}
+        scope_dict = _scope_to_dict(effective)
+        if scope_dict:
+            body["scope"] = scope_dict
         response = _client_request(
             self,
             "POST",
             "/licenses/actions/validate-key",
-            json={"key": key},
+            json=body,
             headers=self._headers(auth_override=auth),
         )
         parsed = parse_response(response)
         meta = _raw_response_meta(response)
         license_data = parsed.data
-        return ValidationResult(
-            license=self._license_from_data(license_data) if license_data else None,
-            meta=_parse_validation_meta(meta),
+        return _assert_scope(
+            ValidationResult(
+                license=self._license_from_data(license_data) if license_data else None,
+                meta=_parse_validation_meta(meta),
+            ),
+            effective,
         )
 
     def validate_by_id(
@@ -930,6 +1155,7 @@ class LicensesClient:
         """
         body: dict[str, Any] = {}
         meta: dict[str, Any] = {}
+        scope = _effective_scope(self._config, scope)
         scope_dict = _scope_to_dict(scope)
         if scope_dict:
             meta["scope"] = scope_dict
@@ -948,9 +1174,12 @@ class LicensesClient:
         parsed = parse_response(response)
         response_meta = _raw_response_meta(response)
         license_data = parsed.data
-        return ValidationResult(
-            license=self._license_from_data(license_data) if license_data else None,
-            meta=_parse_validation_meta(response_meta),
+        return _assert_scope(
+            ValidationResult(
+                license=self._license_from_data(license_data) if license_data else None,
+                meta=_parse_validation_meta(response_meta),
+            ),
+            scope,
         )
 
     def quick_validate(self, license_id: UUID) -> ValidationResult:
@@ -969,6 +1198,13 @@ class LicensesClient:
             ``INACTIVE``, and the same column is the baseline for check-in
             overdue sweeps. When the write must happen, use
             ``validate_by_id`` (``POST``), which has no ``Origin`` branch.
+
+        Note:
+            Takes no scope, and its flat reply carries no licence data, so a
+            ``TamgaConfig.product_id`` pin **cannot be asserted** here — the
+            result is the server's word, protected only by ``response_signing``.
+            Use ``validate_by_key`` or ``validate_by_id`` when the product
+            binding matters.
         """
         data = _send_request(
             self._http,
@@ -977,7 +1213,10 @@ class LicensesClient:
             f"/licenses/{license_id}/actions/validate",
             is_quick_validate=True,
         )
-        return ValidationResult(license=None, meta=_parse_validation_meta(data))
+        return _assert_scope(
+            ValidationResult(license=None, meta=_parse_validation_meta(data)),
+            _effective_scope(self._config, None),
+        )
 
     def get(self, license_id: UUID) -> LicenseResource:
         """``GET /licenses/{license_id}`` — read a license without validating it.
@@ -1069,7 +1308,7 @@ class LicensesClient:
     def check_out(
         self,
         license_id: UUID,
-        encrypt: bool = False,
+        encrypt: bool | None = None,
         ttl: int | None = None,
         *,
         as_bytes: bool = False,
@@ -1088,6 +1327,15 @@ class LicensesClient:
         ``tamga.checkout.license_file.LicenseFile``, which enforces the
         signed ``exp`` claim.
 
+        ``encrypt=None`` (the default) means encrypted when the configured
+        credential is a licence key (``LicenseAuth``, or ``BasicAuth`` with
+        ``license_key``) and plain otherwise. The server answers ``422
+        ENCRYPTION_REQUIRED`` to a licence-key bearer asking for a plain file,
+        and a plain file embeds the licence key in readable base64. ``ttl`` is
+        passed through; the server caps ``exp`` at the licence's own expiry and
+        applies **no** default ``ttl``, so a perpetual licence checked out
+        without one yields a file that never expires.
+
         Note:
             One method with an ``as_bytes`` switch, rather than the two
             separate methods some sibling SDKs expose, is a deliberate
@@ -1097,7 +1345,14 @@ class LicensesClient:
             tamga.errors.LicenseNotEncryptedError: On ``422
                 LICENSE_NOT_ENCRYPTED`` if ``encrypt=True`` but the license
                 has no key set.
+            tamga.errors.EncryptionRequiredError: On ``422
+                ENCRYPTION_REQUIRED`` if a plain file was asked for where only
+                encrypted ones are issued.
+            tamga.errors.LicenseSuspendedError: On ``422 LICENSE_SUSPENDED``.
+            tamga.errors.LicenseExpiredError: On ``422 LICENSE_EXPIRED`` under
+                ``REVOKE_ACCESS``.
         """
+        encrypt = _default_encrypt(self._config, encrypt)
         params: dict[str, Any] = {"encrypt": str(encrypt).lower()}
         if ttl is not None:
             params["ttl"] = ttl
@@ -1434,11 +1689,24 @@ class MachinesClient:
         )
         return _parse_machine_resource(data)
 
-    def activate_machine(self, license_id: UUID, fingerprint: str, **attrs: Any) -> MachineResource:
-        """Create a machine, then validate the license, rolling back on over-limit.
+    def activate_machine(
+        self,
+        license_id: UUID,
+        fingerprint: str,
+        *,
+        scope: LicenseScope | None = None,
+        **attrs: Any,
+    ) -> MachineResource:
+        """Create a machine, then validate the license, rolling back on **any** bad verdict.
 
-        A limit can stop the activation at either of two points, and both are
-        handled here:
+        A seat is only kept when the post-create validation says ``VALID``.
+        Every other verdict — suspended, expired, a product or policy scope
+        mismatch, a missing entitlement, a limit — deletes the machine that was
+        just created before the error is raised, so a refused activation never
+        holds a seat. (It used to roll back on the five over-limit codes only and
+        hand back a live machine for a suspended or wrong-product licence.)
+
+        A limit can also stop the activation earlier, at creation:
 
         1. **At creation.** The server checks machines/cores/memory/disk
            before inserting the row and answers ``422``
@@ -1453,13 +1721,27 @@ class MachinesClient:
         2. **At validation.** The create-time check runs through the policy's
            overage strategy, so under a permissive strategy creation succeeds
            and the same limit only surfaces in the validate response's
-           ``meta.code``. The just-created machine is then deleted before
-           raising ``MachineOverLimitError`` with ``rolled_back=True``,
-           because the row does exist and would otherwise hold a seat.
+           ``meta.code``. The just-created machine is deleted before raising
+           ``MachineOverLimitError`` with ``rolled_back=True``.
+
+        **A failed rollback is never swallowed.** If the ``DELETE`` itself fails,
+        ``tamga.errors.ActivationRejected`` is raised with the rejecting verdict
+        in ``validation_code`` and the delete failure in ``rollback_error``; the
+        machine then still holds a seat and ``machine_id`` says which. A network
+        error while *validating* is not a verdict: it propagates and the machine
+        is left alone, so the caller can retry the validation.
+
+        The validation runs with ``scope`` merged with ``TamgaConfig.product_id``
+        (an explicit ``scope.product`` wins) and is asserted client-side.
 
         Args:
             license_id: The license to activate the machine against.
             fingerprint: The machine's unique fingerprint.
+            scope: What the licence must match for the activation to stand.
+                Pass ``LicenseScope(entitlements=[...])`` to require entitlements.
+                Note a ``fingerprint`` scope under ``require_heartbeat`` answers
+                ``HEARTBEAT_NOT_STARTED`` for a machine that has not pinged
+                yet, which rolls the activation back.
             **attrs: Additional optional machine attributes (``name``,
                 ``ip``, ``hostname``, ``platform``, ``cores``, ``memory``,
                 ``disk``, ``metadata``). ``memory``/``disk`` are in
@@ -1470,12 +1752,12 @@ class MachinesClient:
 
         Raises:
             tamga.errors.MachineOverLimitError: If either limit path above
-                rejects the activation. Read ``validation_code`` for which
-                limit was hit and ``rolled_back`` for which path produced it
-                (``False`` = refused at creation, nothing existed to delete;
-                ``True`` = created under a permissive overage strategy, then
-                deleted). It subclasses both ``TamgaError`` and ``ValueError``,
-                so handlers written against either still catch it.
+                rejects the activation and the rollback (where one was needed)
+                succeeded. Read ``validation_code`` for which limit was hit and
+                ``rolled_back`` for which path produced it. It subclasses both
+                ``TamgaError`` and ``ValueError``.
+            tamga.errors.ActivationRejected: For any other non-``VALID``
+                verdict, or whenever the rollback failed.
             tamga.errors.FingerprintTakenError: If the fingerprint is already
                 registered within the policy's uniqueness scope. This method
                 does not recover from that; ``activate_machine_idempotent``
@@ -1506,31 +1788,50 @@ class MachinesClient:
             ) from exc
 
         licenses = LicensesClient(_http=self._http, _config=self._config)
-        result = licenses.validate_by_id(license_id)
+        result = licenses.validate_by_id(license_id, scope)
 
-        over_limit_codes = {
-            ValidationCode.TOO_MANY_MACHINES,
-            ValidationCode.TOO_MANY_CORES,
-            ValidationCode.TOO_MUCH_MEMORY,
-            ValidationCode.TOO_MUCH_DISK,
-            ValidationCode.TOO_MANY_PROCESSES,
-        }
-        if result.meta.code in over_limit_codes:
+        verdict = result.meta.code
+        if verdict is ValidationCode.VALID and result.meta.valid:
+            return machine
+
+        over_limit = verdict in _OVER_LIMIT_CODES
+        # `status=200`: validation reports its verdict inside a *successful*
+        # response, not an error envelope, so there is no error status to carry.
+        # `code` is that response's `meta.code`.
+        rollback_error: Exception | None = None
+        try:
             self.delete(machine.id)
-            # `status=200`: validation reports an over-limit license inside a
-            # *successful* response, not an error envelope, so there is no
-            # error status to carry. `code` is that response's `meta.code`.
+        except Exception as exc:  # recorded on the raised error, never dropped
+            rollback_error = exc
+
+        if over_limit and rollback_error is None:
             raise MachineOverLimitError(
                 status=200,
-                code=result.meta.code.value,
+                code=verdict.value,
                 detail=(
                     f"machine activation rejected: license validation returned "
-                    f"{result.meta.code.value} — the created machine has been rolled back"
+                    f"{verdict.value} — the created machine has been rolled back"
                 ),
-                validation_code=result.meta.code,
+                validation_code=verdict,
                 rolled_back=True,
             )
-        return machine
+        raise ActivationRejected(
+            status=200,
+            code=verdict.value,
+            detail=(
+                f"machine activation rejected: license validation returned {verdict.value} "
+                f"({result.meta.detail})"
+                + (
+                    " — ROLLBACK FAILED, the created machine still holds a seat and must be "
+                    f"deleted (machine id {machine.id}): {type(rollback_error).__name__}"
+                    if rollback_error is not None
+                    else " — the created machine has been rolled back"
+                )
+            ),
+            validation_code=verdict,
+            rollback_error=rollback_error,
+            machine_id=machine.id,
+        ) from rollback_error
 
     def find_by_fingerprint(
         self,
@@ -1612,7 +1913,12 @@ class MachinesClient:
         return None
 
     def activate_machine_idempotent(
-        self, license_id: UUID, fingerprint: str, **attrs: Any
+        self,
+        license_id: UUID,
+        fingerprint: str,
+        *,
+        scope: LicenseScope | None = None,
+        **attrs: Any,
     ) -> MachineResource:
         """``activate_machine``, but a re-activation returns the existing machine.
 
@@ -1668,6 +1974,8 @@ class MachinesClient:
         Args:
             license_id: The license to activate the machine against.
             fingerprint: The machine's unique fingerprint.
+            scope: As ``activate_machine``. Applies to a *newly created* machine
+                only; a recovered one is not validated.
             **attrs: Additional optional machine attributes, as
                 ``activate_machine``. They are **not** applied to a machine
                 recovered on the conflict path — that row already exists with
@@ -1687,7 +1995,7 @@ class MachinesClient:
                 creation path only.
         """
         try:
-            return self.activate_machine(license_id, fingerprint, **attrs)
+            return self.activate_machine(license_id, fingerprint, scope=scope, **attrs)
         except FingerprintTakenError as conflict:
             existing = self._resolve_taken_fingerprint(conflict, license_id, fingerprint)
             if existing is not None:
@@ -1791,7 +2099,7 @@ class MachinesClient:
     def check_out(
         self,
         machine_id: UUID,
-        encrypt: bool = False,
+        encrypt: bool | None = None,
         ttl: int | None = None,
         *,
         as_bytes: bool = False,
@@ -1802,17 +2110,25 @@ class MachinesClient:
         ``<= 31536000``) before sending, though the server remains
         authoritative and still returns ``422 TTL_INVALID`` on violation.
 
+        ``encrypt=None`` (the default) means encrypted under licence-key auth
+        and plain otherwise, as ``LicensesClient.check_out``. The server caps
+        ``exp`` at the licence's expiry and applies no default ``ttl``.
+
         Note:
-            Same ``as_bytes`` switch as ``LicensesClient.check_out``. Unlike
-            license files, machine-file ``alg`` values carry no ``+v2``
-            suffix — verify them with
-            ``tamga.checkout.machine_file.MachineFile``, passing the
+            Same ``as_bytes`` switch as ``LicensesClient.check_out``. Machine-file
+            ``alg`` values carry the mandatory ``+v2`` marker like license
+            files — verify them with ``tamga.checkout.machine_file.MachineFile``
+            (or ``tamga.checkout.verify_license_and_machine``), passing the
             license's own ``scheme``.
 
         Raises:
             tamga.errors.TtlInvalidError: If ``ttl`` fails the client-side
                 pre-check (or the server rejects it anyway).
+            tamga.errors.EncryptionRequiredError: On ``422 ENCRYPTION_REQUIRED``.
+            tamga.errors.LicenseSuspendedError: On ``422 LICENSE_SUSPENDED``.
+            tamga.errors.LicenseExpiredError: On ``422 LICENSE_EXPIRED``.
         """
+        encrypt = _default_encrypt(self._config, encrypt)
         if ttl is not None and not (0 < ttl <= MAX_CHECKOUT_TTL_SECONDS):
             raise TtlInvalidError(
                 status=422,
@@ -1867,9 +2183,15 @@ class MachinesClient:
     ) -> Any:
         """``POST /machines/{id}/actions/generate-offline-proof``.
 
-        Always signed with RSA-2048 PKCS#1 v1.5 / SHA-256 server-side,
-        regardless of the license's ``scheme``. Returns a
-        ``tamga.proof.ProofResult``.
+        Returns a ``tamga.proof.ProofResult`` carrying two proofs:
+        ``proof_v2`` (Ed25519, time- and licence-bound — verify it with
+        ``tamga.proof.verify_offline_proof_v2``; ``None`` from a server that
+        predates it) and the legacy ``raw`` v1x0 proof, signed RSA-2048 PKCS#1
+        v1.5 / SHA-256 regardless of the license's ``scheme``, which has no time
+        or licence binding and is deprecated. Send a fresh random ``dataset``
+        nonce per request and pass it to the v2 verifier. The server refuses a
+        proof for a suspended licence (``422 LICENSE_SUSPENDED``) and for an
+        expired one under ``REVOKE_ACCESS`` (``422 LICENSE_EXPIRED``).
 
         Warning:
             **Always ``403`` under license-key auth**, same role gate as
@@ -1896,6 +2218,7 @@ class MachinesClient:
             machine_id=machine.id,
             fingerprint=machine.fingerprint,
             dataset=dataset or {},
+            proof_v2=meta.get("proof_v2"),
         )
 
     def _json_headers(self) -> dict[str, str]:
@@ -2774,7 +3097,7 @@ class ArtifactsClient:
             )
         # No `headers=` and no `apply_auth`: nothing bound for the storage host
         # may carry the caller's credential.
-        response = self._http.request("GET", url)
+        response = _send(self._http, self._config, "GET", url)
         if response.status_code < 200 or response.status_code >= 300:
             raise ArtifactDownloadError(
                 status=response.status_code,
@@ -3170,6 +3493,10 @@ class TamgaClient:
         self.releases = ReleasesClient(_http=self._http, _config=config)
         self.artifacts = ArtifactsClient(_http=self._http, _config=config)
         self.accounts = AccountsClient(_http=self._http, _config=config)
+
+    def __repr__(self) -> str:
+        """Render the configuration (credentials redacted by their own ``repr``)."""
+        return f"TamgaClient(config={self.config!r})"
 
     def health(self) -> HealthStatus:
         """``GET /v1/health`` — the server's unauthenticated liveness probe.

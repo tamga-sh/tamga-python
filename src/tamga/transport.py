@@ -144,14 +144,25 @@ def sanitize_tamga_version(version: str) -> str:
     return sanitized
 
 
-@dataclass(frozen=True)
+REDACTED = "***"
+"""What a secret is replaced with in ``repr`` output."""
+
+
+@dataclass(frozen=True, repr=False)
 class BearerAuth:
-    """``Authorization: Bearer <token>`` — the SDK default."""
+    """``Authorization: Bearer <token>`` — the SDK default.
+
+    ``repr`` redacts the token: auth objects end up in logs and tracebacks.
+    """
 
     token: str
 
+    def __repr__(self) -> str:
+        """Render without the token."""
+        return f"BearerAuth(token={REDACTED!r})"
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, repr=False)
 class BasicAuth:
     """``Authorization: Basic <base64>``, one of three sub-forms.
 
@@ -167,6 +178,17 @@ class BasicAuth:
     token: str | None = None
     license_key: str | None = None
 
+    def __repr__(self) -> str:
+        """Render without the password, token or license key (``email`` is not a secret)."""
+
+        def hide(value: str | None) -> str | None:
+            return None if value is None else REDACTED
+
+        return (
+            f"BasicAuth(email={self.email!r}, password={hide(self.password)!r}, "
+            f"token={hide(self.token)!r}, license_key={hide(self.license_key)!r})"
+        )
+
     def _user_pass(self) -> str:
         """Render the ``user:pass`` string for whichever sub-form is populated."""
         if self.email is not None:
@@ -178,19 +200,35 @@ class BasicAuth:
         raise ValueError("BasicAuth requires one of: email(+password), token, or license_key")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class LicenseAuth:
-    """``Authorization: License <key>`` — primary transport for embedded/client SDKs."""
+    """``Authorization: License <key>`` — primary transport for embedded/client SDKs.
+
+    ``repr`` redacts the key.
+    """
 
     key: str
 
+    def __repr__(self) -> str:
+        """Render without the key."""
+        return f"LicenseAuth(key={REDACTED!r})"
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, repr=False)
 class QueryParamAuth:
-    """``?token=``/``?auth=`` query parameter auth."""
+    """``?token=``/``?auth=`` query parameter auth.
+
+    The credential travels in the URL, which proxies and access logs record.
+    Prefer a header transport. ``repr`` redacts the value, and transport errors
+    raised by this SDK have their query string stripped.
+    """
 
     value: str
     param_name: str = "token"
+
+    def __repr__(self) -> str:
+        """Render without the value."""
+        return f"QueryParamAuth(value={REDACTED!r}, param_name={self.param_name!r})"
 
 
 AuthTransport = Union[BearerAuth, BasicAuth, LicenseAuth, QueryParamAuth]
