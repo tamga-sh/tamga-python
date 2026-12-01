@@ -331,12 +331,10 @@ class MachineFile:
         resource, so "expired, fetch a fresh one" stays distinguishable from
         "forged or corrupt".
 
-        The signed ``license_id``/``policy_id`` may be absent from a stand-alone
-        verify that sets no ``expected_license_id``/``expected_policy_ids``
-        (``TODO-MACH-IDS``: this tightens to required once the server-produced
-        fixtures carry them). Setting either expectation — which
-        :func:`tamga.checkout.verify_license_and_machine` always does — makes the
-        matching id required: absent is a payload error, never a pass.
+        The signed ``license_id`` and ``policy_id`` are **required**: absent is a
+        payload error, never a pass. Machine files issued before the server
+        began signing them (2026-09-06) are therefore refused — check out a
+        fresh one.
 
         Args:
             public_key: Public key bytes/PEM matching ``scheme``'s algorithm family.
@@ -517,17 +515,11 @@ class MachineFile:
             public_key, scheme, license_key, fingerprint, reference, opts
         )
 
-        # TODO-MACH-IDS: a stand-alone verify without expectations may leave the ids absent
-        # until the server-produced fixtures are regenerated with them. Whenever the caller
-        # states what it expects (the pair helper always does), an absent id is a payload
-        # error — never a pass. A present id must always be a well-formed UUID.
-        for key, required in (
-            ("license_id", opts.expected_license_id is not None),
-            ("policy_id", opts.expected_policy_ids is not None),
-        ):
+        # The server signs `license_id` and `policy_id` into every machine file it has issued
+        # since 2026-09-06; a file without them cannot be bound to a licence or policy, so
+        # absent (or malformed) is a payload error at every entry point, never a pass.
+        for key in ("license_id", "policy_id"):
             value = attributes.get(key)
-            if value is None and not required:
-                continue
             if not _is_uuid_string(value):
                 raise ValueError(
                     f"malformed machine file: payload's 'data.attributes.{key}' is "

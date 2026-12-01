@@ -484,48 +484,18 @@ def test_machine_file_non_object_attributes_raises_clear_value_error(  # type: i
         MachineFile.parse(cert).verify(public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN)
 
 
-def test_machine_file_null_attributes_is_treated_as_absent(ed25519_keypair) -> None:  # type: ignore[no-untyped-def]
-    """Guard against an overcorrection: an explicit null is 'no attributes', not an error.
+def test_machine_file_null_attributes_is_refused_for_lacking_the_signed_ids(  # type: ignore[no-untyped-def]
+    ed25519_keypair,
+) -> None:
+    """An explicit null is still 'no attributes' -- and a machine file without its ids is refused.
 
-    Matches the leniency `metadata=attributes.get("metadata", {}) or {}` already applies
-    one line down, and the absent-`attributes` case that has always worked. A stand-alone
-    verify with no expectations may leave the signed ids absent (TODO-MACH-IDS).
+    `license_id`/`policy_id` are required on every verified machine file (TODO-MACH-IDS).
     """
     private_key, public_key = ed25519_keypair
     cert = _machine_cert(private_key, {"data": {"id": "x", "attributes": None}, "meta": V2_CLAIMS})
 
-    machine = MachineFile.parse(cert).verify(
-        public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN
-    )
-    assert machine.fingerprint == ""
-    assert machine.heartbeat_status is HeartbeatStatus.NOT_STARTED
-    assert machine.license_id is None
-    assert machine.policy_id is None
-
-
-def test_machine_file_null_attributes_is_refused_once_an_expectation_needs_the_ids(  # type: ignore[no-untyped-def]
-    ed25519_keypair,
-) -> None:
-    """The same file is a payload error, never a pass, when the caller states an expectation."""
-    from tamga.checkout.options import MachineVerifyOptions
-
-    private_key, public_key = ed25519_keypair
-    cert = _machine_cert(private_key, {"data": {"id": "x", "attributes": None}, "meta": V2_CLAIMS})
-
-    for options, missing in (
-        (
-            MachineVerifyOptions(expected_license_id="018f2f3a-0000-7000-8000-0000000000a1"),
-            "license_id",
-        ),
-        (
-            MachineVerifyOptions(expected_policy_ids=["018f2f3a-0000-7000-8000-0000000000c1"]),
-            "policy_id",
-        ),
-    ):
-        with pytest.raises(ValueError, match=missing):
-            MachineFile.parse(cert).verify(
-                public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN, options=options
-            )
+    with pytest.raises(ValueError, match="license_id"):
+        MachineFile.parse(cert).verify(public_key.public_bytes_raw(), LicenseScheme.ED25519_SIGN)
 
 
 @pytest.mark.parametrize("data", [["not", "an", "object"], "a string", 7])

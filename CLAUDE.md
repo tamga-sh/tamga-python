@@ -320,12 +320,15 @@ individually; see `.github/workflows/ci.yml` for the exact order
   from the first six steps never expose the licence or claims; file-`exp`, `LicenseExpired` and
   `LicenseSuspended` carry them *because* product/policy already passed. `enforce_license_state`
   defaults to **on**.
-- **TODO-MACH-IDS.** The server-produced machine-file fixtures carry no `license_id`/`policy_id`.
-  A stand-alone `MachineFile.verify` without expectations therefore still opens them; the ids are
-  required (absent is a payload error) in `verify_license_and_machine` and whenever
-  `expected_license_id`/`expected_policy_ids` is set. When the fixtures are regenerated the
-  stand-alone case tightens too (a contract revision-log entry will say so) — do not tighten it
-  earlier, and do not replace the fixtures with locally generated ones.
+- **Machine ids are required everywhere (TODO-MACH-IDS resolved).** `license_id` and `policy_id`
+  must be present on every verified `.mach` at every entry point; absent is a payload error. The
+  server has signed them since 2026-09-06, so older cached files are refused (re-check-out). The
+  12 server-minted fixtures in `tests/fixtures/machine_files/` predate that: they are **legacy, no
+  ids**, kept only for crypto-stage tests through the internal, unexported
+  `MachineFile._verify_signed` seam (`_open` in `test_machine_file_fixtures.py`). Fully formed
+  fixtures made with our own signer are in `tests/test_machine_file_full_attributes.py`. TODO: swap
+  in server-regenerated fixtures when the API team supplies them. Never add a locally generated
+  file to `tests/fixtures/machine_files/`.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never
   merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
   tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client
