@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.3.1](https://github.com/tamga-sh/tamga-python/compare/v1.3.0...v1.3.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* map BODY_INVALID and refuse content-coded signed replies ([#53](https://github.com/tamga-sh/tamga-python/issues/53)) ([7f2ec7d](https://github.com/tamga-sh/tamga-python/commit/7f2ec7db1a54fae3d7276b8f7eedc217a8963529))
+
 ## [1.3.0](https://github.com/tamga-sh/tamga-python/compare/v1.2.0...v1.3.0) (2026-12-01)
 
 
