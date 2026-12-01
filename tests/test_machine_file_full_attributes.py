@@ -5,11 +5,9 @@ These mirror the attribute set the server serialises into a machine file — ``l
 ``cores``/``memory``/``disk``, ``ip``/``hostname``/``platform``/``name``, ``heartbeat_status``,
 the four timestamps, ``metadata`` — and cover all four signing schemes, plain and encrypted.
 
-They prove **post-authentication** behaviour (ids, fields, the raw payload round trip), not the
-wire format: the server-minted fixtures under ``tests/fixtures/machine_files/`` remain the only
-evidence for that, and they are legacy (no ids).
-
-TODO: swap in server-regenerated fixtures when the API team supplies them.
+They prove **post-authentication** behaviour (every field, the optional ids, ids required under
+every scheme, the raw payload round trip), not the wire format: the server-minted fixtures under
+``tests/fixtures/machine_files/`` are the evidence for that.
 """
 
 from __future__ import annotations

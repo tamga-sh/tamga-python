@@ -225,18 +225,16 @@ individually; see `.github/workflows/ci.yml` for the exact order
   covering `enc`'s base64 string. Pinned from **both** directions by
   `tests/fixtures/signing_keys/signing-key-ids.json`, which carries a negative vector
   (`905f28def18eaac0` correct, `630dcd2966c43366` if you decode first) — a test asserting only the
-  positive does not catch it. Twelve further known-answer pairs come from
-  `tests/fixtures/machine_files/manifest.json`, whose `kid` reproduces from the
-  `public_key_b64` beside it — worth having because two of those key shapes are DER and a
-  65-byte point, which can only hash to their `kid` if the digest covers the base64 text.
-  ⚠️ **Those fixtures pin the hash rule and nothing else.** Their four distinct `kid`
-  values, one per scheme, are a fixture-generator artifact: `check_out_machine.rs:127`
-  derives the `kid` from `account.ed25519_public_key` unconditionally, so production emits
-  **one** `kid` per account whatever scheme signed the file. Do not read the per-scheme
-  pairing as a server property — it says the opposite of the truth, and it argues for
-  exactly the naive `kid`-to-key lookup that reports an authentic RSA file as forged.
-  `test_the_machine_file_fixture_kid_spread_is_a_generator_artifact` pins the discrepancy
-  so a future fixture refresh cannot silently lose this note.
+  positive does not catch it. The server-regenerated fixtures in
+  `tests/fixtures/machine_files/manifest.json` add real evidence on what the server's `kid` names:
+  `check_out_machine.rs:127` derives it from `account.ed25519_public_key` **unconditionally**, so
+  the Ed25519 group's `kid` reproduces from its own `public_key_b64` (a known-answer pair for the
+  hash rule), while the RSA/ECDSA groups' `kid` names that account's Ed25519 key — **not** the
+  signing key in the manifest (DER / a 65-byte point) — and each scheme group is its own generated
+  account (four groups, four `kid`s, one per account). Do not turn this into a `kid`-to-key lookup
+  for non-Ed25519 files: it would report an authentic RSA file as forged.
+  `test_key_id_reproduces_every_machine_file_fixture_kid` and
+  `test_each_machine_file_fixture_scheme_group_is_one_account_with_one_kid` pin it.
 - **`key_id("") == "e3b0c44298fc1c14"` is a real, reachable condition, not a curiosity.** Both
   checkout handlers build the claim as
   `key_id(account.ed25519_public_key.as_deref().unwrap_or_default())` (`check_out_license.rs:95`,
@@ -320,15 +318,15 @@ individually; see `.github/workflows/ci.yml` for the exact order
   from the first six steps never expose the licence or claims; file-`exp`, `LicenseExpired` and
   `LicenseSuspended` carry them *because* product/policy already passed. `enforce_license_state`
   defaults to **on**.
-- **Machine ids are required everywhere (TODO-MACH-IDS resolved).** `license_id` and `policy_id`
-  must be present on every verified `.mach` at every entry point; absent is a payload error. The
-  server has signed them since 2026-09-06, so older cached files are refused (re-check-out). The
-  12 server-minted fixtures in `tests/fixtures/machine_files/` predate that: they are **legacy, no
-  ids**, kept only for crypto-stage tests through the internal, unexported
-  `MachineFile._verify_signed` seam (`_open` in `test_machine_file_fixtures.py`). Fully formed
-  fixtures made with our own signer are in `tests/test_machine_file_full_attributes.py`. TODO: swap
-  in server-regenerated fixtures when the API team supplies them. Never add a locally generated
-  file to `tests/fixtures/machine_files/`.
+- **Machine ids are required everywhere.** `license_id` and `policy_id` must be present on every
+  verified `.mach` at every entry point; absent is a payload error. The server has signed them
+  since 2026-09-06, so older cached files are refused (re-check-out). The 12 fixtures in
+  `tests/fixtures/machine_files/` are the **server-regenerated** set (2026-12-01, carrying the ids,
+  `heartbeat_status` NOT_STARTED); each is evaluated at its own signed `iat` (2026-12-01T00:00:00Z),
+  never the wall clock, and the manifest's `machine_id`/`license_id`/`policy_id` are asserted.
+  Copy a regenerated set over as a whole; never add a locally generated file there. Tests built
+  with our own signer for the full attribute set and the required-ids cases are in
+  `test_machine_file_full_attributes.py` and `test_offline_hardening.py`.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never
   merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
   tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client

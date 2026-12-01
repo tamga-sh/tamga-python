@@ -11,16 +11,11 @@ encoded certificates using the same wrong assumptions it then decoded them with.
 The tests iterate ``manifest.json`` rather than naming fixtures, so a new scheme or
 variant is picked up by dropping the file and its manifest entry in place.
 
-⚠️ **These twelve fixtures are LEGACY, "no ids".** They were minted before the server began
-signing ``license_id`` and ``policy_id`` into machine files (2026-09-06), and the public verify
-now requires both at every entry point, so none of them can pass it. They remain valuable for the
-signature, decrypt, claims and ``exp`` stages against real server output, which is exercised
-through the internal ``MachineFile._verify_signed`` seam (not exported) by ``_open`` below. The
-fully formed fixtures — the real attribute set, made with this repo's own test signer — live in
-``test_machine_file_full_attributes.py``.
-
-TODO: replace these twelve with server-regenerated fixtures (carrying the ids) when the API
-team supplies them, and drop the ``_open`` seam use with them.
+The set is the **server-regenerated** one (2026-12-01): produced by the API's own encoder and
+`MachineResource` serializer, carrying `license_id` / `policy_id` / `owner_id` / `group_id` /
+`environment_id`. Every fixture is evaluated at its own signed `meta.iat`, never the wall clock.
+Provenance: `docs/plans/2026-11-30-security-hardening/vectors/machine-files/README.md` in the
+contract folder.
 """
 
 from __future__ import annotations
@@ -41,7 +36,6 @@ from tamga.checkout.machine_file import (
     MachineFile,
     MachineFileExpired,
 )
-from tamga.checkout.options import MachineVerifyOptions
 from tamga.errors import SchemeNotSupportedError
 from tamga.models.machine import HeartbeatStatus
 from tamga.models.policy import LicenseScheme
@@ -65,11 +59,10 @@ SERVER_SCHEME_TO_SDK = {
     "Rsa2048Pkcs1PssSign": LicenseScheme.RSA_2048_PKCS1_PSS_SIGN,
 }
 
-#: A reference clock from before any fixture was issued. Used only to read the signed
-#: claims back out; every real assertion about expiry then pins `now` to the file's own
-#: signed `iat`, which is stable forever, instead of the wall clock (the `valid`
-#: fixtures expire an hour after they were generated).
-BEFORE_ANY_FIXTURE_WAS_ISSUED = 0
+#: Every fixture in the set was issued at the same instant, 2026-12-01T00:00:00Z. Each test
+#: evaluates a fixture at *its* signed `iat` (the file's own, stable forever) rather than at the
+#: wall clock, because the valid fixtures expire an hour after it. `_claims` asserts the claim.
+FIXTURE_ISSUED_AT = 1796083200
 
 
 def _entry(name: str) -> dict[str, Any]:
@@ -96,31 +89,16 @@ def _secrets(name: str) -> dict[str, Any]:
     return {"license_key": entry["license_key"], "fingerprint": entry["fingerprint"]}
 
 
-def _open(name: str, *, now: int) -> Any:
-    """Authenticate a legacy fixture and enforce its ``exp``, stopping before the id checks.
-
-    The public ``verify`` refuses these files for lacking ``license_id``/``policy_id``; this
-    reaches the stages that are still being proven on real server output (signature, decrypt,
-    claims, ``exp``) through the internal seam. Returns ``(data, attributes, claims, payload)``.
-    """
-    secrets = _secrets(name)
-    return _parse(name)._verify_signed(
-        _public_key(name),
-        _scheme(name),
-        secrets.get("license_key"),
-        secrets.get("fingerprint"),
-        now,
-        MachineVerifyOptions(),
-    )
-
-
 def _claims(name: str) -> Any:
-    """Read the signed claims back without tripping the expiry or the `iat` sanity check.
-
-    A public `verify` at `now=0` would be refused as clock rollback (the file was issued
-    "in the future"), so the claims come from the authenticated stage that runs before it.
-    """
-    claims = _open(name, now=BEFORE_ANY_FIXTURE_WAS_ISSUED)[2]
+    """The file's signed claims, read by verifying it at the instant it was issued."""
+    try:
+        _, claims = _parse(name).verify_with_claims(
+            _public_key(name), _scheme(name), now=FIXTURE_ISSUED_AT, **_secrets(name)
+        )
+    except MachineFileExpired as expired:  # the *_plain_expired fixtures: exp = iat - 3600
+        claims = expired.claims
+    assert claims is not None
+    assert claims.iat == FIXTURE_ISSUED_AT
     assert claims.kid == _entry(name)["kid"]
     return claims
 
@@ -178,27 +156,52 @@ def test_enc_shape_matches_the_encoding_prefix(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
-def test_valid_fixture_opens_and_yields_its_payload(name: str) -> None:
-    """M1 + M2: a live server-produced file authenticates, decrypts and yields its payload."""
+def test_valid_fixture_verifies_and_returns_the_machine(name: str) -> None:
+    """M1 + M2: a live server-produced file opens and yields its payload, ids included."""
     entry = _entry(name)
-    data, attributes, claims, _ = _open(name, now=_claims(name).iat)
+    machine = _parse(name).verify(
+        _public_key(name), _scheme(name), now=FIXTURE_ISSUED_AT, **_secrets(name)
+    )
 
-    assert attributes["fingerprint"] == entry["fingerprint"]
-    assert str(data["id"])
-    assert claims.kid == entry["kid"]
-    assert HeartbeatStatus(attributes["heartbeat_status"]) in set(HeartbeatStatus)
+    assert machine.fingerprint == entry["fingerprint"]
+    assert str(machine.id) == entry["machine_id"]
+    assert str(machine.license_id) == entry["license_id"]
+    assert str(machine.policy_id) == entry["policy_id"]
+    assert machine.owner_id is None
+    assert machine.group_id is None
+    assert machine.environment_id is None
+    # The server judges heartbeat status against the wall clock, so these files carry the one
+    # state that is stable: a machine that has not heartbeated yet.
+    assert machine.heartbeat_status is HeartbeatStatus.NOT_STARTED
+    assert machine.last_heartbeat_at is None
+    assert machine.next_heartbeat_at is None
+    assert machine.raw is not None
+    assert machine.raw["data"]["attributes"]["license_id"] == entry["license_id"]
+    assert machine.raw["meta"]["kid"] == entry["kid"]
 
 
 @pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
-def test_legacy_fixtures_are_refused_for_lacking_the_signed_ids(name: str) -> None:
-    """Legacy, no ids: the public verify requires ``license_id`` and ``policy_id``."""
-    claims = _claims(name)
-    with pytest.raises(ValueError, match="license_id"):
-        _parse(name).verify(_public_key(name), _scheme(name), now=claims.iat, **_secrets(name))
-    with pytest.raises(ValueError, match="license_id"):
-        _parse(name).verify_with_claims(
-            _public_key(name), _scheme(name), now=claims.iat, **_secrets(name)
+def test_every_verify_entry_point_yields_the_manifest_ids(name: str) -> None:
+    from tamga.checkout.key_set import SigningKeySet
+
+    entry = _entry(name)
+    secrets = _secrets(name)
+    parsed = _parse(name)
+
+    with_claims, _ = parsed.verify_with_claims(
+        _public_key(name), _scheme(name), now=FIXTURE_ISSUED_AT, **secrets
+    )
+    assert str(with_claims.license_id) == entry["license_id"]
+
+    if _scheme(name) is LicenseScheme.ED25519_SIGN:
+        verified = parsed.verify_with_key_set(
+            SigningKeySet.from_public_keys([entry["public_key_b64"]]),
+            _scheme(name),
+            now=FIXTURE_ISSUED_AT,
+            **secrets,
         )
+        assert str(verified.machine.policy_id) == entry["policy_id"]
+        assert verified.raw_payload["data"]["id"] == entry["machine_id"]
 
 
 @pytest.mark.parametrize("name", EXPIRED_FIXTURES)
@@ -249,8 +252,10 @@ def test_clock_skew_tolerance_is_honoured_but_small(name: str) -> None:
     """A file one second past `exp` still opens; a minute past it does not."""
     claims = _claims(name)
     assert claims.exp is not None
-    _, attributes, _, _ = _open(name, now=claims.exp + 1)
-    assert attributes["fingerprint"] == _entry(name)["fingerprint"]
+    machine = _parse(name).verify(
+        _public_key(name), _scheme(name), now=claims.exp + 1, **_secrets(name)
+    )
+    assert machine.fingerprint == _entry(name)["fingerprint"]
 
 
 @pytest.mark.parametrize("name", ALL_FIXTURES)
@@ -381,15 +386,10 @@ def test_rsa_sha256_alg_cannot_identify_the_scheme() -> None:
     with pytest.raises(SchemeNotSupportedError):
         parsed.verify(_public_key(name), LicenseScheme.RSA_2048_JWT_RS256)
 
-    _, attributes, _, _ = parsed._verify_signed(
-        _public_key(name),
-        LicenseScheme.RSA_2048_PKCS1_SIGN,
-        None,
-        None,
-        _claims(name).iat,
-        MachineVerifyOptions(),
+    machine = parsed.verify(
+        _public_key(name), LicenseScheme.RSA_2048_PKCS1_SIGN, now=FIXTURE_ISSUED_AT
     )
-    assert attributes["fingerprint"] == _entry(name)["fingerprint"]
+    assert machine.fingerprint == _entry(name)["fingerprint"]
 
 
 @pytest.mark.parametrize("name", ALL_FIXTURES)
