@@ -49,7 +49,7 @@ import hmac
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Literal, Union
+from typing import Any, Literal
 from uuid import UUID
 
 from tamga.checkout.errors import (
@@ -223,7 +223,7 @@ MAX_AGE_UNLIMITED: Literal["unlimited"] = "unlimited"
 _PROOF_V2_PREFIX = "v2."
 _B64URL_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
 
-MaxAge = Union[int, Literal["unlimited"]]
+MaxAge = int | Literal["unlimited"]
 
 
 @dataclass(frozen=True)

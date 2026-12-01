@@ -237,7 +237,7 @@ _CREATE_LIMIT_CODE_TO_VALIDATION_CODE: dict[str, ValidationCode] = {
 def _parse_datetime(value: str | None) -> datetime | None:
     """Parse an ISO 8601 timestamp, tolerating a trailing ``Z``.
 
-    Python 3.9's ``datetime.fromisoformat`` doesn't accept ``Z`` until 3.11.
+    ``datetime.fromisoformat`` doesn't accept ``Z`` before Python 3.11 (this SDK supports 3.10).
     """
     if value is None:
         return None

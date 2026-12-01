@@ -784,7 +784,7 @@ _RFC3339 = re.compile(
 def parse_rfc3339_to_unix(value: str) -> int:
     """Whole Unix seconds for an RFC 3339 timestamp (fraction dropped).
 
-    Python 3.9's ``fromisoformat`` rejects ``Z`` and fractions that are not 3 or
+    ``fromisoformat`` rejects ``Z`` before Python 3.11 and fractions that are not 3 or
     6 digits, so this does not delegate to it.
 
     Raises:

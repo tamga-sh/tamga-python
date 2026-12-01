@@ -746,10 +746,13 @@ wrong — these replace it.
 - **`mypy --strict`.** Every public function needs real type hints, not `Any` escape hatches,
   except where a value is genuinely opaque server-side (e.g. token strings — see the `tok-` prefix
   gotcha below).
-- **mypy is pinned to `<2`.** mypy 2.0 dropped support for checking against `python_version =
-  "3.9"` (our `[tool.mypy]` target, matching `requires-python`) — running `uv run mypy src/` with
-  an unpinned/2.x mypy either errors outright or silently checks against the wrong Python version.
-  Don't remove the `<2` pin without also bumping `requires-python` and the CI matrix's floor.
+- **mypy 2.x is in use (`>=1.8,<3`).** The old `<2` pin existed only because mypy 2.0 dropped
+  `python_version = "3.9"` as a check target; with the floor at Python 3.10 (`[tool.mypy]
+  python_version = "3.10"`, `requires-python >= 3.10`) it no longer applies, and `uv.lock` holds
+  mypy 2.4.1, verified clean on Python 3.10 and 3.13. Keep `[tool.mypy] python_version` equal to
+  the `requires-python` floor.
+- **Python floor is 3.10** (dropped 3.9 in 1.3.0). Python 3.10 itself reached end of life in
+  October 2026; whether the floor should move again is the owner's decision, not a tidy-up.
 - **Every issued server token is `tok-`-prefixed regardless of documented type.** Do not build
   prefix-based token type detection into `transport.py`; treat all bearer tokens as opaque strings.
 
