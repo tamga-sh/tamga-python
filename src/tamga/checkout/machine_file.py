@@ -511,69 +511,6 @@ class MachineFile:
         opts = options if options is not None else MachineVerifyOptions()
         reference = _reference_time(now)
 
-        data, attributes, claims, parsed = self._verify_signed(
-            public_key, scheme, license_key, fingerprint, reference, opts
-        )
-
-        # The server signs `license_id` and `policy_id` into every machine file it has issued
-        # since 2026-09-06; a file without them cannot be bound to a licence or policy, so
-        # absent (or malformed) is a payload error at every entry point, never a pass.
-        for key in ("license_id", "policy_id"):
-            value = attributes.get(key)
-            if not _is_uuid_string(value):
-                raise ValueError(
-                    f"malformed machine file: payload's 'data.attributes.{key}' is "
-                    f"{'missing or ' if value is None else ''}not a UUID"
-                )
-
-        # A plain file's payload is readable, so nothing about it proves it was
-        # issued for *this* machine: compare the signed fingerprint. (An encrypted
-        # file already proved it by decrypting under the fingerprint-derived key;
-        # comparing again costs nothing and keeps one rule for both.)
-        if fingerprint is not None and not _constant_time_equals(
-            str(attributes.get("fingerprint", "")), fingerprint
-        ):
-            raise FingerprintMismatch(
-                "the machine file is bound to a different fingerprint than the one supplied"
-            )
-
-        machine = _machine_from(data, attributes, raw=parsed)
-
-        if opts.require_expiry and claims.exp is None:
-            raise ExpiryRequired("the machine file carries no signed exp and require_expiry is set")
-        _enforce_not_before(claims, reference, file_kind="machine file")
-
-        if opts.expected_license_id is not None:
-            expected = _uuid_of(opts.expected_license_id, "expected_license_id")
-            if _uuid_of(attributes.get("license_id"), "license_id") != expected:
-                raise LicenseMismatch("the machine file belongs to a different license")
-        allowed = normalize_uuids(opts.expected_policy_ids)
-        if (
-            allowed is not None
-            and _uuid_of(attributes.get("policy_id"), "policy_id") not in allowed
-        ):
-            raise PolicyMismatch(
-                "the machine file is under a policy that is not in expected_policy_ids"
-            )
-        return machine, claims
-
-    def _verify_signed(
-        self,
-        public_key: bytes,
-        scheme: LicenseScheme,
-        license_key: str | None,
-        fingerprint: str | None,
-        reference: int,
-        opts: MachineVerifyOptions,
-    ) -> tuple[dict[str, Any], dict[str, Any], LicenseFileClaims, dict[str, Any]]:
-        """Authenticate the file and enforce its signed ``exp``: everything before the id checks.
-
-        Signature, encryption requirement, decrypt, JSON shape, claims, ``exp``.
-        Returns ``(data, attributes, claims, parsed_payload)``. Split from
-        :meth:`_verify` so the id, fingerprint and option checks follow the
-        authenticated stage; ``tests/test_machine_file_fixtures.py`` also reads a
-        fixture's claims through it without tripping the ``iat`` check.
-        """
         # Reject up front, before touching any parsing/crypto — never let
         # RSA_2048_JWT_RS256 fall through to a different verifier.
         verifier = _VERIFIERS.get(scheme)
@@ -634,7 +571,48 @@ class MachineFile:
             raise ValueError(
                 "malformed machine file: payload's 'data.attributes' is not a JSON object"
             )
-        return data, attributes, claims, parsed
+
+        # The server signs `license_id` and `policy_id` into every machine file it has issued
+        # since 2026-09-06; a file without them cannot be bound to a licence or policy, so
+        # absent (or malformed) is a payload error at every entry point, never a pass.
+        for key in ("license_id", "policy_id"):
+            value = attributes.get(key)
+            if not _is_uuid_string(value):
+                raise ValueError(
+                    f"malformed machine file: payload's 'data.attributes.{key}' is "
+                    f"{'missing or ' if value is None else ''}not a UUID"
+                )
+
+        # A plain file's payload is readable, so nothing about it proves it was
+        # issued for *this* machine: compare the signed fingerprint. (An encrypted
+        # file already proved it by decrypting under the fingerprint-derived key;
+        # comparing again costs nothing and keeps one rule for both.)
+        if fingerprint is not None and not _constant_time_equals(
+            str(attributes.get("fingerprint", "")), fingerprint
+        ):
+            raise FingerprintMismatch(
+                "the machine file is bound to a different fingerprint than the one supplied"
+            )
+
+        machine = _machine_from(data, attributes, raw=parsed)
+
+        if opts.require_expiry and claims.exp is None:
+            raise ExpiryRequired("the machine file carries no signed exp and require_expiry is set")
+        _enforce_not_before(claims, reference, file_kind="machine file")
+
+        if opts.expected_license_id is not None:
+            expected = _uuid_of(opts.expected_license_id, "expected_license_id")
+            if _uuid_of(attributes.get("license_id"), "license_id") != expected:
+                raise LicenseMismatch("the machine file belongs to a different license")
+        allowed = normalize_uuids(opts.expected_policy_ids)
+        if (
+            allowed is not None
+            and _uuid_of(attributes.get("policy_id"), "policy_id") not in allowed
+        ):
+            raise PolicyMismatch(
+                "the machine file is under a policy that is not in expected_policy_ids"
+            )
+        return machine, claims
 
     def _decode_payload(
         self, enc_prefix: str, license_key: str | None, fingerprint: str | None

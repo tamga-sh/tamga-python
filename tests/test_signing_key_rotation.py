@@ -39,7 +39,6 @@ from tamga.checkout.key_set import (
     SigningKeyNotPublishedError,
     SigningKeySet,
     UnknownSigningKeyError,
-    _resolve_signing_key,
 )
 from tamga.checkout.license_file import (
     ALG_ENCRYPTED,
@@ -50,9 +49,8 @@ from tamga.checkout.license_file import (
     LicenseFileExpired,
     VerifiedLicenseFile,
 )
-from tamga.checkout.machine_file import MachineFile
+from tamga.checkout.machine_file import MachineFile, VerifiedMachineFile
 from tamga.crypto.ed25519 import UNBACKFILLED_ACCOUNT_KEY_ID, key_id
-from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_license_file_key
 from tamga.errors import SchemeNotSupportedError
 from tamga.models.policy import LicenseScheme
@@ -65,9 +63,9 @@ MACHINE_MANIFEST: dict[str, dict[str, Any]] = json.loads(
 
 #: Far enough in the past that no fixture's signed `exp` has been reached, so the
 #: `valid` fixtures (which expire an hour after generation) stay verifiable forever.
-#: The ed25519 server fixtures' signed `iat`. `now` must not precede it (a file issued in the
-#: future is refused as clock rollback) and the valid ones expire an hour later.
-BEFORE_ANY_FIXTURE_WAS_ISSUED = 1787279069
+#: The server fixtures' signed `iat` (2026-12-01T00:00:00Z): `now` must not precede it (a file
+#: issued in the future is refused as clock rollback) and the valid ones expire an hour later.
+FIXTURE_ISSUED_AT = 1796083200
 
 LICENSE_ID = "018f2f3a-0000-7000-8000-000000000030"
 
@@ -390,32 +388,21 @@ class TestMachineFileKeySetVerification:
             (MACHINE_FIXTURE_DIR / entry["file"]).read_text(encoding="utf-8")
         ), entry
 
-    @staticmethod
-    def _select(file: MachineFile, key_set: SigningKeySet) -> SigningKey:
-        """The key selection ``verify_with_key_set`` runs, on the server's own bytes.
-
-        LEGACY, NO IDS: these fixtures predate the signed ``license_id``/``policy_id``, so the
-        public pipeline refuses them after selecting the key. Selecting the key is what is
-        under test here, so it is exercised through the very function the pipeline calls.
-        TODO: use the public result once server-regenerated fixtures carry the ids.
-        """
-        message = file.enc.encode("ascii")
-        key, _ = _resolve_signing_key(
-            key_set,
-            lambda public_key: ed25519_verify(public_key, message, file.sig),
-            lambda: file._unverified_kid(None, None),
-        )
-        return key
-
     def test_a_server_signed_file_verifies_against_a_set_holding_its_key(self) -> None:
         file, entry = self._fixture(self.ED25519_FIXTURE)
         key_set = SigningKeySet.from_public_keys([entry["public_key_b64"]])
 
-        assert self._select(file, key_set).kid == entry["kid"]
-        with pytest.raises(ValueError, match="license_id"):
-            file.verify_with_key_set(
-                key_set, LicenseScheme.ED25519_SIGN, now=BEFORE_ANY_FIXTURE_WAS_ISSUED
-            )
+        verified = file.verify_with_key_set(
+            key_set, LicenseScheme.ED25519_SIGN, now=FIXTURE_ISSUED_AT
+        )
+
+        assert isinstance(verified, VerifiedMachineFile)
+        assert verified.key.kid == entry["kid"]
+        assert verified.claims.kid == entry["kid"]
+        assert verified.machine.fingerprint == entry["fingerprint"]
+        assert str(verified.machine.license_id) == entry["license_id"]
+        assert str(verified.machine.policy_id) == entry["policy_id"]
+        assert str(verified.machine.id) == entry["machine_id"]
 
     def test_a_server_signed_file_verifies_under_a_retired_key_after_a_rotation(self) -> None:
         """The rotation case, on a certificate this SDK did not produce."""
@@ -428,24 +415,26 @@ class TestMachineFileKeySetVerification:
             ]
         )
 
-        selected = self._select(file, key_set)
+        verified = file.verify_with_key_set(
+            key_set, LicenseScheme.ED25519_SIGN, now=FIXTURE_ISSUED_AT
+        )
 
-        assert selected.kid == entry["kid"]
-        assert selected.is_retired
+        assert verified.key.kid == entry["kid"]
+        assert verified.key.is_retired
 
     def test_an_encrypted_server_signed_file_verifies_against_a_key_set(self) -> None:
         file, entry = self._fixture(self.ED25519_ENCRYPTED_FIXTURE)
         key_set = SigningKeySet.from_public_keys([entry["public_key_b64"]])
 
-        assert self._select(file, key_set).kid == entry["kid"]
-        with pytest.raises(ValueError, match="license_id"):
-            file.verify_with_key_set(
-                key_set,
-                LicenseScheme.ED25519_SIGN,
-                license_key=entry["license_key"],
-                fingerprint=entry["fingerprint"],
-                now=BEFORE_ANY_FIXTURE_WAS_ISSUED,
-            )
+        verified = file.verify_with_key_set(
+            key_set,
+            LicenseScheme.ED25519_SIGN,
+            license_key=entry["license_key"],
+            fingerprint=entry["fingerprint"],
+            now=FIXTURE_ISSUED_AT,
+        )
+
+        assert verified.key.kid == entry["kid"]
 
     def test_a_stale_key_set_reports_the_files_own_kid(self) -> None:
         file, entry = self._fixture(self.ED25519_FIXTURE)
@@ -455,7 +444,7 @@ class TestMachineFileKeySetVerification:
             file.verify_with_key_set(
                 SigningKeySet.from_public_keys([newer]),
                 LicenseScheme.ED25519_SIGN,
-                now=BEFORE_ANY_FIXTURE_WAS_ISSUED,
+                now=FIXTURE_ISSUED_AT,
             )
 
         assert caught.value.kid == entry["kid"]
@@ -502,9 +491,7 @@ class TestMachineFileKeySetVerification:
         key_set = SigningKeySet.from_public_keys([entry["public_key_b64"]])
 
         with pytest.raises((InvalidSignature, ValueError)) as caught:
-            tampered.verify_with_key_set(
-                key_set, LicenseScheme.ED25519_SIGN, now=BEFORE_ANY_FIXTURE_WAS_ISSUED
-            )
+            tampered.verify_with_key_set(key_set, LicenseScheme.ED25519_SIGN, now=FIXTURE_ISSUED_AT)
 
         assert not isinstance(caught.value, UnknownSigningKeyError)
 
@@ -519,11 +506,8 @@ class TestMachineFileKeySetVerification:
         monkeypatch.setattr(MachineFile, "_unverified_kid", _forbidden)
         file, entry = self._fixture(self.ED25519_FIXTURE)
 
-        # Selection passes without the probe; the legacy payload is then refused for lacking
-        # the signed ids. An AssertionError from the probe would propagate past this `raises`.
-        with pytest.raises(ValueError, match="license_id"):
-            file.verify_with_key_set(
-                SigningKeySet.from_public_keys([entry["public_key_b64"]]),
-                LicenseScheme.ED25519_SIGN,
-                now=BEFORE_ANY_FIXTURE_WAS_ISSUED,
-            )
+        file.verify_with_key_set(
+            SigningKeySet.from_public_keys([entry["public_key_b64"]]),
+            LicenseScheme.ED25519_SIGN,
+            now=FIXTURE_ISSUED_AT,
+        )

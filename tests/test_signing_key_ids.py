@@ -5,12 +5,12 @@
 The vectors in ``tests/fixtures/signing_keys/signing-key-ids.json`` were produced by an
 independent SHA-256 implementation, not by this SDK; see that directory's README.
 
-The twelve ``kid`` values in ``tests/fixtures/machine_files/manifest.json`` add twelve
-more known-answer pairs for the **hash rule** — valuable because two of their key shapes
-are DER and a 65-byte point, which can only hash to their ``kid`` if the digest covers
-the base64 text. They are **not** a second source for how the server *selects* a key: the
-per-scheme spread they show is a fixture-generator artifact that
-``check_out_machine.rs:127`` cannot produce. See
+The twelve ``kid`` values in ``tests/fixtures/machine_files/manifest.json`` (the
+server-regenerated set) come from the server's own ``check_out_machine`` path. Per scheme
+group the ``kid`` is ``key_id(<that account's Ed25519 public key>)`` whatever scheme signed
+the file, so for the Ed25519 group it reproduces from the manifest's ``public_key_b64`` (a
+known-answer pair for the **hash rule**), and for the RSA and ECDSA groups it names an Ed25519
+key that is *not* the signing key in the manifest. See
 ``test_key_id_reproduces_every_machine_file_fixture_kid``.
 """
 
@@ -72,45 +72,40 @@ def test_key_id_hashes_the_base64_string_not_the_decoded_bytes() -> None:
 
 @pytest.mark.parametrize("name", sorted(MACHINE_FILE_MANIFEST))
 def test_key_id_reproduces_every_machine_file_fixture_kid(name: str) -> None:
-    """Twelve more known-answer pairs for the **hash rule**, and nothing beyond it.
+    """What the server's ``kid`` claim names, on its own output.
 
-    Each pair is a real public-key string and a real ``kid``, and every one satisfies
-    ``kid == lowercase_hex(SHA-256(public-key string)[0..8])``. Two of the four key
-    shapes here are DER (RSA) and a 65-byte uncompressed point (ECDSA) rather than 32
-    raw bytes, so they only hash to their ``kid`` at all because the digest covers the
-    base64 *text*. That is what makes them worth asserting.
+    ``check_out_machine.rs`` selects the *signing* key by the license's scheme, but derives
+    the ``kid`` from ``account.ed25519_public_key`` **unconditionally**. So:
 
-    ⚠️ **This is NOT evidence about which key the server names, and must not be read as
-    any.** ``check_out_machine.rs:86-99`` selects the *signing* key by the license's
-    scheme, but ``:127`` derives the ``kid`` from ``account.ed25519_public_key``
-    **unconditionally** — so production emits **one** ``kid`` for a given account whatever
-    scheme signed the file, and an RSA- or ECDSA-signed machine file names a published
-    Ed25519 key that cannot verify it. This fixture set carries **four** distinct ``kid``
-    values, one per scheme, because its *generator* paired each file with its own signing
-    key. ``check_out_machine`` cannot produce that spread. It is a generator artifact.
-
-    Reading the per-scheme pairing as a server property would say the opposite of the
-    truth, and would argue for exactly the naive ``kid``-to-key lookup that reports an
-    authentic RSA file as forged. The real rule is why
-    ``MachineFile.verify_with_key_set`` refuses every scheme but Ed25519; see
-    ``tamga.checkout.key_set`` and ``tests/fixtures/machine_files/README.md``.
+    - an Ed25519-signed file's ``kid`` is the hash of its own signing key — a known-answer
+      pair for the hash rule (``lowercase_hex(SHA-256(public-key string)[0..8])``);
+    - an RSA- or ECDSA-signed file's ``kid`` names the account's Ed25519 key, which had no
+      part in the signature and is not in the manifest — so it must **not** equal the hash of
+      the signing key (DER / a 65-byte point). That is exactly why
+      ``MachineFile.verify_with_key_set`` refuses every scheme but Ed25519 rather than looking
+      the ``kid`` up and reporting an authentic RSA file as forged.
     """
     entry = MACHINE_FILE_MANIFEST[name]
-    assert key_id(entry["public_key_b64"]) == entry["kid"]
+    if entry["scheme"] == "Ed25519Sign":
+        assert key_id(entry["public_key_b64"]) == entry["kid"]
+    else:
+        assert key_id(entry["public_key_b64"]) != entry["kid"]
 
 
-def test_the_machine_file_fixture_kid_spread_is_a_generator_artifact() -> None:
-    """Pin the discrepancy itself, so nobody re-derives the wrong conclusion from it.
+def test_each_machine_file_fixture_scheme_group_is_one_account_with_one_kid() -> None:
+    """Within a scheme group every file names the same ``kid`` (one account, one Ed25519 key).
 
-    If a future fixture refresh ever collapses these to one ``kid`` per account — what
-    ``check_out_machine.rs:127`` actually produces — this test fails and the docstring
-    above is what needs rewriting, rather than the caveat being quietly lost.
+    The four groups are four separate generated accounts, hence four ``kid`` values. A change
+    that made one group's files disagree would mean a different account or a regenerated set
+    copied over only in part: the set must be replaced as a whole.
     """
-    kids_by_scheme = {entry["scheme"]: entry["kid"] for entry in MACHINE_FILE_MANIFEST.values()}
-    assert len(set(kids_by_scheme.values())) == len(kids_by_scheme) == 4, (
-        "the fixtures still carry one distinct kid per scheme, which the server's "
-        "unconditional key_id(account.ed25519_public_key) cannot emit"
-    )
+    kids: dict[str, set[str]] = {}
+    for entry in MACHINE_FILE_MANIFEST.values():
+        kids.setdefault(entry["scheme"], set()).add(entry["kid"])
+
+    assert len(kids) == 4
+    assert all(len(group) == 1 for group in kids.values())
+    assert len({next(iter(group)) for group in kids.values()}) == 4
 
 
 def test_key_id_is_sixteen_lowercase_hex_characters() -> None:
