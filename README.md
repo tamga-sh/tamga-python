@@ -19,7 +19,9 @@ RSA-PKCS1/PSS, ECDSA-P256, AES-256-GCM, HKDF-SHA256) comes from the
 pip install tamga-sdk
 ```
 
-Requires Python 3.10+ (Python 3.9 support was dropped in 1.3.0; it reached end of life in October 2025). The distribution is named `tamga-sdk` (the bare `tamga` name on PyPI
+Requires Python 3.10+ (Python 3.9 support was dropped in 1.3.0; it reached end of life in October 2025).
+
+**Supported versions:** CPython 3.10, 3.11, 3.12 and 3.13 (the CI matrix). Python 3.10 itself reached end of life in October 2026 and still works; this SDK has not raised its floor again, and a future floor change will be announced in the release notes. The distribution is named `tamga-sdk` (the bare `tamga` name on PyPI
 belongs to an unrelated logging library); the **importable package is `tamga`**:
 
 ```python
