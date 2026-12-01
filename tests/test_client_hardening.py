@@ -14,6 +14,7 @@ from tamga.client import TamgaClient, TamgaConfig
 from tamga.errors import (
     ActivationRejected,
     ActivationRollbackFailed,
+    BodyInvalidError,
     EncryptionRequiredError,
     LicenseExpiredError,
     LicenseSuspendedError,
@@ -802,3 +803,78 @@ def test_activation_does_not_delete_on_a_transport_or_server_failure() -> None:
         _client(handler).machines.activate_machine(LICENSE_ID, "fp")
 
     assert "DELETE" not in calls
+
+
+# ----------------------------------------------------------------------------- server error mapping
+
+
+@pytest.mark.parametrize("status", [401, 422])
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("LICENSE_SUSPENDED", LicenseSuspendedError), ("LICENSE_EXPIRED", LicenseExpiredError)],
+)
+def test_licence_state_errors_map_by_code_whatever_the_http_status(
+    status: int, code: str, expected: type
+) -> None:
+    # 401 for a licence-key bearer at authentication, 422 for a vendor token on checkout/proof.
+    body = json.dumps({"errors": [{"status": str(status), "code": code, "detail": "d"}]}).encode()
+
+    error = parse_error_envelope(status, body)
+
+    assert type(error) is expected
+    assert error.status == status
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_body_invalid_maps_by_code_and_is_422_on_a_rejected_validate_key_body(
+    status: int,
+) -> None:
+    body = json.dumps({"errors": [{"status": str(status), "code": "BODY_INVALID", "detail": "d"}]})
+
+    error = parse_error_envelope(status, body.encode())
+
+    assert type(error) is BodyInvalidError
+    assert error.code == "BODY_INVALID"
+
+
+def test_a_rejected_validate_key_body_surfaces_as_body_invalid_on_the_wire() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _error(422, "BODY_INVALID")
+
+    with pytest.raises(BodyInvalidError) as caught:
+        _client(handler).licenses.validate_by_key("KEY", scope=LicenseScope(product=PRODUCT))
+
+    assert caught.value.status == 422
+
+
+@pytest.mark.parametrize("require", [False, True])
+def test_signing_key_missing_surfaces_even_when_signing_is_not_required(require: bool) -> None:
+    # The server never answers unsigned when a signature was asked for and the account has no
+    # Ed25519 key: it is a 422, and it must not become a silent downgrade to an unsigned verdict.
+    from tamga.checkout.key_set import SigningKeySet
+    from tamga.errors import SigningKeyMissingError
+    from tamga.response_signing import ResponseSigning
+
+    key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _error(422, "SIGNING_KEY_MISSING")
+
+    client = _client(
+        handler,
+        default_auth=LicenseAuth("KEY"),
+        response_signing=ResponseSigning(key_set=key_set, require=require),
+    )
+
+    for call in (
+        lambda: client.licenses.validate_by_key("KEY"),
+        lambda: client.licenses.validate_by_id(LICENSE_ID),
+        lambda: client.licenses.quick_validate(LICENSE_ID),
+    ):
+        with pytest.raises(SigningKeyMissingError) as caught:
+            call()
+        assert caught.value.status == 422
+
+    assert all("Tamga-Accept-Signature" in r.headers for r in seen)

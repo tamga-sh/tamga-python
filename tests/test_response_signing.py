@@ -471,3 +471,35 @@ def test_a_retried_request_resends_the_same_bytes_with_a_fresh_nonce() -> None:
 
     assert seen[0].content == seen[1].content == case["request"]["body"].encode()
     assert seen[0].headers["Tamga-Accept-Signature"] != seen[1].headers["Tamga-Accept-Signature"]
+
+
+def test_a_content_coded_reply_to_a_signed_request_is_refused() -> None:
+    # The server never content-codes a signed reply, and the digest covers the bytes on the wire.
+    # httpx would transparently decode a gzip body, so the bytes hashed would not be the bytes
+    # signed: a coded reply cannot be authentic and must not be "verified" after decoding.
+    import gzip
+
+    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
+    original = case["response"]["body"].encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        headers = dict(case["response"]["headers"])
+        headers["Content-Encoding"] = "gzip"
+        return httpx.Response(200, content=gzip.compress(original), headers=headers)
+
+    cfg = _config(case)
+    client = TamgaClient(cfg, transport=httpx.MockTransport(handler))
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _request_with_retry(
+            client._http,
+            cfg,
+            "POST",
+            case["request"]["path"][len(ACCOUNT_PREFIX) :],
+            json_body=None,
+            params={},
+            headers={},
+            raw_body=case["request"]["body"].encode(),
+        )
+
+    assert "content-coding" in caught.value.detail
