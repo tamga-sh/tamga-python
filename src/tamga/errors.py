@@ -213,6 +213,15 @@ class ArtifactDownloadError(TamgaError):
     """
 
 
+class BodyInvalidError(TamgaError):
+    """422 ``BODY_INVALID`` — the server rejected the request body.
+
+    ``validate-key`` answers it for an unknown body member, a wrong type, invalid
+    JSON or a missing JSON content type. It is a **422**, not a 400: this SDK keys
+    on ``code``, never on a hard-coded status, so either status would map here.
+    """
+
+
 class LicenseNotEncryptedError(TamgaError):
     """422 ``LICENSE_NOT_ENCRYPTED`` — ``encrypt=true`` requested but license has no key set."""
 
@@ -227,6 +236,11 @@ class SchemeNotSupportedError(TamgaError):
 
 class SigningKeyMissingError(TamgaError):
     """422 ``SIGNING_KEY_MISSING`` — the account holds no signing key for this operation.
+
+    Also what a signed validation (``TamgaConfig.response_signing``) gets when the
+    account has no Ed25519 key: the server never answers unsigned in that case, so
+    this surfaces whether or not ``require`` is set — never as a silent downgrade
+    to an unsigned verdict.
 
     Raised by license and machine check-out and by offline-proof generation
     when the account has no key of the algorithm the operation needs. The
@@ -547,6 +561,7 @@ _CODE_TO_EXCEPTION: dict[str, type[TamgaError]] = {
     "TTL_INVALID": TtlInvalidError,
     "PRESIGN_TTL_INVALID": PresignTtlInvalidError,
     "STORAGE_UNAVAILABLE": StorageUnavailableError,
+    "BODY_INVALID": BodyInvalidError,
     "LICENSE_NOT_ENCRYPTED": LicenseNotEncryptedError,
     "LICENSE_KEY_MISSING": LicenseKeyMissingError,
     "SCHEME_NOT_SUPPORTED": SchemeNotSupportedError,

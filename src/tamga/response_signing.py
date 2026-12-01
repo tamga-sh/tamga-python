@@ -209,6 +209,13 @@ def verify_response(
     if signature_input is None or signature is None or digest is None:
         raise _invalid(response, "incomplete signature headers")
 
+    # The server never content-codes a signed reply, and the digest covers the bytes on the
+    # wire. httpx would transparently decode a gzip/deflate body, so the bytes hashed would
+    # not be the bytes signed: a coded reply cannot be authentic.
+    coding = response.headers.get("Content-Encoding")
+    if coding is not None and coding.strip().lower() not in ("", "identity"):
+        raise _invalid(response, "content-coding on a signed reply")
+
     # 1. Form, chosen by what we sent — never by what the reply claims.
     pattern = _SIGNATURE_INPUT_5 if request_body else _SIGNATURE_INPUT_4
     input_match = pattern.fullmatch(signature_input)
