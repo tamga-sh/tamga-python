@@ -58,7 +58,7 @@ def test_list_signing_keys_parses_the_servers_own_response_shape(
 
     assert len(keys) == 3
     expected = FIXTURE["data"]
-    for key, resource in zip(keys, expected):
+    for key, resource in zip(keys, expected, strict=True):
         attributes = resource["attributes"]
         # The resource `id` IS the kid (accounts/serializer.rs:119-123).
         assert key.kid == resource["id"]

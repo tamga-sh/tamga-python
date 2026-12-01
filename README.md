@@ -19,7 +19,7 @@ RSA-PKCS1/PSS, ECDSA-P256, AES-256-GCM, HKDF-SHA256) comes from the
 pip install tamga-sdk
 ```
 
-Requires Python 3.9.2+ (3.9.0 and 3.9.1 are excluded by `cryptography` 48+). The distribution is named `tamga-sdk` (the bare `tamga` name on PyPI
+Requires Python 3.10+ (Python 3.9 support was dropped in 1.3.0; it reached end of life in October 2025). The distribution is named `tamga-sdk` (the bare `tamga` name on PyPI
 belongs to an unrelated logging library); the **importable package is `tamga`**:
 
 ```python
@@ -575,10 +575,10 @@ Machine files are format v2 as well:
   `expected_policy_ids`; the machine file carries **no** `product_id`, so bind its product through
   its `.lic` — which is what `verify_license_and_machine` does. The verified `MachineResource`
   carries `license_id`, `policy_id`, `owner_id`, `group_id`, `environment_id` and `.raw`. The first
-  two are required (absent is a payload error, never a pass) in `verify_license_and_machine` and
-  whenever you set `expected_license_id` / `expected_policy_ids`; a stand-alone verify without
-  expectations may still see them absent until the server-produced fixtures carry them
-  (`TODO-MACH-IDS`, tracked in the contract).
+  two are **required at every entry point** (`verify`, `verify_with_claims`, `verify_with_key_set`,
+  `verify_license_and_machine`): absent is a payload error, never a pass. The server has signed
+  them into machine files since 2026-09-06, so a machine file issued before that date is now
+  refused — check out a fresh one (re-check-out any old cached file).
 - **`meta.exp` is enforced**, sharing `CLOCK_SKEW_TOLERANCE_SECONDS` with the `.lic` path and
   raising `MachineFileExpired` — a subclass of `LicenseFileExpired`, so one `except` clause covers
   both file types. `exp` is optional by design: a checkout made without a `ttl` produces a file

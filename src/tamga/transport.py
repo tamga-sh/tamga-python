@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Union
+from typing import Any
 
 import httpx
 
@@ -231,15 +231,9 @@ class QueryParamAuth:
         return f"QueryParamAuth(value={REDACTED!r}, param_name={self.param_name!r})"
 
 
-AuthTransport = Union[BearerAuth, BasicAuth, LicenseAuth, QueryParamAuth]
+AuthTransport = BearerAuth | BasicAuth | LicenseAuth | QueryParamAuth
 """Union of supported auth transports. Session-cookie auth (browser/portal-only)
 is intentionally not modeled here.
-
-Note: built with ``typing.Union`` rather than the ``X | Y`` PEP 604 syntax
-because this is a runtime type-alias *assignment*, not an annotation — the
-module's ``from __future__ import annotations`` only defers evaluation of
-annotations, not this statement, and this SDK supports Python 3.9 (no
-``|`` union operator on types until 3.10).
 """
 
 

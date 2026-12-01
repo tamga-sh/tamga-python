@@ -14,6 +14,18 @@ read, so they answer that question.
 If a case is missing, ask for it to be generated from the server's encoder. Do not add a
 locally-generated file.
 
+## Legacy, no ids
+
+**These twelve files predate the server signing `license_id` and `policy_id` into machine files
+(2026-09-06).** The SDK's public verify now requires both at every entry point, so none of them
+verifies publicly. They are kept for the crypto stages only (signature, decrypt, claims, `exp`),
+reached through an internal, unexported test seam (`MachineFile._verify_signed`). Fully formed
+fixtures with the real attribute set, made with this repo's own test signer, live in
+`tests/test_machine_file_full_attributes.py`.
+
+TODO: replace these with server-regenerated fixtures (carrying the ids) when the API team supplies
+them; then drop the seam use. Still never add a locally-generated file *here*.
+
 ## Layout
 
 `manifest.json` is the source of truth and the tests iterate it — adding a fixture is a

@@ -8,7 +8,7 @@ version = "1.2.0"
 description = "Official Python SDK for Tamga. Integrate license activation, offline verification, and machine management into your Python applications."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.9.2"
+requires-python = ">=3.10"
 authors = [
     { name = "Tamga", email = "oss@tamga.sh" },
 ]
@@ -25,7 +25,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -47,9 +46,6 @@ Documentation = "https://github.com/tamga-sh/tamga-python/blob/main/README.md"
 [project.optional-dependencies]
 dev = [
     "ruff",
-    # mypy 2.0 dropped support for `python_version = "3.9"` as a check
-    # target (see [tool.mypy] below) — pin to the 1.x series until this
-    # SDK's `requires-python` floor moves past 3.9.
     "mypy>=1.8,<3",
     "pytest",
     "pytest-cov",
@@ -65,7 +61,7 @@ packages = ["src/tamga"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "D"]
@@ -84,24 +80,12 @@ pydocstyle.convention = "google"
 
 [tool.mypy]
 strict = true
-python_version = "3.9"
+python_version = "3.10"
 packages = ["tamga"]
 mypy_path = "src"
-# Without this, mypy's default follow_imports="normal" fully re-typechecks
-# transitive dependency *source* (e.g. httpx -> anyio) against our pinned
-# python_version, and breaks on syntax those libraries only support on
-# newer Python (e.g. anyio's `match` statements need 3.10+). We only want
-# our own package checked, not third-party internals.
+# Check our own package only: with the default follow_imports="normal" mypy would
+# fully re-typecheck transitive dependency source (e.g. httpx -> anyio) too.
 follow_imports = "silent"
-
-# `follow_imports = "silent"` still *parses* an imported module (to extract
-# types) before discarding its errors — that's not enough for anyio, whose
-# installed source itself uses 3.10+ `match` syntax that fails to parse
-# under our pinned python_version. "skip" avoids parsing it at all,
-# treating it as untyped (`Any`) instead of raising a fatal syntax error.
-[[tool.mypy.overrides]]
-module = "anyio.*"
-follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -51,7 +51,7 @@ See [`SECURITY.md`](SECURITY.md) for the specific assumptions those files encode
 - Required checks before requesting review (these are also what CI enforces — see
   `.github/workflows/ci.yml`): `ruff check`, `ruff format --check`, `mypy src/`, and
   `pytest --cov=tamga --cov-fail-under=80` all passing. Branch protection on `main` should require
-  all of these plus the full Python version matrix (3.9–3.13) before merge.
+  all of these plus the full Python version matrix (3.10–3.13) before merge.
 - Keep PRs scoped to one bug or feature where practical — crypto-bearing changes in particular
   should not be batched with unrelated changes, so a security review can stay scoped to exactly the
   files that changed.

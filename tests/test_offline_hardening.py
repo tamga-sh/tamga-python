@@ -246,20 +246,42 @@ def test_verified_machine_exposes_ids_and_raw_payload(
     assert machine.raw == payload
 
 
-def test_a_stand_alone_machine_verify_may_leave_the_signed_ids_absent() -> None:
-    # TODO-MACH-IDS: tightens to "required on every verified .mach" once the server-produced
-    # fixtures carry the ids.
-    private = ed25519.Ed25519PrivateKey.generate()
+@pytest.mark.parametrize("missing", ["license_id", "policy_id"])
+@pytest.mark.parametrize("entry", ["verify", "verify_with_claims", "verify_with_key_set"])
+def test_every_stand_alone_machine_verify_requires_the_signed_ids(
+    private: ed25519.Ed25519PrivateKey, missing: str, entry: str
+) -> None:
+    # TODO-MACH-IDS resolved: `license_id` and `policy_id` are required on every verified
+    # .mach at every entry point. Absent is a payload error, never a pass.
     payload = _machine_payload()
-    del payload["data"]["attributes"]["license_id"]
-    del payload["data"]["attributes"]["policy_id"]
+    del payload["data"]["attributes"][missing]
+    machine_file = MachineFile.parse(_mach(private, payload, encrypted=False))
+    public = private.public_key().public_bytes_raw()
+    key_set = SigningKeySet.from_public_keys([base64.b64encode(public).decode()])
 
-    machine = MachineFile.parse(_mach(private, payload, encrypted=False)).verify(
-        private.public_key().public_bytes_raw(), LicenseScheme.ED25519_SIGN, now=NOW
-    )
+    with pytest.raises(ValueError, match=f"{missing}.*missing"):
+        if entry == "verify_with_key_set":
+            machine_file.verify_with_key_set(key_set, LicenseScheme.ED25519_SIGN, now=NOW)
+        else:
+            getattr(machine_file, entry)(public, LicenseScheme.ED25519_SIGN, now=NOW)
 
-    assert machine.license_id is None
-    assert machine.policy_id is None
+
+@pytest.mark.parametrize("missing", ["license_id", "policy_id"])
+def test_an_encrypted_machine_file_without_the_ids_is_refused_too(
+    private: ed25519.Ed25519PrivateKey, missing: str
+) -> None:
+    payload = _machine_payload()
+    del payload["data"]["attributes"][missing]
+    cert = _mach(private, payload, encrypted=True)
+
+    with pytest.raises(ValueError, match=missing):
+        MachineFile.parse(cert).verify(
+            private.public_key().public_bytes_raw(),
+            LicenseScheme.ED25519_SIGN,
+            license_key=LICENSE_KEY,
+            fingerprint=FINGERPRINT,
+            now=NOW,
+        )
 
 
 @pytest.mark.parametrize(

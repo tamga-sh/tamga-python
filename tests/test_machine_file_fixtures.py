@@ -10,6 +10,17 @@ encoded certificates using the same wrong assumptions it then decoded them with.
 
 The tests iterate ``manifest.json`` rather than naming fixtures, so a new scheme or
 variant is picked up by dropping the file and its manifest entry in place.
+
+⚠️ **These twelve fixtures are LEGACY, "no ids".** They were minted before the server began
+signing ``license_id`` and ``policy_id`` into machine files (2026-09-06), and the public verify
+now requires both at every entry point, so none of them can pass it. They remain valuable for the
+signature, decrypt, claims and ``exp`` stages against real server output, which is exercised
+through the internal ``MachineFile._verify_signed`` seam (not exported) by ``_open`` below. The
+fully formed fixtures — the real attribute set, made with this repo's own test signer — live in
+``test_machine_file_full_attributes.py``.
+
+TODO: replace these twelve with server-regenerated fixtures (carrying the ids) when the API
+team supplies them, and drop the ``_open`` seam use with them.
 """
 
 from __future__ import annotations
@@ -85,23 +96,32 @@ def _secrets(name: str) -> dict[str, Any]:
     return {"license_key": entry["license_key"], "fingerprint": entry["fingerprint"]}
 
 
+def _open(name: str, *, now: int) -> Any:
+    """Authenticate a legacy fixture and enforce its ``exp``, stopping before the id checks.
+
+    The public ``verify`` refuses these files for lacking ``license_id``/``policy_id``; this
+    reaches the stages that are still being proven on real server output (signature, decrypt,
+    claims, ``exp``) through the internal seam. Returns ``(data, attributes, claims, payload)``.
+    """
+    secrets = _secrets(name)
+    return _parse(name)._verify_signed(
+        _public_key(name),
+        _scheme(name),
+        secrets.get("license_key"),
+        secrets.get("fingerprint"),
+        now,
+        MachineVerifyOptions(),
+    )
+
+
 def _claims(name: str) -> Any:
     """Read the signed claims back without tripping the expiry or the `iat` sanity check.
 
     A public `verify` at `now=0` would be refused as clock rollback (the file was issued
     "in the future"), so the claims come from the authenticated stage that runs before it.
     """
-    entry = _entry(name)
-    secrets = _secrets(name)
-    _, _, claims, _ = _parse(name)._verify_signed(
-        _public_key(name),
-        _scheme(name),
-        secrets.get("license_key"),
-        secrets.get("fingerprint"),
-        BEFORE_ANY_FIXTURE_WAS_ISSUED,
-        MachineVerifyOptions(),
-    )
-    assert claims.kid == entry["kid"]
+    claims = _open(name, now=BEFORE_ANY_FIXTURE_WAS_ISSUED)[2]
+    assert claims.kid == _entry(name)["kid"]
     return claims
 
 
@@ -158,19 +178,27 @@ def test_enc_shape_matches_the_encoding_prefix(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
-def test_valid_fixture_verifies_and_returns_the_machine(name: str) -> None:
-    """M1 + M2: a live server-produced file opens and yields its payload."""
+def test_valid_fixture_opens_and_yields_its_payload(name: str) -> None:
+    """M1 + M2: a live server-produced file authenticates, decrypts and yields its payload."""
     entry = _entry(name)
+    data, attributes, claims, _ = _open(name, now=_claims(name).iat)
+
+    assert attributes["fingerprint"] == entry["fingerprint"]
+    assert str(data["id"])
+    assert claims.kid == entry["kid"]
+    assert HeartbeatStatus(attributes["heartbeat_status"]) in set(HeartbeatStatus)
+
+
+@pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
+def test_legacy_fixtures_are_refused_for_lacking_the_signed_ids(name: str) -> None:
+    """Legacy, no ids: the public verify requires ``license_id`` and ``policy_id``."""
     claims = _claims(name)
-    machine = _parse(name).verify(
-        _public_key(name),
-        _scheme(name),
-        now=claims.iat,
-        **_secrets(name),
-    )
-    assert machine.fingerprint == entry["fingerprint"]
-    assert str(machine.id)
-    assert isinstance(machine.heartbeat_status, HeartbeatStatus)
+    with pytest.raises(ValueError, match="license_id"):
+        _parse(name).verify(_public_key(name), _scheme(name), now=claims.iat, **_secrets(name))
+    with pytest.raises(ValueError, match="license_id"):
+        _parse(name).verify_with_claims(
+            _public_key(name), _scheme(name), now=claims.iat, **_secrets(name)
+        )
 
 
 @pytest.mark.parametrize("name", EXPIRED_FIXTURES)
@@ -221,10 +249,8 @@ def test_clock_skew_tolerance_is_honoured_but_small(name: str) -> None:
     """A file one second past `exp` still opens; a minute past it does not."""
     claims = _claims(name)
     assert claims.exp is not None
-    machine = _parse(name).verify(
-        _public_key(name), _scheme(name), now=claims.exp + 1, **_secrets(name)
-    )
-    assert machine.fingerprint == _entry(name)["fingerprint"]
+    _, attributes, _, _ = _open(name, now=claims.exp + 1)
+    assert attributes["fingerprint"] == _entry(name)["fingerprint"]
 
 
 @pytest.mark.parametrize("name", ALL_FIXTURES)
@@ -355,10 +381,15 @@ def test_rsa_sha256_alg_cannot_identify_the_scheme() -> None:
     with pytest.raises(SchemeNotSupportedError):
         parsed.verify(_public_key(name), LicenseScheme.RSA_2048_JWT_RS256)
 
-    machine = parsed.verify(
-        _public_key(name), LicenseScheme.RSA_2048_PKCS1_SIGN, now=_claims(name).iat
+    _, attributes, _, _ = parsed._verify_signed(
+        _public_key(name),
+        LicenseScheme.RSA_2048_PKCS1_SIGN,
+        None,
+        None,
+        _claims(name).iat,
+        MachineVerifyOptions(),
     )
-    assert machine.fingerprint == _entry(name)["fingerprint"]
+    assert attributes["fingerprint"] == _entry(name)["fingerprint"]
 
 
 @pytest.mark.parametrize("name", ALL_FIXTURES)
@@ -367,40 +398,3 @@ def test_another_fixtures_public_key_fails_verification(name: str) -> None:
     other = next(n for n in ALL_FIXTURES if _entry(n)["kid"] != _entry(name)["kid"])
     with pytest.raises(InvalidSignature):
         _parse(name).verify(_public_key(other), _scheme(name), **_secrets(name))
-
-
-# -- TODO-MACH-IDS ---------------------------------------------------------------------
-# These certificates came out of the server's encoder and carry no `license_id` or
-# `policy_id`. A stand-alone verify without expectations still opens them (above); the
-# moment the caller states what it expects, an absent id is a payload error, never a pass.
-# When the fixtures are regenerated with the ids, the stand-alone case tightens too.
-
-
-@pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
-def test_legacy_fixtures_are_refused_when_a_license_is_expected(name: str) -> None:
-    claims = _claims(name)
-    with pytest.raises(ValueError, match="license_id"):
-        _parse(name).verify(
-            _public_key(name),
-            _scheme(name),
-            now=claims.iat,
-            options=MachineVerifyOptions(
-                expected_license_id="018f2f3a-0000-7000-8000-0000000000a1"
-            ),
-            **_secrets(name),
-        )
-
-
-@pytest.mark.parametrize("name", UNEXPIRED_FIXTURES)
-def test_legacy_fixtures_are_refused_when_a_policy_is_expected(name: str) -> None:
-    claims = _claims(name)
-    with pytest.raises(ValueError, match="policy_id"):
-        _parse(name).verify(
-            _public_key(name),
-            _scheme(name),
-            now=claims.iat,
-            options=MachineVerifyOptions(
-                expected_policy_ids=["018f2f3a-0000-7000-8000-0000000000c1"]
-            ),
-            **_secrets(name),
-        )

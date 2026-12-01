@@ -67,7 +67,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Mapping
-from typing import Union
 
 #: Domain separator and version marker, the first component of every canonical
 #: string. Its purpose is that a future ``tamga-fingerprint-v2`` rule cannot
@@ -97,16 +96,12 @@ _LABEL_MIN = 0x21
 _LABEL_MAX = 0x7E
 _DELETE = 0x7F
 
-FingerprintComponents = Union[Mapping[str, str], Iterable[tuple[str, str]]]
+FingerprintComponents = Mapping[str, str] | Iterable[tuple[str, str]]
 """Either a mapping of label to value, or an iterable of ``(label, value)`` pairs.
 
 A mapping is the ordinary call shape. The pair form exists because a mapping
 cannot express a duplicate label at all, and a duplicate label is a caller bug
 this module is required to *report* rather than silently resolve.
-
-Note: built with ``typing.Union`` rather than PEP 604 ``X | Y`` because this is
-a runtime type-alias assignment, not an annotation — ``from __future__ import
-annotations`` defers only annotations, and this SDK supports Python 3.9.
 """
 
 
