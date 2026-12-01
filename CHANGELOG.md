@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.3.0](https://github.com/tamga-sh/tamga-python/compare/v1.2.0...v1.3.0) (2026-12-01)
+
+
+### Features
+
+* require machine ids on every verified file and drop Python 3.9 ([#50](https://github.com/tamga-sh/tamga-python/issues/50)) ([15b7468](https://github.com/tamga-sh/tamga-python/commit/15b74689814eefef34a61ef89ad4ec31a327b5b2))
+
 ## [1.2.0](https://github.com/tamga-sh/tamga-python/compare/v1.1.5...v1.2.0) (2026-11-30)
 
 
