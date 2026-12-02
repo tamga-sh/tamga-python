@@ -95,4 +95,16 @@ jobs:
         run: uv sync --all-extras --dev
 
       - name: pytest
-        run: uv run pytest
+        run: uv run pytest --cov=tamga --cov-report=xml
+
+      # The Windows and macOS readers only run on their own OS, so the Linux upload
+      # alone can never cover them. Codecov merges the three reports.
+      - name: Upload coverage
+        uses: codecov/codecov-action@v7
+        timeout-minutes: 10
+        with:
+          files: coverage.xml
+          flags: ${{ matrix.os }}
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: tamga-sh/tamga-python

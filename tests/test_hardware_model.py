@@ -8,6 +8,7 @@ from tamga.fingerprint import (
     DetectError,
     HardwareFingerprint,
     InvalidNamespaceError,
+    InvalidOptionsError,
     NoUsableSourceError,
     Source,
     SourceAttempt,
@@ -92,6 +93,12 @@ def test_no_usable_source_lists_every_attempt_without_values() -> None:
 
 def test_no_usable_source_without_attempts_names_the_platform_reason() -> None:
     assert "not-on-this-platform" in str(NoUsableSourceError(()))
+
+
+def test_invalid_options_is_a_detect_error_and_a_value_error() -> None:
+    error = InvalidOptionsError("sources must not be empty")
+    assert isinstance(error, DetectError)
+    assert isinstance(error, ValueError)
 
 
 def test_invalid_namespace_is_a_detect_error_and_a_value_error() -> None:

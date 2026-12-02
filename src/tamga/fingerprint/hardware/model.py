@@ -144,6 +144,16 @@ class InvalidNamespaceError(DetectError, ValueError):
     """
 
 
+class InvalidOptionsError(DetectError, ValueError):
+    """The ``sources`` pin or the opt-in is invalid; raised before anything is read.
+
+    An empty list, a repeated label, an unknown label, or ``os-machine-id``
+    without ``allow_os_install_ids`` (a pin cannot bypass the opt-in). It is
+    never a per-source reason. A valid label that does not exist on this
+    platform is not an options error.
+    """
+
+
 class NoUsableSourceError(DetectError):
     """No source produced a usable value.
 

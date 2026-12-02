@@ -350,12 +350,21 @@ The default order, first usable source wins:
 - macOS: `platform-uuid`, `smbios-serial`
 - Linux: `boot-disk-serial`, `permanent-mac`
 
+`permanent-mac` is `hardware-weak` by design. On Windows, virtual Ethernet adapters (Hyper-V,
+VMware, TAP) report the same adapter type as real ones and **may be selected**; pin a stronger
+source where you have one.
+
 No administrator or root rights are needed on any of them. On Linux that means an unprivileged
 process in a virtual machine may find only a MAC address: the SMBIOS UUID file is readable by root
 only, and some hypervisors give disks no serial. That surfaces as `strength == "hardware-weak"` or
 as `NoUsableSourceError`, never as a silent fallback.
 
 **Pin a source.** `sources=[...]` replaces the default order; only the listed sources are tried.
+The pin is validated before anything is read, and a bad one raises `InvalidOptionsError`: an empty
+list, a repeated label, a label that is not one of the six above, or `os-machine-id` without
+`allow_os_install_ids=True` (a saved `os-machine-id` label needs the opt-in again). A valid label
+that does not exist on this platform, such as `platform-uuid` on Linux, is not an error: it is tried
+and reported as `not-on-this-platform`.
 
 ```python
 from tamga.fingerprint import Source, detect
@@ -375,6 +384,10 @@ value is re-read from the hardware every time.
 copied along with a disk image, so a clone would share the original's fingerprint and its seat.
 `detect(account, allow_os_install_ids=True)` opts in; the result then says `os-install`.
 
+On platforms with no hardware source at all (other operating systems, and iOS or Android without
+the opt-in), nothing is tried: `NoUsableSourceError.attempts` is empty and the message says
+`not-on-this-platform`.
+
 **Containers, Kubernetes, auto-scaling, CI, per-user licensing.** A container has no disk serial and
 sees no useful hardware, so detection fails there by design. Use a custom fingerprint built from a
 deployment id (below), not from anything an image carries.
@@ -388,6 +401,27 @@ Run it off the event loop in async code:
 ```python
 found = await asyncio.to_thread(detect, account)
 ```
+
+### Adopting detection on an existing installed base
+
+Nothing here changes a fingerprint that is already registered. The one way to break an existing
+activation is to start sending a **different value** for a machine that is already activated: the
+server then sees a new machine, takes a second seat, and `MACHINE_LIMIT_EXCEEDED` follows on a full
+licence.
+
+1. **Existing installs keep their stored fingerprint.** Do not replace it with `detect()` output on
+   upgrade. Persist the fingerprint you activated with, and reuse it.
+2. **Use `detect()` for new activations only.** Existing activations are unaffected by definition.
+3. **If you must migrate an installed base** (for example to close the cloning hole for machines
+   already in the field), activate the new fingerprint first and delete the old machine after it
+   succeeds, so the licence never drops to zero seats. This briefly needs one free seat: raise the
+   overage allowance or release a seat beforehand.
+4. **The SDK never rewrites or "upgrades" a fingerprint silently, and `detect()` never reads a
+   stored one.** The fingerprint is always your explicit input.
+
+Passing a plain string to `activate_machine` keeps working. It now also records
+`metadata.fingerprint = {"scheme": "custom"}` and refuses a `metadata` of your own that already holds
+the key `fingerprint` (`ReservedMetadataKeyError`, raised before any request is made).
 
 ### Custom fingerprints (`machine_fingerprint`)
 

@@ -45,6 +45,8 @@ _MAX_STORAGE_DESCRIPTOR_BYTES = 64 * 1024
 _IF_TYPE_ETHERNET = 6
 _IF_TYPE_IEEE80211 = 71
 _MAC_LENGTH = 6
+_ZERO_MAC = bytes(6)
+_BROADCAST_MAC = b"\xff" * 6
 
 _IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000
 _IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
@@ -123,9 +125,12 @@ def format_mac(raw: bytes) -> str:
 def pick_adapter_mac(adapters: list[tuple[bytes, int, bytes]]) -> bytes:
     """Choose the permanent MAC from ``(adapter_name, if_type, physical_address)`` rows.
 
-    Keeps Ethernet and IEEE 802.11 adapters with a six-byte address, and takes
-    the one whose ``AdapterName`` (a GUID string) sorts first bytewise. The
-    interface index is deliberately not used: it is not stable across reboots.
+    Keeps Ethernet and IEEE 802.11 adapters with a six-byte address that is
+    neither all-zero nor broadcast, and takes the one whose ``AdapterName`` (a
+    GUID string) sorts first bytewise. The interface index is deliberately not
+    used: it is not stable across reboots. Virtual Ethernet adapters (Hyper-V,
+    VMware, TAP) report the same type and may be chosen; the source is
+    ``hardware-weak`` by design.
 
     Raises:
         ReadFailure: ``missing`` when no adapter qualifies.
@@ -133,7 +138,9 @@ def pick_adapter_mac(adapters: list[tuple[bytes, int, bytes]]) -> bytes:
     eligible = sorted(
         (name, address)
         for name, if_type, address in adapters
-        if if_type in (_IF_TYPE_ETHERNET, _IF_TYPE_IEEE80211) and len(address) == _MAC_LENGTH
+        if if_type in (_IF_TYPE_ETHERNET, _IF_TYPE_IEEE80211)
+        and len(address) == _MAC_LENGTH
+        and address not in (_ZERO_MAC, _BROADCAST_MAC)
     )
     if not eligible:
         raise ReadFailure(SourceFailure.MISSING)
@@ -156,7 +163,9 @@ if sys.platform == "win32":
     _FILE_SHARE_READ_WRITE = 0x00000003
     _OPEN_EXISTING = 3
     _INVALID_HANDLE_VALUE = wt.HANDLE(-1).value
-    _GAA_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0008  # skip unicast, anycast, multicast, DNS
+    # GAA_FLAG_SKIP_ANYCAST | SKIP_MULTICAST | SKIP_DNS_SERVER (0x0E). Never SKIP_UNICAST
+    # or INCLUDE_ALL_INTERFACES: the contract names the exact flags.
+    _GAA_FLAGS = 0x0002 | 0x0004 | 0x0008
 
     class _AdapterPrefix(ctypes.Structure):
         # The leading fields of IP_ADAPTER_ADDRESSES_LH, which are the same on every

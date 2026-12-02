@@ -1,22 +1,23 @@
-"""Linux readers: plain file reads under injectable roots. No process, no native code.
+"""Linux readers: plain file reads under one injectable root. No process, no native code.
 
-Every function returns raw text or raises
-:class:`~tamga.fingerprint.hardware.model.ReadFailure`; normalisation,
-placeholder rejection and udev text parsing happen in the callers. The four
-filesystem roots are injectable so tests can point them at a materialised fake
-tree; production uses the real ones.
+Every function returns raw **bytes** (a value is judged byte by byte by the
+caller, never decoded here) or raises
+:class:`~tamga.fingerprint.hardware.model.ReadFailure`. Normalisation,
+placeholder rejection, udev text parsing and the within-source ordered
+fallback happen in the callers.
 
-Every read is size-capped, and every value used to build a path (a ``maj:min``
-pair, a device name from a directory listing) is checked against a strict
-pattern first, so a hostile sysfs or mountinfo cannot walk out of the tree.
+One root prefix ``R`` (default ``/``) covers every path: ``/sys``, ``/run``,
+``/proc``, ``/etc`` and ``/var`` are read as ``R/sys`` and so on, so a test can
+point it at a materialised fake tree. Every read is size-capped, and names that
+come from a directory listing are only ever joined as a single path component.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
 from tamga.fingerprint.hardware.model import (
     ReadFailure,
@@ -25,52 +26,40 @@ from tamga.fingerprint.hardware.model import (
 )
 
 _MAX_FILE_BYTES = 64 * 1024
-_MAX_DEVICE_DEPTH = 16
-_MAJ_MIN = re.compile(r"^[0-9]{1,10}:[0-9]{1,10}$")
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,255}$")
+#: More device-chain steps than this is a loop or an absurd stack: ``io-error``.
+MAX_DEVICE_STEPS = 32
+_MAJ_MIN = re.compile(rb"^[0-9]+:[0-9]+$")
 _NVME_NAMESPACE = re.compile(r"^(nvme[0-9]+)n[0-9]+$")
-_ZERO_MAC = "00:00:00:00:00:00"
-_BROADCAST_MAC = "ff:ff:ff:ff:ff:ff"
 
 
 @dataclass(frozen=True)
-class LinuxRoots:
-    """Where the kernel and system files live. Tests substitute a fake tree."""
+class LinuxRoot:
+    """The prefix under which ``/sys``, ``/run``, ``/proc``, ``/etc`` and ``/var`` live."""
 
-    sys: str = "/sys"
-    run: str = "/run"
-    proc: str = "/proc"
-    etc: str = "/etc"
-    var: str = "/var"
+    prefix: str = "/"
 
-    @classmethod
-    def under(cls, root: str | os.PathLike[str]) -> LinuxRoots:
-        """Roots for a tree laid out like ``/`` beneath ``root``."""
-        base = Path(root)
-        return cls(
-            sys=str(base / "sys"),
-            run=str(base / "run"),
-            proc=str(base / "proc"),
-            etc=str(base / "etc"),
-            var=str(base / "var"),
-        )
+    def path(self, *parts: str) -> str:
+        """Join ``parts`` (absolute-style, relative to ``/``) under the prefix."""
+        return os.path.join(self.prefix, *[part.lstrip("/") for part in parts])
 
 
 @dataclass(frozen=True)
 class DiskIdentity:
-    """Raw serial material for the disk holding ``/``; parsed by the caller.
+    """Raw serial material for the physical disk behind ``/``; parsed by the caller.
 
     Attributes:
-        udev_text: The udev database record of the physical disk, if present.
-        nvme_serial: The controller's ``serial`` file, if the disk is NVMe and
-            the file is readable.
+        udev_data: The disk's udev database record, ``None`` if there is none,
+            or the failure that stopped it being read.
+        nvme_serial: The controller ``serial`` file when the disk is named
+            ``nvme<N>n<M>``; ``None`` for other names or an absent file, or the
+            failure that stopped it being read.
     """
 
-    udev_text: str | None
-    nvme_serial: str | None
+    udev_data: bytes | ReadFailure | None
+    nvme_serial: bytes | ReadFailure | None
 
 
-def _read_text(path: str) -> str:
+def _read_bytes(path: str) -> bytes:
     try:
         with open(path, "rb") as handle:
             data = handle.read(_MAX_FILE_BYTES + 1)
@@ -78,159 +67,152 @@ def _read_text(path: str) -> str:
         raise failure_from_oserror(exc) from exc
     if len(data) > _MAX_FILE_BYTES:
         raise ReadFailure(SourceFailure.IO_ERROR)
+    return data
+
+
+def read_optional(path: str) -> bytes | ReadFailure | None:
+    """Read a candidate: ``None`` if it does not exist, else its bytes or its failure."""
     try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ReadFailure(SourceFailure.MISSING) from exc
+        return _read_bytes(path)
+    except ReadFailure as failure:
+        return None if failure.reason is SourceFailure.MISSING else failure
 
 
 def _bytewise(names: list[str]) -> list[str]:
-    return sorted(names, key=lambda name: name.encode("utf-8"))
+    return sorted(names, key=os.fsencode)
 
 
-def _unescape_mountinfo(field: str) -> str:
-    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), field)
+def _unescape_mountinfo(field: bytes) -> bytes:
+    return re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8) & 0xFF]), field)
 
 
-def root_device_number(roots: LinuxRoots) -> str:
-    """Return the ``maj:min`` of the mount whose mount point is ``/``.
+def root_device_number(root: LinuxRoot) -> str:
+    """Return the ``maj:min`` of the mount whose mount point is exactly ``/``.
 
-    When several entries mount ``/`` the last one (the topmost) is used.
+    When several lines match, the last one wins (the topmost mount, so an
+    initramfs ``rootfs`` line does not win over the real root).
     """
-    text = _read_text(os.path.join(roots.proc, "self", "mountinfo"))
-    found: str | None = None
-    for line in text.splitlines():
-        fields = line.split(" ")
-        if len(fields) < 5:
-            continue
-        if _unescape_mountinfo(fields[4]) == "/" and _MAJ_MIN.match(fields[2]):
+    data = _read_bytes(root.path("proc", "self", "mountinfo"))
+    found: bytes | None = None
+    for line in data.split(b"\n"):
+        fields = line.split(b" ")
+        if len(fields) >= 5 and _unescape_mountinfo(fields[4]) == b"/":
             found = fields[2]
-    if found is None:
+    if found is None or _MAJ_MIN.fullmatch(found) is None:
         raise ReadFailure(SourceFailure.MISSING)
-    return found
+    return found.decode("ascii")
 
 
-def _device_path(roots: LinuxRoots, maj_min: str) -> str:
-    return os.path.realpath(os.path.join(roots.sys, "dev", "block", maj_min))
+def _resolve_physical_disk(root: LinuxRoot, maj_min: str) -> str:
+    """Walk the device chain down to the physical disk and return its sysfs directory.
 
-
-def _resolve_physical_disk(roots: LinuxRoots, maj_min: str) -> tuple[str, str]:
-    """Follow a block device down to its physical disk; return ``(maj:min, sysfs path)``.
-
-    A partition resolves to its parent disk. A dm or md device follows its
-    ``slaves/``; with more than one slave the one whose name sorts first
-    bytewise is used.
+    Devices are recognised by markers, never by names: a ``partition`` file
+    means a partition (continue with the parent directory), a ``dm`` or ``md``
+    subdirectory means a stacked device (continue with the first ``slaves/``
+    entry, bytewise), anything else is the physical disk.
     """
-    if not _MAJ_MIN.match(maj_min):
-        raise ReadFailure(SourceFailure.MISSING)
-    path = _device_path(roots, maj_min)
+    path = os.path.realpath(root.path("sys", "dev", "block", maj_min))
     if not os.path.isdir(path):
         raise ReadFailure(SourceFailure.MISSING)
-    for _ in range(_MAX_DEVICE_DEPTH):
+    for _ in range(MAX_DEVICE_STEPS):
         if os.path.exists(os.path.join(path, "partition")):
             path = os.path.dirname(path)
             continue
-        slaves_dir = os.path.join(path, "slaves")
-        try:
-            slaves = [name for name in os.listdir(slaves_dir) if _SAFE_NAME.match(name)]
-        except OSError:
-            slaves = []
-        if slaves:
+        if os.path.isdir(os.path.join(path, "dm")) or os.path.isdir(os.path.join(path, "md")):
+            slaves_dir = os.path.join(path, "slaves")
+            try:
+                slaves = os.listdir(slaves_dir)
+            except OSError:
+                slaves = []
+            if not slaves:
+                raise ReadFailure(SourceFailure.MISSING)
             path = os.path.realpath(os.path.join(slaves_dir, _bytewise(slaves)[0]))
             continue
-        number = _read_text(os.path.join(path, "dev")).strip()
-        if not _MAJ_MIN.match(number):
-            raise ReadFailure(SourceFailure.MISSING)
-        return number, path
-    raise ReadFailure(SourceFailure.MISSING)
+        return path
+    raise ReadFailure(SourceFailure.IO_ERROR)
 
 
-def read_boot_disk_identity(roots: LinuxRoots) -> DiskIdentity:
-    """Locate the physical disk behind ``/`` and return its raw serial material."""
-    disk_number, disk_path = _resolve_physical_disk(roots, root_device_number(roots))
+def read_boot_disk_identity(root: LinuxRoot) -> DiskIdentity:
+    """Locate the physical disk behind ``/`` and return its raw serial material.
 
-    udev_text: str | None
-    try:
-        udev_text = _read_text(os.path.join(roots.run, "udev", "data", f"b{disk_number}"))
-    except ReadFailure as failure:
-        if failure.reason is not SourceFailure.MISSING:
-            raise
-        udev_text = None
-
-    nvme_serial: str | None = None
-    match = _NVME_NAMESPACE.match(os.path.basename(disk_path))
-    if match is not None:
-        try:
-            nvme_serial = _read_text(
-                os.path.join(roots.sys, "class", "nvme", match.group(1), "serial")
-            )
-        except ReadFailure as failure:
-            if failure.reason is not SourceFailure.MISSING:
-                raise
-    return DiskIdentity(udev_text=udev_text, nvme_serial=nvme_serial)
-
-
-def read_permanent_mac(roots: LinuxRoots) -> str:
-    """Return the raw ``address`` of the first eligible physical NIC (by bytewise name).
-
-    Eligible: ``addr_assign_type == 0``, a ``device`` link whose subsystem is
-    not ``usb``, not ``lo``, and not an all-zero or broadcast address.
+    Raises:
+        ReadFailure: ``missing`` for no mountinfo, no ``/`` line, an absent block
+            node or an empty ``slaves/``; ``io-error`` for a chain over the
+            step bound.
     """
-    net = os.path.join(roots.sys, "class", "net")
+    disk_dir = _resolve_physical_disk(root, root_device_number(root))
+    number = _read_bytes(os.path.join(disk_dir, "dev")).strip(b" \t\r\n\x0b\x0c")
+    if _MAJ_MIN.fullmatch(number) is None:
+        raise ReadFailure(SourceFailure.MISSING)
+
+    udev_data = read_optional(root.path("run", "udev", "data", f"b{number.decode('ascii')}"))
+    nvme_serial: bytes | ReadFailure | None = None
+    match = _NVME_NAMESPACE.match(os.path.basename(disk_dir))
+    if match is not None:
+        nvme_serial = read_optional(root.path("sys", "class", "nvme", match.group(1), "serial"))
+    return DiskIdentity(udev_data=udev_data, nvme_serial=nvme_serial)
+
+
+def iter_nic_addresses(root: LinuxRoot) -> Iterator[bytes]:
+    """Yield the raw ``address`` of each structurally eligible interface, bytewise by name.
+
+    An interface is structurally eligible when its name is not ``lo``, its
+    ``addr_assign_type`` file exists and trims to ``0``, ``<if>/device`` is a
+    symlink and ``<if>/device/subsystem`` is a symlink whose target's last path
+    component is not ``usb``. One that fails a test is skipped, never an error.
+    Whether the address is a usable MAC (valid, not all-zero, not broadcast) is
+    the caller's check, so it can move on to the next interface.
+
+    Raises:
+        ReadFailure: ``missing`` when ``/sys/class/net`` does not exist.
+    """
+    net = root.path("sys", "class", "net")
     try:
-        names = [name for name in os.listdir(net) if _SAFE_NAME.match(name) and name != "lo"]
+        names = os.listdir(net)
     except OSError as exc:
         raise failure_from_oserror(exc) from exc
     for name in _bytewise(names):
-        base = os.path.join(net, name)
-        try:
-            if _read_text(os.path.join(base, "addr_assign_type")).strip() != "0":
-                continue
-            if not os.path.lexists(os.path.join(base, "device")):
-                continue
-            subsystem = os.path.basename(
-                os.path.realpath(os.path.join(base, "device", "subsystem"))
-            )
-            if subsystem == "usb":
-                continue
-            address = _read_text(os.path.join(base, "address"))
-        except ReadFailure as failure:
-            if failure.reason in (SourceFailure.MISSING, SourceFailure.PERMISSION_DENIED):
-                continue
-            raise
-        if address.strip().lower() in (_ZERO_MAC, _BROADCAST_MAC):
+        if name == "lo":
             continue
-        return address
-    raise ReadFailure(SourceFailure.MISSING)
-
-
-def read_smbios_system_uuid(roots: LinuxRoots) -> str:
-    """Return the raw ``product_uuid`` (root-only on most systems: ``permission-denied``)."""
-    return _read_text(os.path.join(roots.sys, "class", "dmi", "id", "product_uuid"))
-
-
-def read_smbios_serial_candidates(roots: LinuxRoots) -> list[str | ReadFailure]:
-    """Return ``product_serial`` then ``board_serial``, each a raw value or its failure."""
-    candidates: list[str | ReadFailure] = []
-    for name in ("product_serial", "board_serial"):
+        base = os.path.join(net, name)
+        device = os.path.join(base, "device")
         try:
-            candidates.append(_read_text(os.path.join(roots.sys, "class", "dmi", "id", name)))
-        except ReadFailure as failure:
-            candidates.append(failure)
+            assign = _read_bytes(os.path.join(base, "addr_assign_type"))
+            if assign.strip(b" \t\r\n\x0b\x0c") != b"0":
+                continue
+            if not os.path.islink(device):
+                continue
+            subsystem = os.path.join(device, "subsystem")
+            if not os.path.islink(subsystem):
+                continue
+            if os.path.basename(os.readlink(subsystem).rstrip("/")) == "usb":
+                continue
+            address = _read_bytes(os.path.join(base, "address"))
+        except (ReadFailure, OSError):
+            continue
+        yield address
+
+
+def read_smbios_system_uuid(root: LinuxRoot) -> bytes:
+    """Return the raw ``product_uuid`` (root-only on most systems: ``permission-denied``)."""
+    return _read_bytes(root.path("sys", "class", "dmi", "id", "product_uuid"))
+
+
+def read_smbios_serial_candidates(root: LinuxRoot) -> list[bytes | ReadFailure]:
+    """Return the existing ones of ``product_serial`` then ``board_serial``, in that order."""
+    candidates: list[bytes | ReadFailure] = []
+    for name in ("product_serial", "board_serial"):
+        found = read_optional(root.path("sys", "class", "dmi", "id", name))
+        if found is not None:
+            candidates.append(found)
     return candidates
 
 
-def read_os_machine_id(roots: LinuxRoots) -> str:
-    """Return ``/etc/machine-id``, else ``/var/lib/dbus/machine-id`` (raw)."""
-    # A real error (permission, I/O) outranks "missing" when both files fail.
-    worst = ReadFailure(SourceFailure.MISSING)
-    for path in (
-        os.path.join(roots.etc, "machine-id"),
-        os.path.join(roots.var, "lib", "dbus", "machine-id"),
-    ):
-        try:
-            return _read_text(path)
-        except ReadFailure as failure:
-            if worst.reason is SourceFailure.MISSING:
-                worst = failure
-    raise worst
+def read_os_machine_id_candidates(root: LinuxRoot) -> list[bytes | ReadFailure]:
+    """Return the existing ones of ``/etc/machine-id`` then ``/var/lib/dbus/machine-id``."""
+    candidates: list[bytes | ReadFailure] = []
+    for path in (root.path("etc", "machine-id"), root.path("var", "lib", "dbus", "machine-id")):
+        found = read_optional(path)
+        if found is not None:
+            candidates.append(found)
+    return candidates

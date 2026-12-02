@@ -120,6 +120,17 @@ def test_adapter_choice_skips_other_types_and_empty_addresses() -> None:
     assert windows.pick_adapter_mac(rows) == wanted
 
 
+def test_adapter_choice_skips_all_zero_and_broadcast_addresses() -> None:
+    wanted = bytes([2, 0, 0, 0, 0, 9])
+    rows = [
+        (b"{00000000-0000-0000-0000-000000000001}", 6, bytes(6)),
+        (b"{00000000-0000-0000-0000-000000000002}", 6, b"\xff" * 6),
+        (b"{00000000-0000-0000-0000-000000000003}", 71, wanted),
+    ]
+
+    assert windows.pick_adapter_mac(rows) == wanted
+
+
 def test_adapter_choice_without_candidates_is_missing() -> None:
     with pytest.raises(ReadFailure) as excinfo:
         windows.pick_adapter_mac([(b"{x}", 24, bytes(6))])
