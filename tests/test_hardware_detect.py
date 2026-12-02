@@ -57,6 +57,9 @@ def test_each_source_is_stable_or_reports_a_reason(source: Source) -> None:
     first = _outcome(lambda: detect(ACCOUNT, sources=[source], allow_os_install_ids=True))
     second = _outcome(lambda: detect(ACCOUNT, sources=[source], allow_os_install_ids=True))
 
+    # Printed so a CI log (pytest -rP) shows what each OS's runner really offers. Labels and
+    # reason codes only, never a value.
+    print(f"hwfp {source.value}: {'ok' if isinstance(first, HardwareFingerprint) else first}")
     if isinstance(first, HardwareFingerprint):
         assert first == second
         assert first.source is source
