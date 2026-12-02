@@ -1,0 +1,46 @@
+{
+  "name": "disk-dm-slave-loop",
+  "description": "A dm device whose only slave is itself: the walk is bounded and ends in io-error.",
+  "dirs": [
+    "sys/devices/virtual/block/dm-0/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 253:0 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "sys/devices/virtual/block/dm-0/dev": "253:0\n",
+    "sys/devices/virtual/block/dm-0/dm/name": "vg0-dm-0\n",
+    "sys/devices/virtual/block/dm-0/dm/uuid": "LVM-dm-0\n"
+  },
+  "symlinks": {
+    "sys/dev/block/253:0": "../../devices/virtual/block/dm-0",
+    "sys/devices/virtual/block/dm-0/slaves/dm-0": ".."
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "reason": "io-error"
+    }
+  },
+  "interpretation": [
+    "I15"
+  ],
+  "detect": [
+    {
+      "name": "default-io-error-listed",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "io-error"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -114,7 +114,9 @@ def _resolve_physical_disk(root: LinuxRoot, maj_min: str) -> str:
     path = os.path.realpath(root.path("sys", "dev", "block", maj_min))
     if not os.path.isdir(path):
         raise ReadFailure(SourceFailure.MISSING)
-    for _ in range(MAX_DEVICE_STEPS):
+    # Each hop (partition to parent, stacked device to slave) is one step; the last pass
+    # only recognises the physical disk and is not a step.
+    for _ in range(MAX_DEVICE_STEPS + 1):
         if os.path.exists(os.path.join(path, "partition")):
             path = os.path.dirname(path)
             continue

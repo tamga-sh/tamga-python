@@ -1,0 +1,19 @@
+{
+  "name": "dmi-serial-control-char",
+  "description": "Control character inside the system serial; board serial valid.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "B-2\n",
+    "sys/class/dmi/id/product_serial": "A\u0001B\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "B-2"
+    }
+  },
+  "interpretation": [
+    "I12",
+    "I7"
+  ]
+}

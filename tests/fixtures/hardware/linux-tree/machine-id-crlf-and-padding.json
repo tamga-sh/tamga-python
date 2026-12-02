@@ -1,0 +1,18 @@
+{
+  "name": "machine-id-crlf-and-padding",
+  "description": "CRLF and spaces around a valid id.",
+  "dirs": [],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "0123456789abcdef0123456789abcdef"
+    }
+  },
+  "files_hex": {
+    "etc/machine-id": "20093031323334353637383941424344454630313233343536373839414243444546200d0a"
+  },
+  "interpretation": [
+    "I7"
+  ]
+}

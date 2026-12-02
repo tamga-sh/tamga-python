@@ -1,0 +1,39 @@
+{
+  "name": "disk-raid1-bytewise-not-numeric",
+  "description": "RAID1 over nvme2n1p2 and nvme10n1p2: bytewise order picks nvme10n1p2 ('1' < '2'); a natural sort would not.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/slaves",
+    "sys/devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/slaves",
+    "sys/devices/virtual/block/md0/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 9:0 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "run/udev/data/b259:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=NVME2-SERIAL\n",
+    "run/udev/data/b259:5": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=NVME10-SERIAL\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/dev": "259:0\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/nvme2n1p2/dev": "259:2\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/nvme2n1p2/partition": "2\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/size": "209715200\n",
+    "sys/devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/dev": "259:5\n",
+    "sys/devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/nvme10n1p2/dev": "259:7\n",
+    "sys/devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/nvme10n1p2/partition": "2\n",
+    "sys/devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/size": "209715200\n",
+    "sys/devices/virtual/block/md0/dev": "9:0\n",
+    "sys/devices/virtual/block/md0/md/array_state": "clean\n",
+    "sys/devices/virtual/block/md0/md/level": "raid1\n"
+  },
+  "symlinks": {
+    "sys/dev/block/259:0": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1",
+    "sys/dev/block/259:2": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/nvme2n1p2",
+    "sys/dev/block/259:5": "../../devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1",
+    "sys/dev/block/259:7": "../../devices/pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/nvme10n1p2",
+    "sys/dev/block/9:0": "../../devices/virtual/block/md0",
+    "sys/devices/virtual/block/md0/slaves/nvme10n1p2": "../../../../pci0000:00/0000:00:1d.1/0000:3e:00.0/nvme/nvme10/nvme10n1/nvme10n1p2",
+    "sys/devices/virtual/block/md0/slaves/nvme2n1p2": "../../../../pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme2/nvme2n1/nvme2n1p2"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "value": "NVME10-SERIAL"
+    }
+  }
+}

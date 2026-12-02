@@ -1,0 +1,21 @@
+{
+  "name": "disk-mountinfo-no-root-line",
+  "description": "mountinfo without any line whose mount point is /.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw - sysfs sysfs rw\n41 28 8:0 / /boot rw - ext4 /dev/sda rw\n",
+    "run/udev/data/b8:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=SHOULD-NOT-BE-USED\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/dev": "8:0\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/size": "209715200\n"
+  },
+  "symlinks": {
+    "sys/dev/block/8:0": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "reason": "missing"
+    }
+  }
+}

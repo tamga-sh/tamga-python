@@ -1,0 +1,15 @@
+{
+  "name": "machine-id-etc-wins",
+  "description": "Both files, different values: /etc/machine-id wins; uppercase and newline normalised.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "6A1B2C3D4E5F60718293A4B5C6D7E8F9\n",
+    "var/lib/dbus/machine-id": "ffeeddccbbaa99887766554433221100\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    }
+  }
+}

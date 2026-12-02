@@ -1,0 +1,2847 @@
+{
+  "_spec": "Detector over mocked readers per platform: pins, opt-in, source order, serial chain, validation before any read. See README.md.",
+  "cases": [
+    {
+      "name": "windows_all_usable_uuid_wins",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "e375efe42267ebb865a688b0c5e26d551a801ae80b93356b2afda755b5cce709",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_all_usable_other_namespace",
+      "platform": "windows",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "151b9a655b72693978fff82ddbc9b5077458b420b0dd930c00a911f71ecd72a9",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_uuid_placeholder_system_serial_next",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "placeholder"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_uuid_permission_denied_system_serial_next",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "permission-denied"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_uuid_missing_system_serial_next",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_serial_chain_system_wins_over_board",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "note": "both serials usable: the system serial, not the board serial",
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "windows_serial_chain_system_placeholder_board_used",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "placeholder"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "83c34ab7cdea1f721dff8630f629aec15521a78da92370525b24345b565c552b",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "note": "a wrong implementation without the chain would fall to boot-disk-serial",
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "windows_serial_chain_system_missing_board_used",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "83c34ab7cdea1f721dff8630f629aec15521a78da92370525b24345b565c552b",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "windows_serial_chain_system_io_error_board_used",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "io-error"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "83c34ab7cdea1f721dff8630f629aec15521a78da92370525b24345b565c552b",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "windows_serial_chain_board_read_only_if_needed",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "note": "no board reader is listed: it must not be read when the system serial is usable"
+    },
+    {
+      "name": "windows_serial_chain_both_unusable_falls_to_disk",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "placeholder"
+        },
+        "smbios-board-serial": {
+          "reason": "placeholder"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_mixed_reasons_system_placeholder_board_missing",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "placeholder"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "placeholder"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      },
+      "note": "the reason of the serial chain is the system serial's (both candidates always exist on Windows)",
+      "interpretation": [
+        "I12",
+        "I24"
+      ]
+    },
+    {
+      "name": "windows_mixed_reasons_system_missing_board_placeholder",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "placeholder"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      },
+      "interpretation": [
+        "I12",
+        "I24"
+      ]
+    },
+    {
+      "name": "windows_mixed_reasons_system_io_error_board_placeholder",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "permission-denied"
+        },
+        "smbios-system-serial": {
+          "reason": "io-error"
+        },
+        "smbios-board-serial": {
+          "reason": "placeholder"
+        },
+        "boot-disk-serial": {
+          "reason": "permission-denied"
+        },
+        "permanent-mac": {
+          "reason": "io-error"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "permission-denied"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "io-error"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "permission-denied"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "io-error"
+          }
+        ]
+      },
+      "interpretation": [
+        "I12",
+        "I24"
+      ]
+    },
+    {
+      "name": "windows_mixed_reasons_system_permission_denied_board_missing",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "placeholder"
+        },
+        "smbios-system-serial": {
+          "reason": "permission-denied"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "placeholder"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "placeholder"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "permission-denied"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "placeholder"
+          }
+        ]
+      },
+      "interpretation": [
+        "I12",
+        "I24"
+      ]
+    },
+    {
+      "name": "windows_disk_after_smbios_fails",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_mac_after_disk_fails",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "windows_only_os_id_without_opt_in",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      },
+      "note": "os-machine-id is not tried, so it is not listed"
+    },
+    {
+      "name": "windows_only_os_id_with_opt_in",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "windows_opt_in_does_not_promote_os_id",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "e375efe42267ebb865a688b0c5e26d551a801ae80b93356b2afda755b5cce709",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_opt_in_all_fail",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "missing"
+        },
+        "smbios-system-serial": {
+          "reason": "missing"
+        },
+        "smbios-board-serial": {
+          "reason": "missing"
+        },
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "reason": "placeholder"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          },
+          {
+            "source": "os-machine-id",
+            "reason": "placeholder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "windows_pin_mac_only",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "permanent-mac"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "windows_pin_disk_then_uuid",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial",
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_pin_uuid_then_disk_uuid_unusable",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "reason": "placeholder"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "windows_pin_smbios_serial_uses_the_chain",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "reason": "placeholder"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "83c34ab7cdea1f721dff8630f629aec15521a78da92370525b24345b565c552b",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "windows_pin_unusable_lists_only_pin",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "reason": "placeholder"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "placeholder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "windows_pin_os_id_with_opt_in",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": true,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "windows_pin_macos_source_not_on_this_platform",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "platform-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "platform-uuid",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "windows_pin_macos_source_then_disk",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "platform-uuid",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "macos_platform_uuid_wins",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "960d78f4764ecfc841b65c131b477c58aa152ea879153e7edbcf9007a242823b",
+        "source": "platform-uuid",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "macos_platform_uuid_placeholder_serial_next",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "reason": "placeholder"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "macos_platform_uuid_io_error_serial_next",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "reason": "io-error"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "macos_all_fail_default",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "reason": "missing"
+        },
+        "smbios-serial": {
+          "reason": "placeholder"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "platform-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "placeholder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "macos_opt_in_lists_os_id_as_not_on_this_platform",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "platform-uuid": {
+          "reason": "missing"
+        },
+        "smbios-serial": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "platform-uuid",
+            "reason": "missing"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "os-machine-id",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      },
+      "note": "macOS has no os-machine-id reader: it is tried and reported as not-on-this-platform"
+    },
+    {
+      "name": "macos_pin_serial_only",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "macos_pin_linux_source",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "macos_pin_os_id_with_opt_in_is_not_available",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": true,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "os-machine-id",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linux_default_disk_wins",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "linux_default_ignores_smbios",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      },
+      "note": "the default Linux order never reads SMBIOS (D7), even when it is readable"
+    },
+    {
+      "name": "linux_default_mac_after_disk",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "placeholder"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "linux_default_mac_after_io_error",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "io-error"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "linux_opt_in_os_id_last",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "linux_opt_in_mac_before_os_id",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "linux_no_opt_in_os_id_not_listed",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linux_pin_smbios_uuid_root_service",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "e375efe42267ebb865a688b0c5e26d551a801ae80b93356b2afda755b5cce709",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "linux_pin_smbios_uuid_permission_denied",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "reason": "permission-denied"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "permission-denied"
+          }
+        ]
+      },
+      "note": "an unprivileged process pinning the SMBIOS UUID gets a clear reason"
+    },
+    {
+      "name": "linux_pin_smbios_uuid_then_disk",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "reason": "permission-denied"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "linux_pin_smbios_serial",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "1859e3cd3a755d2c58fc3c0579cef84b10efda1d6e5678913af260c2ef3da876",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "linux_pin_order_mac_then_disk",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "permanent-mac",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      }
+    },
+    {
+      "name": "linux_pin_macos_source_then_disk",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "platform-uuid",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "linux_pin_only_macos_source",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "platform-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "platform-uuid",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linux_pin_os_id_with_opt_in",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": true,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        },
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "linux_all_reasons_listed_in_order",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "io-error"
+        },
+        "permanent-mac": {
+          "reason": "permission-denied"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "io-error"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "permission-denied"
+          }
+        ]
+      }
+    },
+    {
+      "name": "linux_opt_in_all_reasons_listed_in_order",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "placeholder"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        },
+        "os-machine-id": {
+          "reason": "io-error"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "placeholder"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          },
+          {
+            "source": "os-machine-id",
+            "reason": "io-error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ios_default_has_no_hardware_source",
+      "platform": "ios",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [],
+        "reason": "not-on-this-platform"
+      },
+      "note": "nothing was tried: the attempts list is empty and the error carries the reason",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "ios_opt_in_uses_os_id",
+      "platform": "ios",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "ios_opt_in_but_unusable",
+      "platform": "ios",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "os-machine-id": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "os-machine-id",
+            "reason": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ios_pin_os_id_without_opt_in_is_invalid",
+      "platform": "ios",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      }
+    },
+    {
+      "name": "ios_pin_hardware_source_not_on_this_platform",
+      "platform": "ios",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "android_default_has_no_hardware_source",
+      "platform": "android",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [],
+        "reason": "not-on-this-platform"
+      },
+      "note": "nothing was tried: the attempts list is empty and the error carries the reason",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "android_opt_in_uses_os_id",
+      "platform": "android",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "android_opt_in_but_unusable",
+      "platform": "android",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {
+        "os-machine-id": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "os-machine-id",
+            "reason": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "android_pin_os_id_without_opt_in_is_invalid",
+      "platform": "android",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      }
+    },
+    {
+      "name": "android_pin_hardware_source_not_on_this_platform",
+      "platform": "android",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "other_default_empty_attempts",
+      "platform": "other",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [],
+        "reason": "not-on-this-platform"
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "other_opt_in_still_empty",
+      "platform": "other",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [],
+        "reason": "not-on-this-platform"
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "other_pin_lists_the_pin",
+      "platform": "other",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "permanent-mac"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "permanent-mac",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "other_pin_os_id_with_opt_in_not_available",
+      "platform": "other",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": true,
+      "readers": {},
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "os-machine-id",
+            "reason": "not-on-this-platform"
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_namespace_uppercase_uuid_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "3F2B8C1E-9D4A-4E6F-A1B2-C3D4E5F60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_mixed_case_uuid_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "3F2B8C1E-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_slug_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "acme-corp",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_empty_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_no_hyphens_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "3f2b8c1e9d4a4e6fa1b2c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_braces_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "{3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718}",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_trailing_space_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718 ",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_fullwidth_digit_readers_would_succeed",
+      "platform": "linux",
+      "namespace": "\uff13f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "validated inside detect, before any reader is called",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_uppercase_uuid_readers_all_unusable",
+      "platform": "linux",
+      "namespace": "3F2B8C1E-9D4A-4E6F-A1B2-C3D4E5F60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "a late check would report NoUsableSource here",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_mixed_case_uuid_readers_all_unusable",
+      "platform": "linux",
+      "namespace": "3F2B8C1E-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "a late check would report NoUsableSource here",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_slug_readers_all_unusable",
+      "platform": "linux",
+      "namespace": "acme-corp",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "a late check would report NoUsableSource here",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_empty_readers_all_unusable",
+      "platform": "linux",
+      "namespace": "",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "reason": "missing"
+        },
+        "permanent-mac": {
+          "reason": "missing"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "a late check would report NoUsableSource here",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_windows_before_any_read",
+      "platform": "windows",
+      "namespace": "3F2B8C1E-9D4A-4E6F-A1B2-C3D4E5F60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_macos_before_any_read",
+      "platform": "macos",
+      "namespace": "acme",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_wins_over_invalid_pin",
+      "platform": "linux",
+      "namespace": "acme",
+      "sources": [],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "note": "namespace is checked first, then the pin",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_namespace_with_valid_pin",
+      "platform": "linux",
+      "namespace": "",
+      "sources": [
+        "permanent-mac"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-namespace",
+        "reads": 0
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_os_id_without_opt_in",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_os_id_among_others_without_opt_in",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial",
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_empty_pin",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_empty_pin_with_opt_in",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [],
+      "allow_os_install_ids": true,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_duplicate_pin",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "permanent-mac",
+        "permanent-mac"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_duplicate_pin_non_adjacent",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "permanent-mac",
+        "boot-disk-serial",
+        "permanent-mac"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_unknown_label",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "disk"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_unknown_label_uppercase",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "Boot-Disk-Serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_unknown_label_after_valid",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "boot-disk-serial",
+        "nope"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_empty_string_label",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        ""
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "note": "refused before any read",
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_windows_os_id_without_opt_in",
+      "platform": "windows",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "smbios-system-uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "smbios-system-serial": {
+          "value": "SYS-SERIAL-1"
+        },
+        "smbios-board-serial": {
+          "value": "BRD-SERIAL-1"
+        },
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "invalid_options_macos_empty_pin",
+      "platform": "macos",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [],
+      "allow_os_install_ids": false,
+      "readers": {
+        "platform-uuid": {
+          "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+        },
+        "smbios-serial": {
+          "value": "SYS-SERIAL-1"
+        }
+      },
+      "expect": {
+        "error": "invalid-options",
+        "reads": 0
+      },
+      "interpretation": [
+        "I24"
+      ]
+    },
+    {
+      "name": "valid_pin_listing_unavailable_label_is_not_invalid",
+      "platform": "linux",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "platform-uuid",
+        "boot-disk-serial"
+      ],
+      "allow_os_install_ids": false,
+      "readers": {
+        "boot-disk-serial": {
+          "value": "S3Z9NB0K123456"
+        },
+        "permanent-mac": {
+          "value": "52:54:00:12:34:56"
+        },
+        "os-machine-id": {
+          "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+        }
+      },
+      "expect": {
+        "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "note": "a label that exists but not on this OS is not an options error"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "disk-partition-recognised-by-file-not-name",
+  "description": "A partition called data (it has a partition file) resolves to its parent; a name-based check would treat it as a disk and read the wrong udev file.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 8:7 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "run/udev/data/b8:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=PARENT-DISK-SERIAL\n",
+    "run/udev/data/b8:7": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=WRONG-PARTITION-UDEV\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/data/dev": "8:7\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/data/partition": "7\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/dev": "8:0\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/size": "209715200\n"
+  },
+  "symlinks": {
+    "sys/dev/block/8:0": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda",
+    "sys/dev/block/8:7": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/data"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "value": "PARENT-DISK-SERIAL"
+    }
+  },
+  "interpretation": [
+    "I15"
+  ]
+}

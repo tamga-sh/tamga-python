@@ -57,9 +57,8 @@ _IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
 _EXTENTS_HEADER_BYTES = 8
 _DISK_EXTENT_BYTES = 24
 
-# STORAGE_DEVICE_DESCRIPTOR: Size at 4, SerialNumberOffset at 24; 32 bytes cover every
-# field this reader looks at.
-_DESCRIPTOR_MIN_BYTES = 32
+# STORAGE_DEVICE_DESCRIPTOR header is 36 bytes: Size at 4, SerialNumberOffset at 24.
+_DESCRIPTOR_MIN_BYTES = 36
 _DESCRIPTOR_SIZE_OFFSET = 4
 _DESCRIPTOR_SERIAL_OFFSET = 24
 
@@ -74,8 +73,9 @@ def parse_disk_extents(buf: bytes) -> int:
     if len(buf) < _EXTENTS_HEADER_BYTES:
         raise ReadFailure(SourceFailure.MISSING)
     (count,) = struct.unpack_from("<I", buf, 0)
-    if count == 0 or count > _MAX_DISK_EXTENTS:
+    if count == 0:
         raise ReadFailure(SourceFailure.MISSING)
+    # Python integers do not overflow, so this bound is exact for any 32-bit count.
     if _EXTENTS_HEADER_BYTES + count * _DISK_EXTENT_BYTES > len(buf):
         raise ReadFailure(SourceFailure.MISSING)
     disk_numbers: list[int] = [
@@ -99,7 +99,7 @@ def parse_storage_descriptor_serial(buf: bytes) -> bytes:
     if len(buf) < _DESCRIPTOR_MIN_BYTES:
         raise ReadFailure(SourceFailure.MISSING)
     (offset,) = struct.unpack_from("<I", buf, _DESCRIPTOR_SERIAL_OFFSET)
-    if offset == 0 or offset >= len(buf):
+    if offset < _DESCRIPTOR_MIN_BYTES or offset >= len(buf):
         raise ReadFailure(SourceFailure.MISSING)
     end = buf.find(b"\x00", offset)
     if end == -1:

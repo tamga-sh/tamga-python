@@ -1,0 +1,15 @@
+{
+  "name": "dmi-serial-product-wins",
+  "description": "Both valid: product_serial first.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "B-1\n",
+    "sys/class/dmi/id/product_serial": "P-1\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "P-1"
+    }
+  }
+}

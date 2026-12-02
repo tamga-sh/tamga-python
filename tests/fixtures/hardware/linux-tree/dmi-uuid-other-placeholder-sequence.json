@@ -1,0 +1,14 @@
+{
+  "name": "dmi-uuid-other-placeholder-sequence",
+  "description": "The 00020003-... sequence.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/product_uuid": "00020003-0004-0005-0006-000700080009\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-system-uuid": {
+      "reason": "placeholder"
+    }
+  }
+}

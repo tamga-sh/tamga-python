@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-all-f-uppercase",
+  "description": "All F, uppercase.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "placeholder"
+    }
+  }
+}

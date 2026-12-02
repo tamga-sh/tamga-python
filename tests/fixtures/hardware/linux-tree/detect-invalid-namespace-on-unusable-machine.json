@@ -1,0 +1,40 @@
+{
+  "name": "detect-invalid-namespace-on-unusable-machine",
+  "description": "Nothing is readable: an invalid namespace must still win over NoUsableSource.",
+  "dirs": [
+    "sys/class"
+  ],
+  "files": {},
+  "symlinks": {},
+  "expect": {},
+  "detect": [
+    {
+      "name": "uppercase-namespace",
+      "namespace": "3F2B8C1E-9D4A-4E6F-A1B2-C3D4E5F60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "invalid-namespace"
+      }
+    },
+    {
+      "name": "valid-namespace",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      }
+    }
+  ]
+}

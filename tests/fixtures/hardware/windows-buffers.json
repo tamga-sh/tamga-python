@@ -1,0 +1,1012 @@
+{
+  "_spec": "storage_descriptors, disk_extents and adapters: parsers over the Windows API buffers. See README.md.",
+  "storage_descriptors": [
+    {
+      "name": "serial_plain",
+      "buffer_hex": "240000004200000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "value": "WD-WX12345678"
+      }
+    },
+    {
+      "name": "serial_ata_left_padded_trimmed",
+      "buffer_hex": "240000004800000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e30002020202057442d57583132333435363738202000",
+      "expect": {
+        "value": "WD-WX12345678"
+      }
+    },
+    {
+      "name": "serial_case_preserved",
+      "buffer_hex": "240000003b00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300061426331323300",
+      "expect": {
+        "value": "aBc123"
+      }
+    },
+    {
+      "name": "serial_pair_swapped_kept_as_returned",
+      "buffer_hex": "240000004300000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300033535a39424e304b32313433363500",
+      "expect": {
+        "value": "3SZ9BN0K214365"
+      },
+      "note": "never un-swapped"
+    },
+    {
+      "name": "serial_offset_zero_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000000000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "offset 0 means no serial; reading at byte 0 would yield the header byte '$' (Version = 36)",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_inside_header_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000080000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_inside_header_35",
+      "buffer_hex": "240000004200000000000000240000002900000030000000230000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_exactly_header_size_ok",
+      "buffer_hex": "240000003200000000000000000000000000000000000000240000000b0000000000000057442d5758313233343536373800",
+      "expect": {
+        "value": "WD-WX12345678"
+      },
+      "note": "serial is the first thing after the header",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_equal_to_buffer_length_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000420000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_past_buffer_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000a60000000b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_0xffffffff_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000ffffffff0b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_offset_0x80000000_is_missing",
+      "buffer_hex": "240000004200000000000000240000002900000030000000000000800b0000000000000041434d45004469736b2d5800312e300057442d5758313233343536373800",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "a signed 32-bit reader sees a negative offset",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_unterminated_at_buffer_end_is_missing",
+      "buffer_hex": "240000004100000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300057442d57583132333435363738",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "no NUL before the end of the buffer",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "serial_single_char_is_placeholder",
+      "buffer_hex": "240000003600000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e30005800",
+      "expect": {
+        "reason": "placeholder"
+      },
+      "note": "single character is a placeholder (I8)",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "serial_empty_string",
+      "buffer_hex": "240000003500000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300000",
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "serial_spaces_only",
+      "buffer_hex": "240000003a00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e3000202020202000",
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "serial_placeholder_none",
+      "buffer_hex": "240000003900000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e30004e6f6e6500",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "serial_placeholder_repeated",
+      "buffer_hex": "240000003f00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e30003030303030303030303000",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "serial_control_char_inside",
+      "buffer_hex": "240000003a00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e3000414201434400",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_non_ascii_inside",
+      "buffer_hex": "240000003b00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e30004142c3a9434400",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_high_byte_only",
+      "buffer_hex": "240000003700000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e3000fffe00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_nbsp_edges_not_trimmed",
+      "buffer_hex": "240000003d00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e3000c2a057442d31c2a000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_trailing_garbage_after_nul_ignored",
+      "buffer_hex": "240000003c00000000000000240000002900000030000000340000000b0000000000000041434d45004469736b2d5800312e300057442d4f4b2d3100ff6761726261676500",
+      "expect": {
+        "value": "WD-OK-1"
+      }
+    },
+    {
+      "name": "serial_after_other_strings",
+      "buffer_hex": "240000004d00000000000000240000002900000030000000430000000b0000000000000041434d45004469736b2d5800312e300070616464696e672d737472696e670057442d4c4154452d3100",
+      "expect": {
+        "value": "WD-LATE-1"
+      }
+    },
+    {
+      "name": "buffer_shorter_than_header_0",
+      "buffer_hex": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_35",
+      "buffer_hex": "240000004200000000000000240000002900000030000000340000000b000000000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "buffer_exactly_header",
+      "buffer_hex": "240000004200000000000000240000002900000030000000340000000b00000000000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    }
+  ],
+  "disk_extents": [
+    {
+      "name": "single_extent",
+      "buffer_hex": "0100000000000000000000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 0
+      }
+    },
+    {
+      "name": "single_extent_disk_3",
+      "buffer_hex": "0100000000000000030000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 3
+      }
+    },
+    {
+      "name": "lowest_first",
+      "buffer_hex": "0300000000000000010000000000000000001000000000000000008002000000020000000000000000001000000000000000008002000000050000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 1
+      }
+    },
+    {
+      "name": "lowest_last",
+      "buffer_hex": "0300000000000000050000000000000000001000000000000000008002000000020000000000000000001000000000000000008002000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 1
+      }
+    },
+    {
+      "name": "lowest_in_the_middle",
+      "buffer_hex": "0300000000000000070000000000000000001000000000000000008002000000020000000000000000001000000000000000008002000000090000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 2
+      }
+    },
+    {
+      "name": "duplicate_disk_numbers",
+      "buffer_hex": "0300000000000000040000000000000000001000000000000000008002000000040000000000000000001000000000000000008002000000060000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 4
+      }
+    },
+    {
+      "name": "lowest_is_zero",
+      "buffer_hex": "0300000000000000020000000000000000001000000000000000008002000000000000000000000000001000000000000000008002000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 0
+      }
+    },
+    {
+      "name": "unsigned_compare_0x80000000_vs_1",
+      "buffer_hex": "0200000000000000000000800000000000001000000000000000008002000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 1
+      },
+      "note": "a signed 32-bit compare would pick 0x80000000 (negative)"
+    },
+    {
+      "name": "unsigned_compare_0xffffffff_vs_0",
+      "buffer_hex": "0200000000000000ffffffff0000000000001000000000000000008002000000000000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 0
+      }
+    },
+    {
+      "name": "only_huge_disk_number",
+      "buffer_hex": "0100000000000000feffffff0000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 4294967294
+      }
+    },
+    {
+      "name": "count_zero",
+      "buffer_hex": "0000000000000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "count_zero_with_trailing_extent",
+      "buffer_hex": "0000000000000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "count_larger_than_buffer",
+      "buffer_hex": "0200000000000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "buffer holds one extent, header claims two",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "count_huge",
+      "buffer_hex": "ffffffff00000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "count_overflows_u32_arithmetic",
+      "buffer_hex": "abaaaa0a00000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "24 * 0x0AAAAAAB wraps to 8 in 32-bit arithmetic: a wrapped bound check would accept it",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "count_overflows_u32_arithmetic_variant",
+      "buffer_hex": "5655551500000000010000000000000000001000000000000000008002000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "24 * 0x15555556 wraps to 16 in 32-bit arithmetic",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_0",
+      "buffer_hex": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_7",
+      "buffer_hex": "01000000000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "buffer_truncated_inside_extent",
+      "buffer_hex": "01000000000000000100000000000000000010000000000000000080",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "count 1, buffer ends before the extent is complete",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "two_extents_second_truncated",
+      "buffer_hex": "020000000000000001000000000000000000100000000000000000800200000000000000000000000000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "extra_trailing_bytes_ignored",
+      "buffer_hex": "020000000000000005000000000000000000100000000000000000800200000003000000000000000000100000000000000000800200000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expect": {
+        "disk_number": 3
+      }
+    },
+    {
+      "name": "first_extent_only_when_count_is_one",
+      "buffer_hex": "0100000000000000050000000000000000001000000000000000008002000000030000000000000000001000000000000000008002000000",
+      "expect": {
+        "disk_number": 5
+      },
+      "note": "bytes after the counted extents are ignored",
+      "interpretation": [
+        "I25"
+      ]
+    }
+  ],
+  "adapters": [
+    {
+      "name": "single_ethernet",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:12:34:56"
+      }
+    },
+    {
+      "name": "single_wifi",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 71,
+          "if_index": 1,
+          "physical_address_hex": "3c970eaabbcc"
+        }
+      ],
+      "expect": {
+        "value": "3c:97:0e:aa:bb:cc"
+      }
+    },
+    {
+      "name": "high_nibbles_lowercase_output",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "aabbccddeeff"
+        }
+      ],
+      "expect": {
+        "value": "aa:bb:cc:dd:ee:ff"
+      }
+    },
+    {
+      "name": "no_adapters",
+      "adapters": [],
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "type_24_software_loopback_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 24,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_131_tunnel_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 131,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_23_ppp_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 23,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_53_prop_virtual_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 53,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_1_other_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 1,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_0_zero_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 0,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_62_fast_ethernet_other_number_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 62,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_144_ieee1394_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 144,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "type_237_other_237_excluded",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 237,
+          "if_index": 1,
+          "physical_address_hex": "525400123456"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only IfType 6 and 71 are kept",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "excluded_types_skipped_next_used",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 24,
+          "if_index": 1,
+          "physical_address_hex": "525400000001"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 131,
+          "if_index": 1,
+          "physical_address_hex": "525400000002"
+        },
+        {
+          "adapter_name": "{cccccccc0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000003"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:03"
+      }
+    },
+    {
+      "name": "empty_physical_address_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": ""
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000004"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:04"
+      }
+    },
+    {
+      "name": "all_zero_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "000000000000"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000005"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:05"
+      },
+      "note": "the Linux zero/broadcast exclusion applies on Windows too",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "broadcast_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "ffffffffffff"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000006"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:06"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "zero_only_is_missing",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "000000000000"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "broadcast_only_is_missing",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 71,
+          "if_index": 1,
+          "physical_address_hex": "ffffffffffff"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "eight_byte_address_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400123456abcd"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000007"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:07"
+      },
+      "note": "only six-byte addresses are eligible",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "five_byte_address_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "5254001234"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000008"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:08"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "seven_byte_address_skipped",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400123456ab"
+        }
+      ],
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "sorted_by_name_not_input_order",
+      "adapters": [
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000010"
+        },
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000011"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:11"
+      }
+    },
+    {
+      "name": "sorted_by_name_not_if_index",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 9,
+          "physical_address_hex": "525400000020"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000021"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:20"
+      },
+      "note": "IfIndex is not stable across reboots and must not be the key"
+    },
+    {
+      "name": "sorted_bytewise_uppercase_before_lowercase",
+      "adapters": [
+        {
+          "adapter_name": "{aaaaaaaa-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000030"
+        },
+        {
+          "adapter_name": "{BBBBBBBB-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000031"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:31"
+      },
+      "note": "'B' (0x42) < 'a' (0x61); a case-insensitive sort would pick the first"
+    },
+    {
+      "name": "sorted_bytewise_digits_before_letters",
+      "adapters": [
+        {
+          "adapter_name": "{A0000000-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000040"
+        },
+        {
+          "adapter_name": "{90000000-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000041"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:41"
+      }
+    },
+    {
+      "name": "sorted_bytewise_brace_vs_no_brace",
+      "adapters": [
+        {
+          "adapter_name": "{00000000-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000050"
+        },
+        {
+          "adapter_name": "00000000-0000-0000-0000-000000000000",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000051"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:51"
+      },
+      "note": "'{' (0x7B) sorts after '0' (0x30) bytewise, so the unbraced name sorts first"
+    },
+    {
+      "name": "sort_applies_after_filtering",
+      "adapters": [
+        {
+          "adapter_name": "{00000000-0000-0000-0000-000000000000}",
+          "if_type": 24,
+          "if_index": 1,
+          "physical_address_hex": "525400000060"
+        },
+        {
+          "adapter_name": "{10000000-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "000000000000"
+        },
+        {
+          "adapter_name": "{20000000-0000-0000-0000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000062"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:62"
+      },
+      "note": "the first name sorts first but is not eligible; the second is zero"
+    },
+    {
+      "name": "virtual_ethernet_can_be_selected",
+      "adapters": [
+        {
+          "adapter_name": "{00000000-1111-2222-3333-444444444444}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "00155d010203"
+        }
+      ],
+      "expect": {
+        "value": "00:15:5d:01:02:03"
+      },
+      "note": "Hyper-V/VMware/TAP adapters report IfType 6 and are not excluded (hardware-weak by design)",
+      "interpretation": [
+        "I25"
+      ]
+    },
+    {
+      "name": "wifi_and_ethernet_sorted_by_name",
+      "adapters": [
+        {
+          "adapter_name": "{cccccccc0000-0000-4000-8000-000000000000}",
+          "if_type": 71,
+          "if_index": 1,
+          "physical_address_hex": "525400000070"
+        },
+        {
+          "adapter_name": "{bbbbbbbb0000-0000-4000-8000-000000000000}",
+          "if_type": 6,
+          "if_index": 1,
+          "physical_address_hex": "525400000071"
+        }
+      ],
+      "expect": {
+        "value": "52:54:00:00:00:71"
+      }
+    }
+  ]
+}

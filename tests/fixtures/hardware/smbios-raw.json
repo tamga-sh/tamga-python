@@ -1,0 +1,663 @@
+{
+  "_spec": "Like smbios.json, but raw_hex is the whole RawSMBIOSData buffer: 8-byte header (Used20CallingMethod, Major, Minor, DmiRevision, Length u32 LE) then the table, bounded by Length. See README.md.",
+  "cases": [
+    {
+      "name": "header_v2_4_rfc_order",
+      "raw_hex": "000204009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "header_v2_6_mixed_endian",
+      "raw_hex": "000206009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "header_v2_7_used20_set",
+      "raw_hex": "010207009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "Used20CallingMethod is ignored"
+    },
+    {
+      "name": "header_v3_0_swaps",
+      "raw_hex": "000300009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "major/minor read from bytes 1 and 2; (3,0) swaps although the minor is 0"
+    },
+    {
+      "name": "header_v3_2_dmi_revision_ignored",
+      "raw_hex": "000302019200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "header_v2_4_dmi_revision_6_must_not_swap",
+      "raw_hex": "000204069200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "DmiRevision (byte 3) is not the minor version"
+    },
+    {
+      "name": "header_v2_4_with_used20_and_dmi_revision",
+      "raw_hex": "010204249200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "header_v2_5_boundary_no_swap",
+      "raw_hex": "000205009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "header_major_4_minor_2_swaps",
+      "raw_hex": "000402009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "(4,2) >= (2,6): swaps; a reader with major and minor exchanged sees (2,4) and does not"
+    },
+    {
+      "name": "header_major_2_minor_4_does_not_swap",
+      "raw_hex": "000204009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "a reader with major and minor exchanged sees (4,2) and swaps"
+    },
+    {
+      "name": "header_v2_255_255_swaps",
+      "raw_hex": "0002ff009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "length_bound_ignores_bytes_after_length",
+      "raw_hex": "000204005200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000020f00020102030405090603000a0061006200630042534e2d5241570000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e30004245594f4e440000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "a valid type-1 structure follows the table but lies beyond Length: it must not be read",
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_bound_trailing_zero_padding",
+      "raw_hex": "000204008c00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d524157000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_cuts_last_structure",
+      "raw_hex": "000204008900000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d5241570000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "Length ends inside the type-2 structure although the buffer holds all of it",
+      "interpretation": [
+        "I23",
+        "I3"
+      ]
+    },
+    {
+      "name": "length_cuts_inside_type1_string_set",
+      "raw_hex": "000204006c00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d5241570000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "Length ends inside the type-1 string set although the buffer holds all of it",
+      "interpretation": [
+        "I23",
+        "I3"
+      ]
+    },
+    {
+      "name": "length_zero_table_present",
+      "raw_hex": "000204000000000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_larger_than_buffer_is_clamped",
+      "raw_hex": "000204009300000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "Length past the end of the buffer: the available bytes are the table",
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_0xffffffff_is_clamped",
+      "raw_hex": "00020400ffffffff00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_high_bytes_set_is_clamped",
+      "raw_hex": "000204009200010000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_is_little_endian_not_big_endian",
+      "raw_hex": "000204005200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000020f00020102030405090603000a0061006200630042534e2d5241570000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e30004245594f4e440000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "read big-endian, Length would be huge and the structure beyond it would be read",
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "length_exact_with_end_marker_and_trailing_type1",
+      "raw_hex": "000204009200000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d5241570000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e30004245594f4e440000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-RAW"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      },
+      "note": "bytes after Length are ignored even when they look like a structure"
+    },
+    {
+      "name": "buffer_shorter_than_header_0",
+      "raw_hex": "",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_1",
+      "raw_hex": "00",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_2",
+      "raw_hex": "0002",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_3",
+      "raw_hex": "000204",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_4",
+      "raw_hex": "00020400",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_5",
+      "raw_hex": "0002040092",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_6",
+      "raw_hex": "000204009200",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "buffer_shorter_than_header_7",
+      "raw_hex": "00020400920000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "header_only_length_zero",
+      "raw_hex": "0002040000000000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "header_only_length_nonzero",
+      "raw_hex": "0002040064000000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "table_one_byte",
+      "raw_hex": "000204000100000001",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I23"
+      ]
+    },
+    {
+      "name": "wrapped_placeholder_uuid_v2_4",
+      "raw_hex": "010204078d00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000000000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "wrapped_placeholder_uuid_v2_6",
+      "raw_hex": "010206078d00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000300020004000500000600070008000906050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "wrapped_placeholder_serials",
+      "raw_hex": "01020407ab00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f6e650000020f00020102030405090603000a0041434d4520426f617264004231007232004261736520426f6172642053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      }
+    },
+    {
+      "name": "wrapped_system_placeholder_board_good",
+      "raw_hex": "01020707a800000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300053797374656d2053657269616c204e756d6265720000020f00020102030405090603000a0041434d4520426f6172640042310072320042534e2d3900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "value": "BSN-9"
+        }
+      }
+    },
+    {
+      "name": "wrapped_truncated_type1_string_set",
+      "raw_hex": "010204076d00000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d52415700",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "wrapped_no_type1",
+      "raw_hex": "010204075800000000180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000020f00020102030405090603000a0061006200630042534e2d52415700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-RAW"
+        }
+      }
+    },
+    {
+      "name": "wrapped_empty_table_with_end_marker_only",
+      "raw_hex": "01020407060000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    }
+  ]
+}

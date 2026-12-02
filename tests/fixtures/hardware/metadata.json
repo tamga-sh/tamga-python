@@ -1,0 +1,800 @@
+{
+  "_spec": "Build the activation metadata from input and caller_metadata. expect is {metadata} or {error}. See README.md.",
+  "cases": [
+    {
+      "name": "detected_smbios-system-uuid_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "smbios-system-uuid",
+            "strength": "hardware"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_smbios-serial_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "smbios-serial",
+            "strength": "hardware"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_platform-uuid_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "platform-uuid",
+        "strength": "hardware"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "platform-uuid",
+            "strength": "hardware"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_boot-disk-serial_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "boot-disk-serial",
+            "strength": "hardware"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_permanent-mac_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "permanent-mac",
+            "strength": "hardware-weak"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_os-machine-id_no_caller_metadata",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      }
+    },
+    {
+      "name": "detected_empty_object",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {},
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "boot-disk-serial",
+            "strength": "hardware"
+          }
+        }
+      },
+      "note": "{} and null (none given) give the same result"
+    },
+    {
+      "name": "detected_other_keys_pass_through_unchanged",
+      "input": {
+        "kind": "detected",
+        "source": "permanent-mac",
+        "strength": "hardware-weak"
+      },
+      "caller_metadata": {
+        "app": "acme-editor",
+        "version": 3,
+        "beta": true,
+        "ratio": 1.5,
+        "none": null,
+        "tags": [
+          "a",
+          "b"
+        ],
+        "nested": {
+          "deep": {
+            "x": [
+              1,
+              2,
+              {
+                "y": "z"
+              }
+            ]
+          }
+        },
+        "unicode": "caf\u00e9 \u2603",
+        "empty": {}
+      },
+      "expect": {
+        "metadata": {
+          "app": "acme-editor",
+          "version": 3,
+          "beta": true,
+          "ratio": 1.5,
+          "none": null,
+          "tags": [
+            "a",
+            "b"
+          ],
+          "nested": {
+            "deep": {
+              "x": [
+                1,
+                2,
+                {
+                  "y": "z"
+                }
+              ]
+            }
+          },
+          "unicode": "caf\u00e9 \u2603",
+          "empty": {},
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "permanent-mac",
+            "strength": "hardware-weak"
+          }
+        }
+      }
+    },
+    {
+      "name": "custom_no_caller_metadata",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": null,
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "custom"
+          }
+        }
+      },
+      "note": "the custom string itself is never copied into metadata"
+    },
+    {
+      "name": "custom_empty_object",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {},
+      "expect": {
+        "metadata": {
+          "fingerprint": {
+            "scheme": "custom"
+          }
+        }
+      }
+    },
+    {
+      "name": "custom_other_keys_pass_through_unchanged",
+      "input": {
+        "kind": "custom",
+        "value": "host-9"
+      },
+      "caller_metadata": {
+        "app": "acme-editor",
+        "version": 3,
+        "beta": true,
+        "ratio": 1.5,
+        "none": null,
+        "tags": [
+          "a",
+          "b"
+        ],
+        "nested": {
+          "deep": {
+            "x": [
+              1,
+              2,
+              {
+                "y": "z"
+              }
+            ]
+          }
+        },
+        "unicode": "caf\u00e9 \u2603",
+        "empty": {}
+      },
+      "expect": {
+        "metadata": {
+          "app": "acme-editor",
+          "version": 3,
+          "beta": true,
+          "ratio": 1.5,
+          "none": null,
+          "tags": [
+            "a",
+            "b"
+          ],
+          "nested": {
+            "deep": {
+              "x": [
+                1,
+                2,
+                {
+                  "y": "z"
+                }
+              ]
+            }
+          },
+          "unicode": "caf\u00e9 \u2603",
+          "empty": {},
+          "fingerprint": {
+            "scheme": "custom"
+          }
+        }
+      }
+    },
+    {
+      "name": "custom_value_with_spaces_not_leaked",
+      "input": {
+        "kind": "custom",
+        "value": "  Some Value  "
+      },
+      "caller_metadata": {
+        "k": "v"
+      },
+      "expect": {
+        "metadata": {
+          "k": "v",
+          "fingerprint": {
+            "scheme": "custom"
+          }
+        }
+      }
+    },
+    {
+      "name": "collision_detected_object_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": {
+          "scheme": "evil"
+        }
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_object_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": {
+          "scheme": "evil"
+        }
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_string_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": "x"
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_string_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": "x"
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_null_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": null
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_null_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": null
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_empty_object_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": {}
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_empty_object_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": {}
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_number_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": 7
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_number_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": 7
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_true_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": true
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_true_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": true
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_detected_array_value",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": [
+          1
+        ]
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_custom_array_value",
+      "input": {
+        "kind": "custom",
+        "value": "my-host-1"
+      },
+      "caller_metadata": {
+        "app": "x",
+        "fingerprint": [
+          1
+        ]
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "any value under the reserved key refuses, null included; the SDK never overwrites or drops it"
+    },
+    {
+      "name": "collision_caller_copies_our_own_shape",
+      "input": {
+        "kind": "detected",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "fingerprint": {
+          "scheme": "tamga-hw-v1",
+          "source": "boot-disk-serial",
+          "strength": "hardware"
+        }
+      },
+      "expect": {
+        "error": "reserved-key"
+      },
+      "note": "even an identical value is refused: the key is reserved"
+    },
+    {
+      "name": "nearmiss_key_00",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "Fingerprint": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "Fingerprint": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'Fingerprint': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_01",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "FINGERPRINT": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "FINGERPRINT": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'FINGERPRINT': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_02",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "fingerprints": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "fingerprints": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'fingerprints': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_03",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "fingerprint ": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "fingerprint ": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'fingerprint ': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_04",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        " fingerprint": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          " fingerprint": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key ' fingerprint': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_05",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "finger_print": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "finger_print": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'finger_print': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_06",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "fingerprint.scheme": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "fingerprint.scheme": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'fingerprint.scheme': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_07",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "fingerprint_source": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "fingerprint_source": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'fingerprint_source': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nearmiss_key_08",
+      "input": {
+        "kind": "detected",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      },
+      "caller_metadata": {
+        "x-fingerprint": "v",
+        "other": 1
+      },
+      "expect": {
+        "metadata": {
+          "x-fingerprint": "v",
+          "other": 1,
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "os-machine-id",
+            "strength": "os-install"
+          }
+        }
+      },
+      "note": "key 'x-fingerprint': only the exact top-level key `fingerprint` is reserved"
+    },
+    {
+      "name": "nested_fingerprint_key_is_fine",
+      "input": {
+        "kind": "detected",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      },
+      "caller_metadata": {
+        "outer": {
+          "fingerprint": "inner"
+        },
+        "list": [
+          {
+            "fingerprint": 1
+          }
+        ]
+      },
+      "expect": {
+        "metadata": {
+          "outer": {
+            "fingerprint": "inner"
+          },
+          "list": [
+            {
+              "fingerprint": 1
+            }
+          ],
+          "fingerprint": {
+            "scheme": "tamga-hw-v1",
+            "source": "smbios-serial",
+            "strength": "hardware"
+          }
+        }
+      },
+      "note": "the reservation applies to the top level only"
+    }
+  ]
+}

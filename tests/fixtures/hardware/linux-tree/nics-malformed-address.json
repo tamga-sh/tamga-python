@@ -1,0 +1,31 @@
+{
+  "name": "nics-malformed-address",
+  "description": "An interface whose address file is not a MAC is skipped.",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/address": "not-a-mac\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/address": "02:bb:bb:bb:bb:bb\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eth0": "../../devices/pci0000:00/0000:00:03.0/net/eth0",
+    "sys/class/net/eth1": "../../devices/pci0000:00/0000:00:04.0/net/eth1",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/device": "../..",
+    "sys/devices/pci0000:00/0000:00:04.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "02:bb:bb:bb:bb:bb"
+    }
+  },
+  "interpretation": [
+    "I18"
+  ]
+}

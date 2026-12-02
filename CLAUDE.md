@@ -37,7 +37,15 @@ src/tamga/
 ├── transport.py          # httpx wiring, 5 auth transports, header handling, URL builders
 ├── proof.py               # offline proof v1x0 (deprecated) + verify_offline_proof_v2
 ├── response_signing.py     # signed validation replies (RFC 9421 subset, Ed25519)
-├── fingerprint.py          # canonicalise caller-chosen machine components (pure)
+├── fingerprint/
+│   ├── components.py       # machine_fingerprint: canonicalise caller-chosen components (pure)
+│   └── hardware/           # detect(): one hardware source, namespaced hash (tamga-hw-v1)
+│       ├── model.py        # Source/Strength/SourceFailure, HardwareFingerprint, errors, ReadFailure
+│       ├── detector.py     # Detector/detect/run_detection: namespace, pin, then reads in order
+│       ├── readers.py      # per-platform readers keyed by source label (normalise + gate)
+│       ├── linux.py / windows.py / macos.py   # the ONLY native/file access, one per OS
+│       ├── smbios.py, udev.py, normalise.py, placeholder.py, fallback.py   # pure, vector-driven
+│       └── namespace.py, metadata.py   # UUID namespace + hash; metadata.fingerprint (reserved key)
 ├── errors.py               # TamgaError hierarchy, JSON:API error envelope parsing
 ├── models/
 │   ├── validation.py     # ValidationCode (24 members), ValidationMeta, ValidationResult
@@ -274,7 +282,29 @@ individually; see `.github/workflows/ci.yml` for the exact order
   gap that was a HIGH finding when `data["id"]` leaked `KeyError` past it. "Signature is bad" stays
   `InvalidSignature` on the new entry points exactly as on the old ones; do not convert it.
 
-- **`tamga.fingerprint` canonicalises; it does NOT read hardware.** The server stores
+- **Hardware detection lives in `tamga.fingerprint.hardware`; `machine_fingerprint` still reads
+  nothing.** `detect(account_uuid, *, sources=None, allow_os_install_ids=False)` reads ONE source
+  (never a hash of several), hashes `(scheme, ns, source, value)` through `machine_fingerprint`, and
+  returns a `HardwareFingerprint` whose `repr` shows source and strength only. Contract and shared
+  vectors: `tests/fixtures/hardware/` (byte-for-byte copy, `PROVENANCE.md`, `MANIFEST.sha256`; the
+  vendored `generate/` folder is the one thing ruff skips). Rules that are easy to break:
+  - **No process, ever** (`wmic`, `ioreg`, `dmidecode`): `ctypes`/`winreg`/file reads only, one file
+    per OS. Windows and macOS code only runs on its own CI runner; the host mypy never sees it, so CI
+    also runs `mypy --platform win32` and `--platform darwin`.
+  - **`SourceFailure` is a `str` subclass.** `isinstance(x, str)` is True for a failure, so always test
+    `isinstance(x, SourceFailure)` first (`fallback.first_usable` had exactly this bug).
+  - **Text is judged as bytes, ASCII only.** Never `str.strip()`, `.lower()`, `isdigit` or `\d` on a raw
+    value; `normalise.py` owns trimming and folding.
+  - **Order of checks:** namespace (lowercase UUID, uppercase refused), then the pin
+    (`InvalidOptionsError`: empty, duplicate, unknown, or `os-machine-id` without the opt-in), then
+    reads. No hardware source (empty order) is `NoUsableSourceError` with EMPTY `attempts`.
+  - **Activation stamps `metadata.fingerprint`** on `activate_machine`/`activate_machine_idempotent`:
+    the detected scheme/source/strength, or `{"scheme": "custom"}` for a plain string (a behaviour
+    change from before 1.4.0), and refuses a caller's own `fingerprint` key with
+    `ReservedMetadataKeyError` before any request.
+  - Existing installs keep their stored fingerprint; `detect()` never reads a stored one and the SDK
+    never rewrites one (contract 9a). Do not add "upgrade on start-up" helpers.
+- **`machine_fingerprint` canonicalises; it does NOT read hardware.** The server stores
   `fingerprint TEXT NOT NULL` with no length limit, no `CHECK` and no normalisation, unique per
   `(license_id, fingerprint)`, and all eight SDKs send the caller's string byte-for-byte — so
   `"ABC-123"`, `"abc-123"` and `" ABC-123 "` were three machines on three seats, with nothing to

@@ -1,0 +1,17 @@
+{
+  "name": "machine-id-control-char",
+  "description": "Control character inside the id.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "0123\u0001456789abcdef\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "missing"
+    }
+  },
+  "interpretation": [
+    "I7"
+  ]
+}

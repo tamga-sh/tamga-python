@@ -1,0 +1,68 @@
+{
+  "name": "detect-machine-id-needs-opt-in",
+  "description": "Only the machine-id exists: refused unless the caller opts in; the error lists only the sources tried.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/slaves"
+  ],
+  "files": {
+    "etc/machine-id": "6a1b2c3d4e5f60718293a4b5c6d7e8f9\n",
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 8:1 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "run/udev/data/b8:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_MODEL=ACME\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/dev": "8:0\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/dev": "8:1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/partition": "1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/size": "209715200\n"
+  },
+  "symlinks": {
+    "sys/dev/block/8:0": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda",
+    "sys/dev/block/8:1": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1"
+  },
+  "expect": {
+    "os-machine-id": {
+      "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    }
+  },
+  "detect": [
+    {
+      "name": "default",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "opted-in",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "expect": {
+        "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    },
+    {
+      "name": "opted-in-other-namespace",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "sources": null,
+      "allow_os_install_ids": true,
+      "expect": {
+        "fingerprint": "3541edf3ab9cd585bcad4ae14a0ba3b9d8eb05bbe8d0b9be74d57c4d35d2538d",
+        "source": "os-machine-id",
+        "strength": "os-install"
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ the source label and strength. See the README section "Machine fingerprints".
 
 from __future__ import annotations
 
+from tamga.fingerprint.hardware.detector import Detector, detect
 from tamga.fingerprint.hardware.metadata import activation_metadata
 from tamga.fingerprint.hardware.model import (
     DetectError,
@@ -23,6 +24,7 @@ from tamga.fingerprint.hardware.model import (
 
 __all__ = [
     "DetectError",
+    "Detector",
     "HardwareFingerprint",
     "InvalidNamespaceError",
     "InvalidOptionsError",
@@ -33,4 +35,5 @@ __all__ = [
     "SourceFailure",
     "Strength",
     "activation_metadata",
+    "detect",
 ]

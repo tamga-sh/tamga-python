@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-dbus-fallback",
+  "description": "/etc/machine-id absent: /var/lib/dbus/machine-id.",
+  "dirs": [],
+  "files": {
+    "var/lib/dbus/machine-id": "0123456789abcdef0123456789abcdef\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "0123456789abcdef0123456789abcdef"
+    }
+  }
+}

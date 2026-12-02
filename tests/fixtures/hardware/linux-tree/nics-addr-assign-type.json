@@ -1,0 +1,40 @@
+{
+  "name": "nics-addr-assign-type",
+  "description": "addr_assign_type 1 (random), 3 (set), 2 (stolen) are skipped; only 0 (permanent) counts.",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/addr_assign_type": "1\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/address": "02:aa:00:00:00:01\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/addr_assign_type": "3\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/address": "02:aa:00:00:00:02\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:05.0/net/eth2/addr_assign_type": "2\n",
+    "sys/devices/pci0000:00/0000:00:05.0/net/eth2/address": "02:aa:00:00:00:03\n",
+    "sys/devices/pci0000:00/0000:00:05.0/net/eth2/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:06.0/net/eth3/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:06.0/net/eth3/address": "52:54:00:12:34:56\n",
+    "sys/devices/pci0000:00/0000:00:06.0/net/eth3/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eth0": "../../devices/pci0000:00/0000:00:03.0/net/eth0",
+    "sys/class/net/eth1": "../../devices/pci0000:00/0000:00:04.0/net/eth1",
+    "sys/class/net/eth2": "../../devices/pci0000:00/0000:00:05.0/net/eth2",
+    "sys/class/net/eth3": "../../devices/pci0000:00/0000:00:06.0/net/eth3",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eth1/device": "../..",
+    "sys/devices/pci0000:00/0000:00:04.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:05.0/net/eth2/device": "../..",
+    "sys/devices/pci0000:00/0000:00:05.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:06.0/net/eth3/device": "../..",
+    "sys/devices/pci0000:00/0000:00:06.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "52:54:00:12:34:56"
+    }
+  }
+}

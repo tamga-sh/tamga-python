@@ -1,0 +1,38 @@
+{
+  "name": "nics-virtual-excluded",
+  "description": "Bridge, veth, docker and tun have no device link even with addr_assign_type 0; lo is excluded.",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:07.0/net/eth0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:07.0/net/eth0/address": "52:54:00:ab:cd:ef\n",
+    "sys/devices/pci0000:00/0000:00:07.0/net/eth0/operstate": "up\n",
+    "sys/devices/virtual/net/br0/addr_assign_type": "0\n",
+    "sys/devices/virtual/net/br0/address": "02:42:ac:11:00:01\n",
+    "sys/devices/virtual/net/br0/operstate": "up\n",
+    "sys/devices/virtual/net/docker0/addr_assign_type": "0\n",
+    "sys/devices/virtual/net/docker0/address": "02:42:ac:11:00:02\n",
+    "sys/devices/virtual/net/docker0/operstate": "up\n",
+    "sys/devices/virtual/net/tun0/addr_assign_type": "0\n",
+    "sys/devices/virtual/net/tun0/address": "02:42:ac:11:00:03\n",
+    "sys/devices/virtual/net/tun0/operstate": "up\n",
+    "sys/devices/virtual/net/veth1a2b3c/addr_assign_type": "0\n",
+    "sys/devices/virtual/net/veth1a2b3c/address": "02:42:ac:11:00:04\n",
+    "sys/devices/virtual/net/veth1a2b3c/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/br0": "../../devices/virtual/net/br0",
+    "sys/class/net/docker0": "../../devices/virtual/net/docker0",
+    "sys/class/net/eth0": "../../devices/pci0000:00/0000:00:07.0/net/eth0",
+    "sys/class/net/tun0": "../../devices/virtual/net/tun0",
+    "sys/class/net/veth1a2b3c": "../../devices/virtual/net/veth1a2b3c",
+    "sys/devices/pci0000:00/0000:00:07.0/net/eth0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:07.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "52:54:00:ab:cd:ef"
+    }
+  }
+}

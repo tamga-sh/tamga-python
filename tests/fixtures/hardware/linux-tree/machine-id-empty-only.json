@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-empty-only",
+  "description": "Only an empty /etc/machine-id.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "missing"
+    }
+  }
+}

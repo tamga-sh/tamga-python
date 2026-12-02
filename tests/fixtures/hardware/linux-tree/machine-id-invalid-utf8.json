@@ -1,0 +1,18 @@
+{
+  "name": "machine-id-invalid-utf8",
+  "description": "Invalid UTF-8 bytes in the id.",
+  "dirs": [],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "missing"
+    }
+  },
+  "files_hex": {
+    "etc/machine-id": "3031323334353637fffe616263646566303132333435363738396162636465660a"
+  },
+  "interpretation": [
+    "I7"
+  ]
+}

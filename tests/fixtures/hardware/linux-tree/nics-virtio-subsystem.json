@@ -1,0 +1,22 @@
+{
+  "name": "nics-virtio-subsystem",
+  "description": "A virtio NIC (subsystem virtio, not usb) is eligible.",
+  "dirs": [
+    "sys/bus/virtio"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/address": "52:54:00:00:00:09\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eth0": "../../devices/pci0000:00/0000:00:03.0/net/eth0",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/virtio"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "52:54:00:00:00:09"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "nics-lo-excluded-by-name",
+  "description": "lo looks eligible in every respect (permanent, device link, PCI) but is excluded by name.",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/lo/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/lo/address": "02:11:22:33:44:55\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/lo/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/lo": "../../devices/pci0000:00/0000:00:03.0/net/lo",
+    "sys/devices/pci0000:00/0000:00:03.0/net/lo/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "reason": "missing"
+    }
+  }
+}

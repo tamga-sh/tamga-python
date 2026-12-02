@@ -1,0 +1,43 @@
+{
+  "name": "nics-only-virtual",
+  "description": "Container-like: only virtual interfaces and lo.",
+  "dirs": [],
+  "files": {
+    "sys/devices/virtual/net/eth0/addr_assign_type": "1\n",
+    "sys/devices/virtual/net/eth0/address": "02:42:ac:11:00:02\n",
+    "sys/devices/virtual/net/eth0/operstate": "up\n",
+    "sys/devices/virtual/net/lo/addr_assign_type": "0\n",
+    "sys/devices/virtual/net/lo/address": "00:00:00:00:00:00\n",
+    "sys/devices/virtual/net/lo/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eth0": "../../devices/virtual/net/eth0",
+    "sys/class/net/lo": "../../devices/virtual/net/lo"
+  },
+  "expect": {
+    "permanent-mac": {
+      "reason": "missing"
+    }
+  },
+  "detect": [
+    {
+      "name": "default",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "boot-disk-serial",
+            "reason": "missing"
+          },
+          {
+            "source": "permanent-mac",
+            "reason": "missing"
+          }
+        ]
+      }
+    }
+  ]
+}

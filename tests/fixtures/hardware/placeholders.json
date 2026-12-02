@@ -1,0 +1,836 @@
+{
+  "_spec": "is_placeholder(value) on an already-normalised value must equal expect. lists is the canonical list. See README.md.",
+  "lists": {
+    "uuids": [
+      "00000000-0000-0000-0000-000000000000",
+      "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "03000200-0400-0500-0006-000700080009",
+      "00020003-0004-0005-0006-000700080009"
+    ],
+    "strings": [
+      "none",
+      "not specified",
+      "not settable",
+      "not applicable",
+      "n/a",
+      "default string",
+      "to be filled by o.e.m.",
+      "system serial number",
+      "chassis serial number",
+      "base board serial number",
+      "0",
+      "123456789",
+      "0123456789"
+    ]
+  },
+  "cases": [
+    {
+      "name": "uuid_listed_0",
+      "kind": "uuid",
+      "value": "00000000-0000-0000-0000-000000000000",
+      "expect": "placeholder"
+    },
+    {
+      "name": "uuid_listed_1",
+      "kind": "uuid",
+      "value": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "expect": "placeholder"
+    },
+    {
+      "name": "uuid_listed_2",
+      "kind": "uuid",
+      "value": "03000200-0400-0500-0006-000700080009",
+      "expect": "placeholder"
+    },
+    {
+      "name": "uuid_listed_3",
+      "kind": "uuid",
+      "value": "00020003-0004-0005-0006-000700080009",
+      "expect": "placeholder"
+    },
+    {
+      "name": "uuid_nearmiss_00000000_0001_36",
+      "kind": "uuid",
+      "value": "00000000-0000-0000-0000-000000000001",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_10000000_0000_36",
+      "kind": "uuid",
+      "value": "10000000-0000-0000-0000-000000000000",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_fffffffe_ffff_36",
+      "kind": "uuid",
+      "value": "fffffffe-ffff-ffff-ffff-ffffffffffff",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_ffffffff_fffe_36",
+      "kind": "uuid",
+      "value": "ffffffff-ffff-ffff-ffff-fffffffffffe",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_03000200_0008_36",
+      "kind": "uuid",
+      "value": "03000200-0400-0500-0006-000700080008",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_13000200_0009_36",
+      "kind": "uuid",
+      "value": "13000200-0400-0500-0006-000700080009",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_00020003_000a_36",
+      "kind": "uuid",
+      "value": "00020003-0004-0005-0006-00070008000a",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_00020003_0019_36",
+      "kind": "uuid",
+      "value": "00020003-0004-0005-0006-000700080019",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_03000200_009-_37",
+      "kind": "uuid",
+      "value": "03000200-0400-0500-0006-000700080009-",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_nearmiss_4c4c4544_4d32_36",
+      "kind": "uuid",
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32",
+      "expect": "ok"
+    },
+    {
+      "name": "uuid_all_1_passes",
+      "kind": "uuid",
+      "value": "11111111-1111-1111-1111-111111111111",
+      "expect": "ok",
+      "note": "hyphens break the one-repeated-character rule, and the UUID list names only 00 and ff",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "uuid_all_a_passes",
+      "kind": "uuid",
+      "value": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "expect": "ok",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "string_listed_00_lower",
+      "kind": "string",
+      "value": "none",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_00_upper",
+      "kind": "string",
+      "value": "NONE",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_01_lower",
+      "kind": "string",
+      "value": "not specified",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_01_upper",
+      "kind": "string",
+      "value": "NOT SPECIFIED",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_02_lower",
+      "kind": "string",
+      "value": "not settable",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_02_upper",
+      "kind": "string",
+      "value": "NOT SETTABLE",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_03_lower",
+      "kind": "string",
+      "value": "not applicable",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_03_upper",
+      "kind": "string",
+      "value": "NOT APPLICABLE",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_04_lower",
+      "kind": "string",
+      "value": "n/a",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_04_upper",
+      "kind": "string",
+      "value": "N/A",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_05_lower",
+      "kind": "string",
+      "value": "default string",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_05_upper",
+      "kind": "string",
+      "value": "DEFAULT STRING",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_06_lower",
+      "kind": "string",
+      "value": "to be filled by o.e.m.",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_06_upper",
+      "kind": "string",
+      "value": "TO BE FILLED BY O.E.M.",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_07_lower",
+      "kind": "string",
+      "value": "system serial number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_07_upper",
+      "kind": "string",
+      "value": "SYSTEM SERIAL NUMBER",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_08_lower",
+      "kind": "string",
+      "value": "chassis serial number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_08_upper",
+      "kind": "string",
+      "value": "CHASSIS SERIAL NUMBER",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_09_lower",
+      "kind": "string",
+      "value": "base board serial number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_09_upper",
+      "kind": "string",
+      "value": "BASE BOARD SERIAL NUMBER",
+      "expect": "placeholder",
+      "note": "same entry, upper case"
+    },
+    {
+      "name": "string_listed_10_lower",
+      "kind": "string",
+      "value": "0",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_10_upper",
+      "kind": "string",
+      "value": "0",
+      "expect": "placeholder",
+      "note": "no letters: same value"
+    },
+    {
+      "name": "string_listed_11_lower",
+      "kind": "string",
+      "value": "123456789",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_11_upper",
+      "kind": "string",
+      "value": "123456789",
+      "expect": "placeholder",
+      "note": "no letters: same value"
+    },
+    {
+      "name": "string_listed_12_lower",
+      "kind": "string",
+      "value": "0123456789",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_12_upper",
+      "kind": "string",
+      "value": "0123456789",
+      "expect": "placeholder",
+      "note": "no letters: same value"
+    },
+    {
+      "name": "string_listed_titlecase_00",
+      "kind": "string",
+      "value": "None",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_01",
+      "kind": "string",
+      "value": "Not Specified",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_02",
+      "kind": "string",
+      "value": "Not Settable",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_03",
+      "kind": "string",
+      "value": "Not Applicable",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_04",
+      "kind": "string",
+      "value": "N/A",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_05",
+      "kind": "string",
+      "value": "Default String",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_06",
+      "kind": "string",
+      "value": "To Be Filled By O.E.M.",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_07",
+      "kind": "string",
+      "value": "System Serial Number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_08",
+      "kind": "string",
+      "value": "Chassis Serial Number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_titlecase_09",
+      "kind": "string",
+      "value": "Base Board Serial Number",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_mixedcase_00",
+      "kind": "string",
+      "value": "nOnE",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_mixedcase_01",
+      "kind": "string",
+      "value": "nOt SpEcIfIeD",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_mixedcase_02",
+      "kind": "string",
+      "value": "dEfAuLt StRiNg",
+      "expect": "placeholder"
+    },
+    {
+      "name": "string_listed_mixedcase_03",
+      "kind": "string",
+      "value": "tO bE fIlLeD bY o.E.m.",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_zeros",
+      "kind": "string",
+      "value": "00000000",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_ff_upper",
+      "kind": "string",
+      "value": "FFFFFFFF",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_ff_lower",
+      "kind": "string",
+      "value": "ffffffff",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_a",
+      "kind": "string",
+      "value": "aaaaaaaa",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_x_upper",
+      "kind": "string",
+      "value": "XXXXXXXX",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_dash",
+      "kind": "string",
+      "value": "--------",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_dot",
+      "kind": "string",
+      "value": "........",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_star",
+      "kind": "string",
+      "value": "*****",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_two_a",
+      "kind": "string",
+      "value": "aa",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_zeros_32",
+      "kind": "string",
+      "value": "00000000000000000000000000000000",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_f_32",
+      "kind": "string",
+      "value": "ffffffffffffffffffffffffffffffff",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_nines",
+      "kind": "string",
+      "value": "9999999999",
+      "expect": "placeholder"
+    },
+    {
+      "name": "repeated_single_char_a",
+      "kind": "string",
+      "value": "A",
+      "expect": "placeholder",
+      "note": "a one-character value is one repeated character",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "repeated_single_char_dash",
+      "kind": "string",
+      "value": "-",
+      "expect": "placeholder",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "nearmiss_repeated_00",
+      "kind": "string",
+      "value": "0000000000000001",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_01",
+      "kind": "string",
+      "value": "00000000000000000000000000000001",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_02",
+      "kind": "string",
+      "value": "1000000000000000",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_03",
+      "kind": "string",
+      "value": "0000000000000010",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_04",
+      "kind": "string",
+      "value": "fffffffffffffffe",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_05",
+      "kind": "string",
+      "value": "FFFFFFFFFFFFFFFE",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_06",
+      "kind": "string",
+      "value": "0000000a",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_repeated_07",
+      "kind": "string",
+      "value": "a0000000",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_string_00",
+      "kind": "string",
+      "value": "Default string.",
+      "expect": "ok",
+      "note": "serial bytes: 'Default string.'",
+      "interpretation": [
+        "I9"
+      ]
+    },
+    {
+      "name": "nearmiss_string_01",
+      "kind": "string",
+      "value": "Default String 1",
+      "expect": "ok",
+      "note": "serial bytes: 'Default String 1'"
+    },
+    {
+      "name": "nearmiss_string_02",
+      "kind": "string",
+      "value": "Default",
+      "expect": "ok",
+      "note": "serial bytes: 'Default'"
+    },
+    {
+      "name": "nearmiss_string_03",
+      "kind": "string",
+      "value": "String",
+      "expect": "ok",
+      "note": "serial bytes: 'String'"
+    },
+    {
+      "name": "nearmiss_string_04",
+      "kind": "string",
+      "value": "To Be Filled By O.E.M",
+      "expect": "ok",
+      "note": "serial bytes: 'To Be Filled By O.E.M'",
+      "interpretation": [
+        "I9"
+      ]
+    },
+    {
+      "name": "nearmiss_string_05",
+      "kind": "string",
+      "value": "To Be Filled By O.E.M. 2",
+      "expect": "ok",
+      "note": "serial bytes: 'To Be Filled By O.E.M. 2'"
+    },
+    {
+      "name": "nearmiss_string_06",
+      "kind": "string",
+      "value": "To Be Filled By",
+      "expect": "ok",
+      "note": "serial bytes: 'To Be Filled By'"
+    },
+    {
+      "name": "nearmiss_string_07",
+      "kind": "string",
+      "value": "None1",
+      "expect": "ok",
+      "note": "serial bytes: 'None1'"
+    },
+    {
+      "name": "nearmiss_string_08",
+      "kind": "string",
+      "value": "NoneNone",
+      "expect": "ok",
+      "note": "serial bytes: 'NoneNone'"
+    },
+    {
+      "name": "nearmiss_string_09",
+      "kind": "string",
+      "value": "No ne",
+      "expect": "ok",
+      "note": "serial bytes: 'No ne'"
+    },
+    {
+      "name": "nearmiss_string_10",
+      "kind": "string",
+      "value": "Non",
+      "expect": "ok",
+      "note": "serial bytes: 'Non'"
+    },
+    {
+      "name": "nearmiss_string_11",
+      "kind": "string",
+      "value": "Not Specified.",
+      "expect": "ok",
+      "note": "serial bytes: 'Not Specified.'"
+    },
+    {
+      "name": "nearmiss_string_12",
+      "kind": "string",
+      "value": "Not  Specified",
+      "expect": "ok",
+      "note": "serial bytes: 'Not  Specified'"
+    },
+    {
+      "name": "nearmiss_string_13",
+      "kind": "string",
+      "value": "Not Specifie",
+      "expect": "ok",
+      "note": "serial bytes: 'Not Specifie'"
+    },
+    {
+      "name": "nearmiss_string_14",
+      "kind": "string",
+      "value": "NA",
+      "expect": "ok",
+      "note": "serial bytes: 'NA'"
+    },
+    {
+      "name": "nearmiss_string_15",
+      "kind": "string",
+      "value": "N/A1",
+      "expect": "ok",
+      "note": "serial bytes: 'N/A1'"
+    },
+    {
+      "name": "nearmiss_string_16",
+      "kind": "string",
+      "value": "N\\A",
+      "expect": "ok",
+      "note": "serial bytes: 'N\\\\A'"
+    },
+    {
+      "name": "nearmiss_string_17",
+      "kind": "string",
+      "value": "n/a/",
+      "expect": "ok",
+      "note": "serial bytes: 'n/a/'"
+    },
+    {
+      "name": "nearmiss_string_18",
+      "kind": "string",
+      "value": "System Serial Number.",
+      "expect": "ok",
+      "note": "serial bytes: 'System Serial Number.'"
+    },
+    {
+      "name": "nearmiss_string_19",
+      "kind": "string",
+      "value": "System Serial",
+      "expect": "ok",
+      "note": "serial bytes: 'System Serial'"
+    },
+    {
+      "name": "nearmiss_string_20",
+      "kind": "string",
+      "value": "Chassis Serial Number 1",
+      "expect": "ok",
+      "note": "serial bytes: 'Chassis Serial Number 1'"
+    },
+    {
+      "name": "nearmiss_string_21",
+      "kind": "string",
+      "value": "Base Board Serial",
+      "expect": "ok",
+      "note": "serial bytes: 'Base Board Serial'"
+    },
+    {
+      "name": "nearmiss_string_22",
+      "kind": "string",
+      "value": "Base-Board-Serial-Number",
+      "expect": "ok",
+      "note": "serial bytes: 'Base-Board-Serial-Number'"
+    },
+    {
+      "name": "nearmiss_string_23",
+      "kind": "string",
+      "value": "123456789a",
+      "expect": "ok",
+      "note": "serial bytes: '123456789a'"
+    },
+    {
+      "name": "nearmiss_string_24",
+      "kind": "string",
+      "value": "1234567890",
+      "expect": "ok",
+      "note": "serial bytes: '1234567890'"
+    },
+    {
+      "name": "nearmiss_string_25",
+      "kind": "string",
+      "value": "12345678",
+      "expect": "ok",
+      "note": "serial bytes: '12345678'"
+    },
+    {
+      "name": "nearmiss_string_26",
+      "kind": "string",
+      "value": "012345678",
+      "expect": "ok",
+      "note": "serial bytes: '012345678'"
+    },
+    {
+      "name": "nearmiss_string_27",
+      "kind": "string",
+      "value": "0123456780",
+      "expect": "ok",
+      "note": "serial bytes: '0123456780'"
+    },
+    {
+      "name": "nearmiss_string_28",
+      "kind": "string",
+      "value": "01",
+      "expect": "ok",
+      "note": "serial bytes: '01'"
+    },
+    {
+      "name": "nearmiss_string_29",
+      "kind": "string",
+      "value": "10",
+      "expect": "ok",
+      "note": "serial bytes: '10'"
+    },
+    {
+      "name": "nearmiss_string_30",
+      "kind": "string",
+      "value": "0x0",
+      "expect": "ok",
+      "note": "serial bytes: '0x0'"
+    },
+    {
+      "name": "nearmiss_unit_repeat_00",
+      "kind": "string",
+      "value": "ababab",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_01",
+      "kind": "string",
+      "value": "abab",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_02",
+      "kind": "string",
+      "value": "0101",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_03",
+      "kind": "string",
+      "value": "0101010101",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_04",
+      "kind": "string",
+      "value": "aab",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_05",
+      "kind": "string",
+      "value": "baa",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_06",
+      "kind": "string",
+      "value": "AAAAAAAb",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_07",
+      "kind": "string",
+      "value": "aAaA",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "nearmiss_unit_repeat_08",
+      "kind": "string",
+      "value": "ABABABAB",
+      "expect": "ok",
+      "note": "a repeated unit of two or more characters is not one repeated character"
+    },
+    {
+      "name": "nearmiss_unit_repeat_09",
+      "kind": "string",
+      "value": "123123123",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_unit_repeat_10",
+      "kind": "string",
+      "value": "S3Z9NB0K123456",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_unit_repeat_11",
+      "kind": "string",
+      "value": "52:54:00:12:34:56",
+      "expect": "ok"
+    },
+    {
+      "name": "nearmiss_unit_repeat_12",
+      "kind": "string",
+      "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "expect": "ok"
+    }
+  ]
+}

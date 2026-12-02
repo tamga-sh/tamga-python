@@ -2,7 +2,7 @@
 
 Two ways to get the string ``activate_machine`` registers:
 
-- ``detect`` reads one hardware source of this machine (SMBIOS, boot-disk
+- :func:`detect` reads one hardware source of this machine (SMBIOS, boot-disk
   serial, ...) and returns a :class:`HardwareFingerprint` that records which
   source was used and how strong it is. See :mod:`tamga.fingerprint.hardware`.
 - :func:`machine_fingerprint` canonicalises components the caller chose. See
@@ -22,6 +22,7 @@ from tamga.fingerprint.components import (
 )
 from tamga.fingerprint.hardware import (
     DetectError,
+    Detector,
     HardwareFingerprint,
     InvalidNamespaceError,
     InvalidOptionsError,
@@ -32,6 +33,7 @@ from tamga.fingerprint.hardware import (
     SourceFailure,
     Strength,
     activation_metadata,
+    detect,
 )
 
 __all__ = [
@@ -39,6 +41,7 @@ __all__ = [
     "FINGERPRINT_DOMAIN",
     "FINGERPRINT_SEPARATOR",
     "DetectError",
+    "Detector",
     "FingerprintComponentError",
     "FingerprintComponents",
     "HardwareFingerprint",
@@ -52,5 +55,6 @@ __all__ = [
     "Strength",
     "activation_metadata",
     "canonical_form",
+    "detect",
     "machine_fingerprint",
 ]
