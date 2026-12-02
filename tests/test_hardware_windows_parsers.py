@@ -177,3 +177,20 @@ def test_reader_functions_off_windows_report_not_on_this_platform() -> None:
         with pytest.raises(ReadFailure) as excinfo:
             reader()
         assert excinfo.value.reason is SourceFailure.NOT_ON_THIS_PLATFORM
+
+
+@pytest.mark.parametrize(
+    ("code", "reason", "os_error"),
+    [
+        (5, SourceFailure.PERMISSION_DENIED, None),
+        (2, SourceFailure.MISSING, None),
+        (3, SourceFailure.MISSING, None),
+        (1117, SourceFailure.IO_ERROR, 1117),
+    ],
+)
+def test_win_error_codes_map_to_exactly_one_reason(
+    code: int, reason: SourceFailure, os_error: int | None
+) -> None:
+    failure = windows._failure_from_win_error(code)
+    assert failure.reason is reason
+    assert failure.os_error == os_error
