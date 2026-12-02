@@ -1,0 +1,21 @@
+{
+  "name": "machine-id-first-file-bytes-bad-falls-through",
+  "description": "/etc/machine-id has a NUL (unusable); the dbus copy is valid.",
+  "dirs": [],
+  "files": {
+    "var/lib/dbus/machine-id": "fedcba9876543210fedcba9876543210\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "fedcba9876543210fedcba9876543210"
+    }
+  },
+  "files_hex": {
+    "etc/machine-id": "303132333435363738396162636465663031323334353637383961626364656600"
+  },
+  "interpretation": [
+    "I12",
+    "I7"
+  ]
+}

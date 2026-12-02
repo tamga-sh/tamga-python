@@ -37,6 +37,7 @@ import json
 import random
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Generic, NoReturn, TypeVar
@@ -58,6 +59,7 @@ from tamga.errors import (
     TtlInvalidError,
     parse_error_envelope,
 )
+from tamga.fingerprint.hardware import HardwareFingerprint, Source, activation_metadata, detect
 from tamga.models.artifact import ArtifactResource
 from tamga.models.health import HealthStatus
 from tamga.models.license import LicenseFileResource, LicenseResource, LicenseScope
@@ -1470,6 +1472,18 @@ class LicensesClient:
         return _parse_license_resource(data, entitlements_fetcher=fetcher)
 
 
+def _fingerprint_and_attrs(
+    fingerprint: str | HardwareFingerprint, attrs: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """Split a fingerprint argument into the wire string and attrs carrying its metadata.
+
+    Returns new objects; the caller's ``attrs`` and ``metadata`` are not modified.
+    """
+    metadata = activation_metadata(fingerprint, attrs.get("metadata"))
+    value = fingerprint.value if isinstance(fingerprint, HardwareFingerprint) else fingerprint
+    return value, {**attrs, "metadata": metadata}
+
+
 @dataclass
 class MachinesClient:
     """Namespaced client for ``/machines`` endpoints. Access via ``TamgaClient.machines``."""
@@ -1761,7 +1775,7 @@ class MachinesClient:
     def activate_machine(
         self,
         license_id: UUID,
-        fingerprint: str,
+        fingerprint: str | HardwareFingerprint,
         *,
         scope: LicenseScope | None = None,
         **attrs: Any,
@@ -1808,7 +1822,13 @@ class MachinesClient:
 
         Args:
             license_id: The license to activate the machine against.
-            fingerprint: The machine's unique fingerprint.
+            fingerprint: The machine's unique fingerprint: a string (a custom
+                fingerprint, e.g. from ``machine_fingerprint``) or the
+                ``HardwareFingerprint`` that ``tamga.fingerprint.detect`` /
+                ``TamgaClient.detect_fingerprint`` returned. Either way the SDK
+                writes ``metadata.fingerprint`` (``{"scheme": "custom"}`` for a
+                string; scheme, source and strength for a detected one) next
+                to your own ``metadata`` keys.
             scope: What the licence must match for the activation to stand.
                 Pass ``LicenseScope(entitlements=[...])`` to require entitlements.
                 Under ``require_heartbeat`` a fingerprint scope answers
@@ -1819,12 +1839,16 @@ class MachinesClient:
             **attrs: Additional optional machine attributes (``name``,
                 ``ip``, ``hostname``, ``platform``, ``cores``, ``memory``,
                 ``disk``, ``metadata``). ``memory``/``disk`` are in
-                **megabytes** — see ``create``.
+                **megabytes** — see ``create``. The ``metadata`` key
+                ``fingerprint`` is reserved for the SDK.
 
         Returns:
             The created (and license-validated) ``MachineResource``.
 
         Raises:
+            tamga.fingerprint.ReservedMetadataKeyError: If your ``metadata``
+                already holds the reserved ``fingerprint`` key. A ``ValueError``;
+                raised before any request is made.
             tamga.errors.MachineOverLimitError: If either limit path above
                 rejects the activation and the rollback (where one was needed)
                 succeeded. Read ``validation_code`` for which limit was hit and
@@ -1837,8 +1861,9 @@ class MachinesClient:
                 does not recover from that; ``activate_machine_idempotent``
                 does, by looking the existing machine back up.
         """
+        fingerprint_value, attrs = _fingerprint_and_attrs(fingerprint, attrs)
         try:
-            machine = self.create(license_id, fingerprint, **attrs)
+            machine = self.create(license_id, fingerprint_value, **attrs)
         except TamgaError as exc:
             equivalent = _CREATE_LIMIT_CODE_TO_VALIDATION_CODE.get(exc.code)
             if equivalent is None:
@@ -2047,7 +2072,7 @@ class MachinesClient:
     def activate_machine_idempotent(
         self,
         license_id: UUID,
-        fingerprint: str,
+        fingerprint: str | HardwareFingerprint,
         *,
         scope: LicenseScope | None = None,
         **attrs: Any,
@@ -2105,7 +2130,8 @@ class MachinesClient:
 
         Args:
             license_id: The license to activate the machine against.
-            fingerprint: The machine's unique fingerprint.
+            fingerprint: The machine's unique fingerprint, a string or a
+                ``HardwareFingerprint``; see ``activate_machine``.
             scope: As ``activate_machine``. Applies to a *newly created* machine
                 only; a recovered one is not validated.
             **attrs: Additional optional machine attributes, as
@@ -2129,7 +2155,10 @@ class MachinesClient:
         try:
             return self.activate_machine(license_id, fingerprint, scope=scope, **attrs)
         except FingerprintTakenError as conflict:
-            existing = self._resolve_taken_fingerprint(conflict, license_id, fingerprint)
+            fingerprint_value = (
+                fingerprint.value if isinstance(fingerprint, HardwareFingerprint) else fingerprint
+            )
+            existing = self._resolve_taken_fingerprint(conflict, license_id, fingerprint_value)
             if existing is not None:
                 return existing
             raise FingerprintTakenError(
@@ -3692,6 +3721,34 @@ class TamgaClient:
             status=body.get("status", ""),
             version=body.get("version", ""),
             uptime_seconds=int(body.get("uptime_secs", 0)),
+        )
+
+    def detect_fingerprint(
+        self,
+        *,
+        account_id: str | UUID | None = None,
+        sources: Sequence[Source | str] | None = None,
+        allow_os_install_ids: bool = False,
+    ) -> HardwareFingerprint:
+        """Detect this machine's hardware fingerprint, namespaced by the account UUID.
+
+        Takes the namespace from ``TamgaConfig.account_id``. If that is a slug
+        rather than a UUID, pass the UUID as ``account_id``: a slug is refused
+        (``InvalidNamespaceError``) because one app using the slug and another the
+        UUID would split one machine into two seats.
+
+        Blocking, a few milliseconds, no network: run it with ``asyncio.to_thread``
+        in async code. Pass the result to ``client.machines.activate_machine``.
+
+        Raises:
+            tamga.fingerprint.InvalidNamespaceError: The namespace is not a UUID.
+            tamga.fingerprint.InvalidOptionsError: The ``sources`` pin is invalid.
+            tamga.fingerprint.NoUsableSourceError: No source gave a usable value.
+        """
+        return detect(
+            self.config.account_id if account_id is None else account_id,
+            sources=sources,
+            allow_os_install_ids=allow_os_install_ids,
         )
 
     def close(self) -> None:

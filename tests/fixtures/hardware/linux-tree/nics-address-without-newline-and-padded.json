@@ -1,0 +1,22 @@
+{
+  "name": "nics-address-without-newline-and-padded",
+  "description": "address file without newline / with surrounding whitespace.",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/address": "  02:12:34:56:78:9a  ",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eth0": "../../devices/pci0000:00/0000:00:03.0/net/eth0",
+    "sys/devices/pci0000:00/0000:00:03.0/net/eth0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "02:12:34:56:78:9a"
+    }
+  }
+}

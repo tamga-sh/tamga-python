@@ -1,0 +1,477 @@
+{
+  "_spec": "vectors: hash (namespace, source, value) and compare canonical and fingerprint. invalid_namespaces: must fail with invalid-namespace. See README.md.",
+  "vectors": [
+    {
+      "name": "00_smbios-system-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-system-uuid",
+      "strength": "hardware",
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-system-uuid<US>value=4c4c4544-0042-3510-8039-b7c04f594d32",
+      "fingerprint": "e375efe42267ebb865a688b0c5e26d551a801ae80b93356b2afda755b5cce709"
+    },
+    {
+      "name": "01_smbios-system-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-system-uuid",
+      "strength": "hardware",
+      "value": "44454c4c-4200-1035-8039-b7c04f594d32",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-system-uuid<US>value=44454c4c-4200-1035-8039-b7c04f594d32",
+      "fingerprint": "a3f2c8c5bf3c1bdb10ed5e9338bda879693ddd9afbad631054a6b8231ea83a6e"
+    },
+    {
+      "name": "02_smbios-system-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-system-uuid",
+      "strength": "hardware",
+      "value": "efbeadde-feca-beba-0123-456789abcdef",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-system-uuid<US>value=efbeadde-feca-beba-0123-456789abcdef",
+      "fingerprint": "1ea5a9bdc15a350bff7ae4d74b4ab5d26468df95dc4554bb401766b906b135f4"
+    },
+    {
+      "name": "03_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "SN-12345",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=SN-12345",
+      "fingerprint": "9a05517e1924bc6ec97ca9dc390e81e3e8c72cd1b6024746f9346d16152baaf1"
+    },
+    {
+      "name": "04_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "ABC123XYZ",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=ABC123XYZ",
+      "fingerprint": "1f7becdefd75b150954870d301bc49750de94d0ed1706f4fd5edfce9a9c35be9"
+    },
+    {
+      "name": "05_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "abc123xyz",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=abc123xyz",
+      "fingerprint": "c29c5c8d85c1f7957c3c4f01cca5a9cdca7a255bdfc2a9e91e2660ff5f2e5333"
+    },
+    {
+      "name": "06_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "AB CD 12",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=AB CD 12",
+      "fingerprint": "aaaf6e2046be258e0d2b0e62560ac3f186bf302d06122590050e32edf592bcfb"
+    },
+    {
+      "name": "07_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "SN=1=2",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=SN=1=2",
+      "fingerprint": "69bf1387921cd954d1953f8a49205935818c13dc1bc521804db9c5822849b5c2"
+    },
+    {
+      "name": "08_smbios-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "fingerprint": "77353216a07515a3b059b204ea2a6e10f282ff1fd3e9f8f5ab5f2b1d30daf0b8"
+    },
+    {
+      "name": "09_platform-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "platform-uuid",
+      "strength": "hardware",
+      "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=platform-uuid<US>value=9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c",
+      "fingerprint": "960d78f4764ecfc841b65c131b477c58aa152ea879153e7edbcf9007a242823b"
+    },
+    {
+      "name": "10_platform-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "platform-uuid",
+      "strength": "hardware",
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=platform-uuid<US>value=4c4c4544-0042-3510-8039-b7c04f594d32",
+      "fingerprint": "a9640fbe991470524b883eaf0b075babd2f9e5aec61533130165f27dc88c0dd9"
+    },
+    {
+      "name": "11_boot-disk-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "S3Z9NB0K123456",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=S3Z9NB0K123456",
+      "fingerprint": "9cd99515e8749d488979e9def027a4f2582621693ccaa2c36146ba721b609508"
+    },
+    {
+      "name": "12_boot-disk-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "3SZ9BN0K214365",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=3SZ9BN0K214365",
+      "fingerprint": "2e10d4ee37d48cf4292cc53fe404dcbe679ad0166043eaf3ea9ea03fe8d007eb"
+    },
+    {
+      "name": "13_boot-disk-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "VB12-abc",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=VB12-abc",
+      "fingerprint": "6b7f5e5def1d116f96a23231596c284b0134b554e4598e28878d7d87a9042398"
+    },
+    {
+      "name": "14_boot-disk-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "S4EVNX0M000001",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=S4EVNX0M000001",
+      "fingerprint": "878c3e85a893dcd8c1024c6c458db120d9b6d11ea81abe25e0bef2f8e344a605"
+    },
+    {
+      "name": "15_boot-disk-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "0000000000000001",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=0000000000000001",
+      "fingerprint": "40b6f41592c4bb42f295b17fe1d36ef6a0304ba77c8b54c84730a14b792b2bb9"
+    },
+    {
+      "name": "16_permanent-mac",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "permanent-mac",
+      "strength": "hardware-weak",
+      "value": "52:54:00:12:34:56",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=permanent-mac<US>value=52:54:00:12:34:56",
+      "fingerprint": "2272265c4de94d5af34f716d24a0a2a9c209ba997181907e9b826d0939503d88"
+    },
+    {
+      "name": "17_permanent-mac",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "permanent-mac",
+      "strength": "hardware-weak",
+      "value": "aa:bb:cc:dd:ee:ff",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=permanent-mac<US>value=aa:bb:cc:dd:ee:ff",
+      "fingerprint": "d43e86940d1e663fa58403700e219866cfa746f6709ec47a335f9cba3e6b1369"
+    },
+    {
+      "name": "18_os-machine-id",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "os-machine-id",
+      "strength": "os-install",
+      "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=os-machine-id<US>value=6a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "fingerprint": "557d425b4e1792b69f0af74103db071a3f288a518d55901e0e16c535aad5b305"
+    },
+    {
+      "name": "19_os-machine-id",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "os-machine-id",
+      "strength": "os-install",
+      "value": "0a1b2c3d-4e5f-6789-abcd-0123456789ab",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=os-machine-id<US>value=0a1b2c3d-4e5f-6789-abcd-0123456789ab",
+      "fingerprint": "05302618662b5b5853936487c78c24aa28d8f141818bb9f4963ab72375eb1c9a"
+    },
+    {
+      "name": "other_namespace_b_0_smbios-system-uuid",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "source": "smbios-system-uuid",
+      "strength": "hardware",
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32",
+      "canonical": "tamga-fingerprint-v1<US>ns=a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11<US>scheme=tamga-hw-v1<US>source=smbios-system-uuid<US>value=4c4c4544-0042-3510-8039-b7c04f594d32",
+      "fingerprint": "151b9a655b72693978fff82ddbc9b5077458b420b0dd930c00a911f71ecd72a9",
+      "note": "same machine value, other account: a different fingerprint"
+    },
+    {
+      "name": "other_namespace_c_0_smbios-system-uuid",
+      "namespace": "018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f",
+      "source": "smbios-system-uuid",
+      "strength": "hardware",
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32",
+      "canonical": "tamga-fingerprint-v1<US>ns=018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f<US>scheme=tamga-hw-v1<US>source=smbios-system-uuid<US>value=4c4c4544-0042-3510-8039-b7c04f594d32",
+      "fingerprint": "fc0013504cd73c8c1133be49c39a522f0f73b7a731d70f28b3442897a4e8fbac"
+    },
+    {
+      "name": "other_namespace_b_1_smbios-serial",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "ABC123XYZ",
+      "canonical": "tamga-fingerprint-v1<US>ns=a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=ABC123XYZ",
+      "fingerprint": "e152120ac5d067b24f78484ef55568e50b07d5290ef7d8345bff6facf9f0862f",
+      "note": "same machine value, other account: a different fingerprint"
+    },
+    {
+      "name": "other_namespace_c_1_smbios-serial",
+      "namespace": "018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "ABC123XYZ",
+      "canonical": "tamga-fingerprint-v1<US>ns=018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=ABC123XYZ",
+      "fingerprint": "79ec1d5bef303578bcba5fc9d19bd3a5c2a2c9b5a7d8d1d7d9f6197b87c0108b"
+    },
+    {
+      "name": "other_namespace_b_2_smbios-serial",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "canonical": "tamga-fingerprint-v1<US>ns=a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "fingerprint": "72fa6ebb405290740eb8f93ca3429d86e550effe5b930734130dee1e0b9c0b75",
+      "note": "same machine value, other account: a different fingerprint"
+    },
+    {
+      "name": "other_namespace_c_2_smbios-serial",
+      "namespace": "018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f",
+      "source": "smbios-serial",
+      "strength": "hardware",
+      "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "canonical": "tamga-fingerprint-v1<US>ns=018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f<US>scheme=tamga-hw-v1<US>source=smbios-serial<US>value=XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY",
+      "fingerprint": "8876dccb508b533b9f2eb5a3ac3a3e094d09ebfd281486549fa1d8fc6ee848c2"
+    },
+    {
+      "name": "other_namespace_b_3_boot-disk-serial",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "3SZ9BN0K214365",
+      "canonical": "tamga-fingerprint-v1<US>ns=a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=3SZ9BN0K214365",
+      "fingerprint": "fd88e9a84cb9e4773a7ec3f983f8202d8160c7aacf07fd55b0c0fcfcb9101d67",
+      "note": "same machine value, other account: a different fingerprint"
+    },
+    {
+      "name": "other_namespace_c_3_boot-disk-serial",
+      "namespace": "018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "3SZ9BN0K214365",
+      "canonical": "tamga-fingerprint-v1<US>ns=018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=3SZ9BN0K214365",
+      "fingerprint": "774c7ce221b4daeb472455887e79495c55c9dbeb10da1ef9ac9732c1fc3cdb1c"
+    },
+    {
+      "name": "other_namespace_b_4_permanent-mac",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "source": "permanent-mac",
+      "strength": "hardware-weak",
+      "value": "52:54:00:12:34:56",
+      "canonical": "tamga-fingerprint-v1<US>ns=a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11<US>scheme=tamga-hw-v1<US>source=permanent-mac<US>value=52:54:00:12:34:56",
+      "fingerprint": "0e7105508a84248107b4ec826f3f708dc907849ea487e3eeb49485e70c210ba7",
+      "note": "same machine value, other account: a different fingerprint"
+    },
+    {
+      "name": "other_namespace_c_4_permanent-mac",
+      "namespace": "018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f",
+      "source": "permanent-mac",
+      "strength": "hardware-weak",
+      "value": "52:54:00:12:34:56",
+      "canonical": "tamga-fingerprint-v1<US>ns=018f3c2e-7b1a-7c3d-8e4f-5a6b7c8d9e0f<US>scheme=tamga-hw-v1<US>source=permanent-mac<US>value=52:54:00:12:34:56",
+      "fingerprint": "fb6f1e1e63c0276f0eba2b1a5d0933814db61a637bcec23c56ea0f1602a18903"
+    },
+    {
+      "name": "namespace_shape_only_all_ones",
+      "namespace": "11111111-1111-1111-1111-111111111111",
+      "source": "boot-disk-serial",
+      "strength": "hardware",
+      "value": "S3Z9NB0K123456",
+      "canonical": "tamga-fingerprint-v1<US>ns=11111111-1111-1111-1111-111111111111<US>scheme=tamga-hw-v1<US>source=boot-disk-serial<US>value=S3Z9NB0K123456",
+      "fingerprint": "1ab198d13ad74b4f661dcfb416ca810ac9a8fef858e42d71407c8c9495e20f0f",
+      "note": "any lowercase 8-4-4-4-12 hex string is accepted; no version or variant check"
+    },
+    {
+      "name": "same_value_other_source_label",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "os-machine-id",
+      "strength": "os-install",
+      "value": "S3Z9NB0K123456",
+      "canonical": "tamga-fingerprint-v1<US>ns=3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718<US>scheme=tamga-hw-v1<US>source=os-machine-id<US>value=S3Z9NB0K123456",
+      "fingerprint": "361b24fa0fb0d0d213b7f6e59a6a3f814d3c284a0e79d009ca0004b768473cd1",
+      "note": "same value as 11_boot-disk-serial, other source label: a different fingerprint"
+    }
+  ],
+  "invalid_namespaces": [
+    {
+      "name": "slug",
+      "namespace": "acme-corp",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "slug_lowercase_word",
+      "namespace": "acme",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "empty",
+      "namespace": "",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "uppercase_uuid",
+      "namespace": "3F2B8C1E-9D4A-4E6F-A1B2-C3D4E5F60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "mixed_case_uuid",
+      "namespace": "3F2B8C1E-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "one_uppercase_digit",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f6071A",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "no_hyphens",
+      "namespace": "3f2b8c1e9d4a4e6fa1b2c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "braces",
+      "namespace": "{3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718}",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "urn_prefix",
+      "namespace": "urn:uuid:3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "leading_space",
+      "namespace": " 3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "trailing_space",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718 ",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "trailing_newline",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718\n",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "too_short",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f6071",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "too_long",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f607180",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "non_hex_digit",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f6071g",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "wrong_group_sizes",
+      "namespace": "3f2b8c1e9-d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "underscores",
+      "namespace": "3f2b8c1e_9d4a_4e6f_a1b2_c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "nil_like_text",
+      "namespace": "none",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "numeric",
+      "namespace": "12345",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "hyphens_only",
+      "namespace": "----",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "fullwidth_digit",
+      "namespace": "\uff13f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "arabic_indic_digit",
+      "namespace": "\u0660f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "fullwidth_hyphen",
+      "namespace": "3f2b8c1e\uff0d9d4a\uff0d4e6f\uff0da1b2\uff0dc3d4e5f60718",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "nbsp_suffix",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718\u00a0",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    },
+    {
+      "name": "uppercase_all_hex_letters",
+      "namespace": "ABCDEF01-2345-6789-ABCD-EF0123456789",
+      "source": "boot-disk-serial",
+      "value": "S3Z9NB0K123456",
+      "expect": "invalid-namespace"
+    }
+  ]
+}

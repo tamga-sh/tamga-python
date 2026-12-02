@@ -296,32 +296,167 @@ with TamgaClient(config) as client:
         scheduler.run_forever()
 ```
 
-## Choosing a machine fingerprint
+## Machine fingerprints
 
-The server treats a fingerprint as an opaque string: `fingerprint TEXT NOT NULL`, unique per
-licence, with no normalisation of any kind. So `"ABC-123"`, `"abc-123"` and `" ABC-123 "` are
-three different machines holding three seats, and nothing surfaces the mistake — each activation
-simply succeeds.
+A machine is registered under one opaque string, its fingerprint. The server stores it as
+`fingerprint TEXT NOT NULL`, unique per licence, with no normalisation, so the SDK offers two ways
+to produce it. Pick one per product and stay with it.
 
-`machine_fingerprint` fixes the spelling, not the choice:
+### Hardware fingerprints (`detect`)
+
+```python
+from uuid import UUID
+
+from tamga.fingerprint import NoUsableSourceError, detect
+
+try:
+    # The Tamga account UUID namespaces the result: the same machine gets the same fingerprint
+    # across one vendor's products, and a different one for every other vendor.
+    found = detect(UUID("018f2f3a-0000-7000-8000-000000000001"))
+except NoUsableSourceError as error:
+    print(error)  # lists every source that was tried and why it failed; never a raw value
+else:
+    machine = client.machines.activate_machine(license_id, found)
+    print(found)  # HardwareFingerprint(source='boot-disk-serial', strength='hardware')
+```
+
+With a configured client, `client.detect_fingerprint()` takes the namespace from
+`TamgaConfig.account_id`. If that is a slug rather than a UUID, pass the UUID explicitly:
+`client.detect_fingerprint(account_id=...)`. A slug is refused on purpose, because one app using the
+slug and another the UUID would split one machine into two seats.
+
+`activate_machine` (and `activate_machine_idempotent`) accept the result directly and write
+`metadata.fingerprint = {"scheme", "source", "strength"}` next to your own metadata, so the server
+can flag a fingerprint weaker than a policy asks for. That key is reserved: passing your own
+`metadata["fingerprint"]` raises `ReservedMetadataKeyError`.
+
+One source is used per fingerprint, never a hash of several, so a harmless hardware change does not
+cost a seat. Nothing here runs a process (no `wmic`, `ioreg`, `dmidecode`), and no raw serial, UUID
+or MAC address is logged, stored or sent. What does leave the machine is the namespaced SHA-256
+(the fingerprint) and, in the activation `metadata`, the source label and strength (for example
+`boot-disk-serial`, `hardware`). Standard library only (`ctypes`, `winreg`), so the wheel stays pure
+Python. Raw bytes read into `ctypes` buffers are zeroed once copied; the copies are immutable
+Python `bytes`, which the interpreter cannot wipe, so they live until they have been hashed.
+
+| Source label | Strength | Windows | macOS | Linux |
+|---|---|---|---|---|
+| `smbios-system-uuid` | `hardware` | default | | only if pinned |
+| `smbios-serial` | `hardware` | default | default | only if pinned |
+| `platform-uuid` | `hardware` | | default | |
+| `boot-disk-serial` | `hardware` | default | | default |
+| `permanent-mac` | `hardware-weak` | default | | default |
+| `os-machine-id` | `os-install` | opt-in | none | opt-in |
+
+The default order, first usable source wins:
+
+- Windows: `smbios-system-uuid`, `smbios-serial`, `boot-disk-serial`, `permanent-mac`
+- macOS: `platform-uuid`, `smbios-serial`
+- Linux: `boot-disk-serial`, `permanent-mac`
+
+`permanent-mac` is `hardware-weak` by design. On Windows, virtual Ethernet adapters (Hyper-V,
+VMware, TAP) report the same adapter type as real ones and **may be selected**; pin a stronger
+source where you have one.
+
+The default sources were chosen because the research behind them found them readable without
+administrator or root rights: Windows device queries open the disk and volume with access 0, the
+SMBIOS table and adapter list are plain API calls, and macOS IOKit needs no root. That was not
+measured on a non-administrator Windows account (GitHub's Windows runners run as an administrator),
+so treat it as research, not a guarantee. On Linux the SMBIOS UUID file is readable by root only,
+which is why it is pin-only: an unprivileged process in a virtual machine may find only a MAC
+address, and some hypervisors give disks no serial. That surfaces as `strength == "hardware-weak"`
+or as `NoUsableSourceError`, never as a silent fallback.
+
+**Pin a source.** `sources=[...]` replaces the default order; only the listed sources are tried.
+The pin is validated before anything is read, and a bad one raises `InvalidOptionsError`: an empty
+list, a repeated label, a label that is not one of the six above, or `os-machine-id` without
+`allow_os_install_ids=True` (a saved `os-machine-id` label needs the opt-in again). A valid label
+that does not exist on this platform, such as `platform-uuid` on Linux, is not an error: it is tried
+and reported as `not-on-this-platform`.
+
+```python
+from tamga.fingerprint import Source, detect
+
+found = detect(account, sources=[Source.SMBIOS_SYSTEM_UUID])  # a root Linux service
+```
+
+A root Linux service should pin `smbios-system-uuid`: the default order never reads SMBIOS on Linux,
+so a root run and a user run produce the same fingerprint.
+
+Recommended practice: store the result's `source` label in your app's configuration on first
+activation, and detect with `sources=[saved_label]` from then on. That prevents a later source
+switch (a disk that gains a serial, for example) and does not weaken clone resistance, because the
+value is re-read from the hardware every time.
+
+**OS-install ids are refused by default.** `/etc/machine-id` and the Windows `MachineGuid` are
+copied along with a disk image, so a clone would share the original's fingerprint and its seat.
+`detect(account, allow_os_install_ids=True)` opts in; the result then says `os-install`.
+
+On platforms with no hardware source at all (other operating systems, and iOS or Android without
+the opt-in), nothing is tried: `NoUsableSourceError.attempts` is empty and the message says
+`not-on-this-platform`.
+
+**Containers, Kubernetes, auto-scaling, CI, per-user licensing.** Hardware detection identifies
+one physical or virtual machine. Anything that is not one long-lived machine needs a custom
+fingerprint (below) built from an identity your product controls:
+
+- *Containers and Kubernetes:* a container has no disk serial and sees no useful hardware, and one
+  node's SMBIOS is shared by every pod on it, so detection fails there by design. Use a deployment
+  id (a stable name you assign to the deployment), not anything an image carries.
+- *Auto-scaling:* instances appear and disappear. Fingerprinting each instance would take a new seat
+  per instance and strand the old ones. Fingerprint the pool or deployment, or give each instance
+  slot a stable number, and size the licence's machine limit accordingly.
+- *CI:* an ephemeral runner starts from a cloned image, so an image-derived fingerprint repeats on
+  every job and a hardware one changes on every job. Use a fingerprint built from the CI project or
+  pipeline id, not from the runner.
+- *Per-user licensing:* hardware says which machine, not which person. Build the fingerprint from
+  the user id (`machine_fingerprint({"user": user_id})`) so one user holds one seat on every machine.
+
+**Offline caveat.** A cached `.mach` file lets a cloned machine keep running offline until its
+`exp`. Check files out with a bounded `ttl` (for example 7 to 30 days).
+
+**Blocking call.** `detect()` reads files and the OS, takes a few milliseconds and is synchronous.
+Run it off the event loop in async code:
+
+```python
+found = await asyncio.to_thread(detect, account)
+```
+
+### Adopting detection on an existing installed base
+
+Nothing here changes a fingerprint that is already registered. The one way to break an existing
+activation is to start sending a **different value** for a machine that is already activated: the
+server then sees a new machine, takes a second seat, and `MACHINE_LIMIT_EXCEEDED` follows on a full
+licence.
+
+1. **Existing installs keep their stored fingerprint.** Do not replace it with `detect()` output on
+   upgrade. Persist the fingerprint you activated with, and reuse it.
+2. **Use `detect()` for new activations only.** Existing activations are unaffected by definition.
+3. **If you must migrate an installed base** (for example to close the cloning hole for machines
+   already in the field), activate the new fingerprint first and delete the old machine after it
+   succeeds, so the licence never drops to zero seats. This briefly needs one free seat: raise the
+   overage allowance or release a seat beforehand.
+4. **The SDK never rewrites or "upgrades" a fingerprint silently, and `detect()` never reads a
+   stored one.** The fingerprint is always your explicit input.
+
+Passing a plain string to `activate_machine` keeps working. It now also records
+`metadata.fingerprint = {"scheme": "custom"}` and refuses a `metadata` of your own that already holds
+the key `fingerprint` (`ReservedMetadataKeyError`, raised before any request is made).
+
+### Custom fingerprints (`machine_fingerprint`)
+
+When your product has its own notion of a machine, canonicalise the components you chose:
 
 ```python
 from tamga import machine_fingerprint
 
-# Whatever your product decides identifies a machine.
-components = {
-    "machine-id": read_machine_id(),
-    "disk": read_disk_serial(),
-}
-fp = machine_fingerprint(components)
-
-machine = client.machines.activate_machine(license_id, fingerprint=fp)
+# "deployment" is whatever your product says identifies one installation. Do NOT use an
+# OS-install id such as /etc/machine-id or the Windows MachineGuid here: a copied disk image
+# carries it along, so a clone would get the same fingerprint and share the original's seat.
+fp = machine_fingerprint({"deployment": deployment_id})
+machine = client.machines.activate_machine(license_id, fp)  # records {"scheme": "custom"}
 ```
 
-It is a pure function — it reads no hardware, no environment and no files. That is deliberate:
-what identifies a machine is a product decision, not a library's. A cloned VM template shares its
-identifiers, a container has none, and a replaced motherboard changes them; no default is right
-for both a desktop application and a Kubernetes sidecar.
+`machine_fingerprint` is a pure function: it reads no hardware, no environment and no files.
 
 What it guarantees:
 

@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-all-zero",
+  "description": "All-zero id and no other file.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "00000000000000000000000000000000\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "placeholder"
+    }
+  }
+}

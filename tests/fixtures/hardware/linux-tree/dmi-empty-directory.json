@@ -1,0 +1,17 @@
+{
+  "name": "dmi-empty-directory",
+  "description": "DMI directory exists with no readable files.",
+  "dirs": [
+    "sys/class/dmi/id"
+  ],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "reason": "missing"
+    },
+    "smbios-system-uuid": {
+      "reason": "missing"
+    }
+  }
+}

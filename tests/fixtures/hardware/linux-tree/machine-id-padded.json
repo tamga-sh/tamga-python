@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-padded",
+  "description": "Whitespace around the value.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "  \t0123456789ABCDEF0123456789abcdef \r\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "0123456789abcdef0123456789abcdef"
+    }
+  }
+}

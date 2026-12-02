@@ -62,6 +62,14 @@ packages = ["src/tamga"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+# The shared hardware-fingerprint vectors ship their generator beside the data. It is the
+# contract's own generator (not this repo's code), copied byte for byte and pinned by
+# MANIFEST.sha256 (see PROVENANCE.md next to it), so it must not be reformatted or held to this
+# repo's lint rules. Only that folder is skipped.
+# Suppression approved by the owner on 2026-12-02. Reason: the generator is a byte-exact vendored
+# copy pinned by MANIFEST.sha256 and FROZEN, so ruff cannot be allowed to rewrite or flag it.
+# Revisit when the vendored generator stops being copied into this repo.
+extend-exclude = ["tests/fixtures/hardware/generate"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "D"]

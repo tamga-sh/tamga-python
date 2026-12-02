@@ -1,0 +1,18 @@
+{
+  "name": "machine-id-ideographic-space",
+  "description": "U+3000 after the id.",
+  "dirs": [],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "missing"
+    }
+  },
+  "files_hex": {
+    "etc/machine-id": "3031323334353637383961626364656630313233343536373839616263646566e380800a"
+  },
+  "interpretation": [
+    "I7"
+  ]
+}

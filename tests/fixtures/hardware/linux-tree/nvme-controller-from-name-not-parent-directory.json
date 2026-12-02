@@ -1,0 +1,27 @@
+{
+  "name": "nvme-controller-from-name-not-parent-directory",
+  "description": "Namespace nvme1n1 lives under nvme-subsys1 (multipath layout): the controller is nvme1, derived from the disk name, not from the parent directory name.",
+  "dirs": [
+    "sys/devices/virtual/nvme-subsystem/nvme-subsys1/nvme1n1/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 259:0 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme1/serial": "CTRL1-SERIAL\n",
+    "sys/devices/virtual/nvme-subsystem/nvme-subsys1/nvme1n1/dev": "259:0\n",
+    "sys/devices/virtual/nvme-subsystem/nvme-subsys1/nvme1n1/size": "209715200\n",
+    "sys/devices/virtual/nvme-subsystem/nvme-subsys1/serial": "WRONG-SUBSYS-SERIAL\n"
+  },
+  "symlinks": {
+    "sys/class/nvme/nvme-subsys1": "../../devices/virtual/nvme-subsystem/nvme-subsys1",
+    "sys/class/nvme/nvme1": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme1",
+    "sys/dev/block/259:0": "../../devices/virtual/nvme-subsystem/nvme-subsys1/nvme1n1"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "value": "CTRL1-SERIAL"
+    }
+  },
+  "interpretation": [
+    "I17"
+  ]
+}

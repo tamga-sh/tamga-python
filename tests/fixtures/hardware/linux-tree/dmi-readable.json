@@ -1,0 +1,62 @@
+{
+  "name": "dmi-readable",
+  "description": "Root can read DMI: UUID (uppercase, newline), system and board serials.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "BRD-98765\n",
+    "sys/class/dmi/id/product_serial": "SYS-12345\n",
+    "sys/class/dmi/id/product_uuid": "4C4C4544-0042-3510-8039-B7C04F594D32\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "SYS-12345"
+    },
+    "smbios-system-uuid": {
+      "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+    }
+  },
+  "detect": [
+    {
+      "name": "pinned-uuid",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "expect": {
+        "fingerprint": "e375efe42267ebb865a688b0c5e26d551a801ae80b93356b2afda755b5cce709",
+        "source": "smbios-system-uuid",
+        "strength": "hardware"
+      },
+      "note": "a root Linux service pins the SMBIOS UUID"
+    },
+    {
+      "name": "pinned-serial",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-serial"
+      ],
+      "allow_os_install_ids": false,
+      "expect": {
+        "fingerprint": "89f550b4b27702e6498f3fb82b201c187cffdb53cf704651000bbc9ae8599e91",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    },
+    {
+      "name": "pinned-order-serial-then-uuid",
+      "namespace": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "sources": [
+        "smbios-serial",
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "expect": {
+        "fingerprint": "b0fb5224607a70e7253a45d6486d27ea5e1ee6bc5f00c24517f01a16c753074f",
+        "source": "smbios-serial",
+        "strength": "hardware"
+      }
+    }
+  ]
+}

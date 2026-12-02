@@ -1,0 +1,28 @@
+{
+  "name": "nics-bytewise-eno-before-enp",
+  "description": "eno1 < enp0s3 ('o' < 'p').",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/enp0s3/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/enp0s3/address": "08:00:27:11:22:33\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/enp0s3/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eno1/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eno1/address": "08:00:27:44:55:66\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eno1/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/eno1": "../../devices/pci0000:00/0000:00:04.0/net/eno1",
+    "sys/class/net/enp0s3": "../../devices/pci0000:00/0000:00:03.0/net/enp0s3",
+    "sys/devices/pci0000:00/0000:00:03.0/net/enp0s3/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:04.0/net/eno1/device": "../..",
+    "sys/devices/pci0000:00/0000:00:04.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "08:00:27:44:55:66"
+    }
+  }
+}

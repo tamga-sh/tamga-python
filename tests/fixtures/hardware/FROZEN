@@ -1,0 +1,6 @@
+scheme: tamga-hw-v1
+frozen: 2026-12-02
+manifest: MANIFEST.sha256
+manifest_sha256: f6796fb15f20ce90a210c60dac6cd85beb766f8637addca58ed27b48859423dd
+review: M0-2 independent review, round 2, FREEZE-READY
+note: any change under vectors/ or to the contract rules bumps the scheme string and needs the owner.

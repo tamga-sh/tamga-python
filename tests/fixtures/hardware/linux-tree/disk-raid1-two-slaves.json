@@ -1,0 +1,39 @@
+{
+  "name": "disk-raid1-two-slaves",
+  "description": "md RAID1 over sdb1 and sda1: the slave that sorts first (sda1) decides.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/slaves",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/slaves",
+    "sys/devices/virtual/block/md0/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 9:0 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "run/udev/data/b8:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=RAID-SDA-1\n",
+    "run/udev/data/b8:16": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=RAID-SDB-1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/dev": "8:0\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/dev": "8:1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/partition": "1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/size": "209715200\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/dev": "8:16\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/sdb1/dev": "8:17\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/sdb1/partition": "1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/size": "209715200\n",
+    "sys/devices/virtual/block/md0/dev": "9:0\n",
+    "sys/devices/virtual/block/md0/md/array_state": "clean\n",
+    "sys/devices/virtual/block/md0/md/level": "raid1\n"
+  },
+  "symlinks": {
+    "sys/dev/block/8:0": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda",
+    "sys/dev/block/8:1": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1",
+    "sys/dev/block/8:16": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb",
+    "sys/dev/block/8:17": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/sdb1",
+    "sys/dev/block/9:0": "../../devices/virtual/block/md0",
+    "sys/devices/virtual/block/md0/slaves/sda1": "../../../../pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1",
+    "sys/devices/virtual/block/md0/slaves/sdb1": "../../../../pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdb/sdb1"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "value": "RAID-SDA-1"
+    }
+  }
+}

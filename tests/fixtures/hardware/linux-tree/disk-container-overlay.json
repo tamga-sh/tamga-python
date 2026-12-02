@@ -1,0 +1,16 @@
+{
+  "name": "disk-container-overlay",
+  "description": "Container: the root is an overlay on an anonymous device, no block node, no udev.",
+  "dirs": [
+    "sys/dev/block"
+  ],
+  "files": {
+    "proc/self/mountinfo": "1 0 0:48 / / rw,relatime - overlay overlay rw,lowerdir=/l,upperdir=/u,workdir=/w\n22 1 0:21 / /sys ro,nosuid - sysfs sysfs ro\n23 1 0:22 / /proc rw - proc proc rw\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "boot-disk-serial": {
+      "reason": "missing"
+    }
+  }
+}

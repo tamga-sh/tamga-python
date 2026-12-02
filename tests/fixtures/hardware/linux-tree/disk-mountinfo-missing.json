@@ -1,0 +1,14 @@
+{
+  "name": "disk-mountinfo-missing",
+  "description": "No /proc/self/mountinfo at all.",
+  "dirs": [
+    "sys/dev/block"
+  ],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "boot-disk-serial": {
+      "reason": "missing"
+    }
+  }
+}

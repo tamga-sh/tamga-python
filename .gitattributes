@@ -1,0 +1,2 @@
+# The vendored contract vectors are byte-pinned by MANIFEST.sha256: never convert line endings.
+tests/fixtures/hardware/** -text

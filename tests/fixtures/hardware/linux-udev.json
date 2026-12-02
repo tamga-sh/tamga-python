@@ -1,0 +1,678 @@
+{
+  "_spec": "text (a JSON string, taken as its UTF-8 bytes) or text_hex (raw bytes) is the whole content of /run/udev/data/b<maj>:<min>; expect is the serial or the reason. See README.md.",
+  "cases": [
+    {
+      "name": "short_only",
+      "text": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL=ACME_DISK_VB12-abc\nE:ID_SERIAL_SHORT=VB12-abc\n",
+      "expect": {
+        "value": "VB12-abc"
+      }
+    },
+    {
+      "name": "scsi_only",
+      "text": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SCSI_SERIAL=SCSI-0042\n",
+      "expect": {
+        "value": "SCSI-0042"
+      }
+    },
+    {
+      "name": "both_short_first",
+      "text": "E:ID_SERIAL_SHORT=SHORT-1\nE:ID_SCSI_SERIAL=SCSI-1\n",
+      "expect": {
+        "value": "SHORT-1"
+      }
+    },
+    {
+      "name": "both_scsi_first_in_file",
+      "text": "E:ID_SCSI_SERIAL=SCSI-1\nE:ID_SERIAL_SHORT=SHORT-1\n",
+      "expect": {
+        "value": "SHORT-1"
+      },
+      "note": "ID_SERIAL_SHORT has priority regardless of line order"
+    },
+    {
+      "name": "both_scsi_first_with_noise",
+      "text": "S:x\nE:ID_SCSI_SERIAL=SCSI-2\nE:ID_MODEL=m\nE:ID_SERIAL_SHORT=SHORT-2\nI:5\n",
+      "expect": {
+        "value": "SHORT-2"
+      }
+    },
+    {
+      "name": "no_serial_keys",
+      "text": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL=ACME_DISK\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "ID_SERIAL alone is not a source"
+    },
+    {
+      "name": "empty_text",
+      "text": "",
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "only_newlines",
+      "text": "\n\n",
+      "expect": {
+        "reason": "missing"
+      }
+    },
+    {
+      "name": "key_missing_only_similar_keys",
+      "text": "E:ID_SERIAL_SHORT_X=nope\nE:ID_SERIAL_SHORTER=nope\nE:XID_SERIAL_SHORT=nope\nE:ID_SCSI_SERIAL_SHORT=nope\nE:ID_SCSI=nope\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "prefix and suffix near-misses of the key name must not match"
+    },
+    {
+      "name": "key_wrong_case",
+      "text": "E:id_serial_short=abc\nE:Id_Scsi_Serial=abc\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "keys are case-sensitive"
+    },
+    {
+      "name": "not_an_e_line",
+      "text": "S:ID_SERIAL_SHORT=abc\nI:ID_SERIAL_SHORT=abc\nW:E:ID_SERIAL_SHORT=abc\n E:ID_SERIAL_SHORT=abc\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "only lines that start with E: count"
+    },
+    {
+      "name": "no_trailing_newline",
+      "text": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=LAST-LINE",
+      "expect": {
+        "value": "LAST-LINE"
+      }
+    },
+    {
+      "name": "crlf_line_endings",
+      "text": "E:ID_MODEL=m\r\nE:ID_SERIAL_SHORT=CRLF-1\r\n",
+      "expect": {
+        "value": "CRLF-1"
+      },
+      "note": "the trailing CR is ASCII whitespace and is trimmed"
+    },
+    {
+      "name": "value_trimmed",
+      "text": "E:ID_SERIAL_SHORT=   padded 1 \t\n",
+      "expect": {
+        "value": "padded 1"
+      }
+    },
+    {
+      "name": "value_with_equals",
+      "text": "E:ID_SERIAL_SHORT=a=b=c\n",
+      "expect": {
+        "value": "a=b=c"
+      },
+      "note": "split at the first '=' only"
+    },
+    {
+      "name": "value_case_preserved",
+      "text": "E:ID_SERIAL_SHORT=aBc-DEF-x\n",
+      "expect": {
+        "value": "aBc-DEF-x"
+      }
+    },
+    {
+      "name": "duplicate_key_first_line_wins",
+      "text": "E:ID_SERIAL_SHORT=FIRST\nE:ID_SERIAL_SHORT=SECOND\n",
+      "expect": {
+        "value": "FIRST"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "control_char_inside",
+      "text": "E:ID_SERIAL_SHORT=AB\u0001CD\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "tab_inside",
+      "text": "E:ID_SERIAL_SHORT=AB\tCD\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "del_inside",
+      "text": "E:ID_SERIAL_SHORT=AB\u007fCD\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "whitespace_only_value",
+      "text": "E:ID_SERIAL_SHORT=    \n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "empty_value",
+      "text": "E:ID_SERIAL_SHORT=\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "empty_short_valid_scsi",
+      "text": "E:ID_SERIAL_SHORT=\nE:ID_SCSI_SERIAL=SCSI-OK\n",
+      "expect": {
+        "value": "SCSI-OK"
+      },
+      "note": "an unusable first candidate falls through to the next",
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "control_short_valid_scsi",
+      "text": "E:ID_SERIAL_SHORT=A\u0002B\nE:ID_SCSI_SERIAL=SCSI-OK\n",
+      "expect": {
+        "value": "SCSI-OK"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "placeholder_short_valid_scsi",
+      "text": "E:ID_SERIAL_SHORT=0\nE:ID_SCSI_SERIAL=SCSI-OK\n",
+      "expect": {
+        "value": "SCSI-OK"
+      },
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "placeholder_short_only",
+      "text": "E:ID_SERIAL_SHORT=None\n",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "placeholder_scsi_only",
+      "text": "E:ID_SCSI_SERIAL=Not Specified\n",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "placeholder_both",
+      "text": "E:ID_SERIAL_SHORT=0\nE:ID_SCSI_SERIAL=123456789\n",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "both_unusable_mixed_reasons",
+      "text": "E:ID_SERIAL_SHORT=\nE:ID_SCSI_SERIAL=None\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "reason of the first existing candidate",
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "both_unusable_mixed_reasons_reversed",
+      "text": "E:ID_SERIAL_SHORT=None\nE:ID_SCSI_SERIAL=\n",
+      "expect": {
+        "reason": "placeholder"
+      },
+      "note": "reason of the first existing candidate",
+      "interpretation": [
+        "I12"
+      ]
+    },
+    {
+      "name": "repeated_char_serial",
+      "text": "E:ID_SERIAL_SHORT=0000000000000000\n",
+      "expect": {
+        "reason": "placeholder"
+      }
+    },
+    {
+      "name": "nearmiss_serial_passes",
+      "text": "E:ID_SERIAL_SHORT=0000000000000001\n",
+      "expect": {
+        "value": "0000000000000001"
+      }
+    },
+    {
+      "name": "ata_pair_swapped_kept",
+      "text": "E:ID_SERIAL_SHORT=3SZ9BN0K214365\n",
+      "expect": {
+        "value": "3SZ9BN0K214365"
+      },
+      "note": "never un-swapped: kept exactly as the system returned it"
+    },
+    {
+      "name": "nvme_style_serial",
+      "text": "S:disk/by-id/nvme-ACME_SSD_S4EVNX0M000001\nE:ID_MODEL=ACME SSD\nE:ID_SERIAL=ACME SSD_S4EVNX0M000001\nE:ID_SERIAL_SHORT=S4EVNX0M000001\n",
+      "expect": {
+        "value": "S4EVNX0M000001"
+      }
+    },
+    {
+      "name": "lone_cr_is_not_a_line_end_hides_key",
+      "text": "E:ID_MODEL=m\rE:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "split on LF only: the key is not at the start of a line",
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "lone_cr_inside_value_is_control_char",
+      "text": "E:ID_SERIAL_SHORT=AB\rE:ID_SCSI_SERIAL=XY\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "E:ID_SERIAL_SHORT=AB\\rE:ID_SCSI_SERIAL=XY: one line, inner CR",
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "cr_only_file_is_one_line",
+      "text": "E:ID_SERIAL_SHORT=ABC\rE:ID_MODEL=m\r",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "cr_only_endings_second_key_hidden",
+      "text": "E:ID_MODEL=m\rE:ID_SCSI_SERIAL=SCSI-HIDDEN\r",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "vertical_tab_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u000bE:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "form_feed_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\fE:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "file_separator_1c_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u001cE:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "record_separator_1e_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u001eE:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "unicode_line_separator_2028_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u2028E:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "unicode_paragraph_separator_2029_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u2029E:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "nel_u0085_is_not_a_line_end",
+      "text": "E:ID_MODEL=m\u0085E:ID_SERIAL_SHORT=HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "raw_byte_0x85_is_not_a_line_end",
+      "text_hex": "453a49445f4d4f44454c3d6d85453a49445f53455249414c5f53484f52543d48494444454e0a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "unicode_line_separator_inside_value",
+      "text": "E:ID_SERIAL_SHORT=AB\u2028CD\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII byte in the value",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "lf_still_ends_lines_after_odd_bytes",
+      "text_hex": "453a49445f4d4f44454c3d6d0d0b0ce280a80a453a49445f53455249414c5f53484f52543d56495349424c452d310a",
+      "expect": {
+        "value": "VISIBLE-1"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "nul_inside_value",
+      "text_hex": "453a49445f53455249414c5f53484f52543d41420043440a",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "a C-string reader would see AB",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "nul_after_value",
+      "text_hex": "453a49445f53455249414c5f53484f52543d414243000a",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "a trailing NUL is not whitespace",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "nul_before_key_line_hides_key",
+      "text_hex": "00453a49445f53455249414c5f53484f52543d48494444454e0a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "nul_in_unrelated_line_is_fine",
+      "text_hex": "453a49445f4d4f44454c3d6100620a453a49445f53455249414c5f53484f52543d4f4b2d4e554c2d310a",
+      "expect": {
+        "value": "OK-NUL-1"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "invalid_utf8_inside_value",
+      "text_hex": "453a49445f53455249414c5f53484f52543d4142ff43440a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "invalid_utf8_truncated_sequence",
+      "text_hex": "453a49445f53455249414c5f53484f52543d4142c30a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "invalid_utf8_overlong",
+      "text_hex": "453a49445f53455249414c5f53484f52543dc0af0a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "invalid_utf8_lone_continuation",
+      "text_hex": "453a49445f53455249414c5f53484f52543d800a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "invalid_utf8_surrogate_encoding",
+      "text_hex": "453a49445f53455249414c5f53484f52543deda0800a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "invalid_utf8_in_other_line_is_fine",
+      "text_hex": "453a49445f4d4f44454c3d636166e9ff0a453a49445f53455249414c5f53484f52543d4f4b2d555446382d310a",
+      "expect": {
+        "value": "OK-UTF8-1"
+      },
+      "note": "invalid bytes elsewhere must not discard the file",
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "invalid_utf8_before_first_line_is_fine",
+      "text_hex": "fffe0a453a49445f53455249414c5f53484f52543d4f4b2d555446382d320a",
+      "expect": {
+        "value": "OK-UTF8-2"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "valid_utf8_non_ascii_in_other_line_is_fine",
+      "text": "S:disk/by-id/caf\u00e9\nE:ID_MODEL=caf\u00e9 \u2603\nE:ID_SERIAL_SHORT=OK-UTF8-3\n",
+      "expect": {
+        "value": "OK-UTF8-3"
+      },
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "non_ascii_serial_utf8",
+      "text": "E:ID_SERIAL_SHORT=caf\u00e9\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "non_ascii_serial_emoji",
+      "text": "E:ID_SERIAL_SHORT=disk\ud83d\udcbe\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "non_ascii_fullwidth_letters",
+      "text": "E:ID_SERIAL_SHORT=\uff21\uff22\uff23\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "nbsp_edges_not_trimmed",
+      "text": "E:ID_SERIAL_SHORT=\u00a0AB1\u00a0\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "U+00A0 is not ASCII whitespace",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "ideographic_space_edges_not_trimmed",
+      "text": "E:ID_SERIAL_SHORT=\u3000AB1\u3000\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "em_space_leading_not_trimmed",
+      "text": "E:ID_SERIAL_SHORT=\u2003AB1\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "nel_edges_not_trimmed",
+      "text": "E:ID_SERIAL_SHORT=\u0085AB1\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "bom_before_first_key_hides_it",
+      "text": "\ufeffE:ID_SERIAL_SHORT=BOM-HIDDEN\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "the first line then starts with U+FEFF, not E:",
+      "interpretation": [
+        "I26"
+      ]
+    },
+    {
+      "name": "non_ascii_short_falls_to_scsi",
+      "text": "E:ID_SERIAL_SHORT=caf\u00e9\nE:ID_SCSI_SERIAL=SCSI-OK-9\n",
+      "expect": {
+        "value": "SCSI-OK-9"
+      },
+      "note": "unusable first candidate falls through",
+      "interpretation": [
+        "I7",
+        "I12"
+      ]
+    },
+    {
+      "name": "nul_short_falls_to_scsi",
+      "text_hex": "453a49445f53455249414c5f53484f52543d4100420a453a49445f534353495f53455249414c3d534353492d4f4b2d380a",
+      "expect": {
+        "value": "SCSI-OK-8"
+      },
+      "interpretation": [
+        "I7",
+        "I12"
+      ]
+    },
+    {
+      "name": "high_byte_only_value",
+      "text_hex": "453a49445f53455249414c5f53484f52543dff0a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "del_trailing_not_trimmed",
+      "text_hex": "453a49445f53455249414c5f53484f52543d4142437f0a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    }
+  ]
+}

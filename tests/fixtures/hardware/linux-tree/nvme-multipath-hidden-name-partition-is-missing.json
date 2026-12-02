@@ -1,0 +1,28 @@
+{
+  "name": "nvme-multipath-hidden-name-partition-is-missing",
+  "description": "Same, root on a partition of nvme0c1n1.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 259:2 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/dev": "259:0\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/nvme0c1n1p2/dev": "259:2\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/nvme0c1n1p2/partition": "2\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/size": "209715200\n",
+    "sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/serial": "MUST-NOT-BE-USED\n"
+  },
+  "symlinks": {
+    "sys/class/nvme/nvme0": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0",
+    "sys/dev/block/259:0": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1",
+    "sys/dev/block/259:2": "../../devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0c1n1/nvme0c1n1p2"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "reason": "missing"
+    }
+  },
+  "interpretation": [
+    "I17"
+  ]
+}

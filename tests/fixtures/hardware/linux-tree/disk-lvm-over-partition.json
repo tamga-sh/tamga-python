@@ -1,0 +1,46 @@
+{
+  "name": "disk-lvm-over-partition",
+  "description": "Root on an LVM logical volume whose PV is partition sda3.",
+  "dirs": [
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/slaves",
+    "sys/devices/virtual/block/dm-0/slaves"
+  ],
+  "files": {
+    "proc/self/mountinfo": "22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n23 28 0:22 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n28 1 253:0 / / rw,relatime shared:1 - ext4 /dev/root rw,errors=remount-ro\n41 28 8:99 / /boot rw,relatime shared:30 - ext4 /dev/sdz9 rw\n42 28 8:98 /sub /mnt/with\\040space rw,relatime shared:31 - ext4 /dev/sdz8 rw\n43 28 8:97 /var/lib/x /srv rw,relatime - ext4 /dev/sdz7 rw\n",
+    "run/udev/data/b8:0": "S:disk/by-id/ata-ACME_DISK_0001\nI:1234567\nE:ID_ATA=1\nE:ID_MODEL=ACME_DISK\nE:ID_BUS=ata\nE:ID_SERIAL_SHORT=LVM-DISK-1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/dev": "8:0\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/dev": "8:1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1/partition": "1\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda3/dev": "8:3\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda3/partition": "3\n",
+    "sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/size": "209715200\n",
+    "sys/devices/virtual/block/dm-0/dev": "253:0\n",
+    "sys/devices/virtual/block/dm-0/dm/name": "vg0-dm-0\n",
+    "sys/devices/virtual/block/dm-0/dm/uuid": "LVM-dm-0\n"
+  },
+  "symlinks": {
+    "sys/dev/block/253:0": "../../devices/virtual/block/dm-0",
+    "sys/dev/block/8:0": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda",
+    "sys/dev/block/8:1": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1",
+    "sys/dev/block/8:3": "../../devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda3",
+    "sys/devices/virtual/block/dm-0/slaves/sda3": "../../../../pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda3"
+  },
+  "expect": {
+    "boot-disk-serial": {
+      "value": "LVM-DISK-1"
+    }
+  },
+  "detect": [
+    {
+      "name": "default",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": null,
+      "allow_os_install_ids": false,
+      "expect": {
+        "fingerprint": "cb835baee1b49e045d68fec5adefe040badf6c8c47a66843c24810828267fd20",
+        "source": "boot-disk-serial",
+        "strength": "hardware"
+      }
+    }
+  ]
+}

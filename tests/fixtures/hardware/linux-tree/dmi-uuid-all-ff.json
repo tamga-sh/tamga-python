@@ -1,0 +1,14 @@
+{
+  "name": "dmi-uuid-all-ff",
+  "description": "UUID all ff.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/product_uuid": "ffffffff-ffff-ffff-ffff-ffffffffffff\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-system-uuid": {
+      "reason": "placeholder"
+    }
+  }
+}

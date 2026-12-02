@@ -1,0 +1,21 @@
+{
+  "name": "dmi-serial-nul-falls-through",
+  "description": "NUL inside the system serial; the board serial is valid.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "B-OK-2\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "B-OK-2"
+    }
+  },
+  "files_hex": {
+    "sys/class/dmi/id/product_serial": "41420043440a"
+  },
+  "interpretation": [
+    "I12",
+    "I7"
+  ]
+}

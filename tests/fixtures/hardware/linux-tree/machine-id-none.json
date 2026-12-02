@@ -1,0 +1,14 @@
+{
+  "name": "machine-id-none",
+  "description": "Container: neither file exists.",
+  "dirs": [
+    "etc"
+  ],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "reason": "missing"
+    }
+  }
+}

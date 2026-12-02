@@ -1,0 +1,29 @@
+{
+  "name": "nics-usb-excluded",
+  "description": "A USB NIC that sorts first is skipped; the PCI NIC is used.",
+  "dirs": [
+    "sys/bus/pci",
+    "sys/bus/usb"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:04.0/net/wlan0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/wlan0/address": "3c:97:0e:aa:bb:cc\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/wlan0/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/net/enx001122334455/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/net/enx001122334455/address": "00:11:22:33:44:55\n",
+    "sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/net/enx001122334455/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/enx001122334455": "../../devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/net/enx001122334455",
+    "sys/class/net/wlan0": "../../devices/pci0000:00/0000:00:04.0/net/wlan0",
+    "sys/devices/pci0000:00/0000:00:04.0/net/wlan0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:04.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/net/enx001122334455/device": "../..",
+    "sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/subsystem": "../../../../../../bus/usb"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "3c:97:0e:aa:bb:cc"
+    }
+  }
+}

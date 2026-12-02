@@ -1,0 +1,14 @@
+{
+  "name": "nics-no-net-directory",
+  "description": "No /sys/class/net at all.",
+  "dirs": [
+    "sys/class"
+  ],
+  "files": {},
+  "symlinks": {},
+  "expect": {
+    "permanent-mac": {
+      "reason": "missing"
+    }
+  }
+}

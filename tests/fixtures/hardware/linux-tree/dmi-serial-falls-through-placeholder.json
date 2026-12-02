@@ -1,0 +1,18 @@
+{
+  "name": "dmi-serial-falls-through-placeholder",
+  "description": "Placeholder system serial, valid board serial.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "B-REAL-1\n",
+    "sys/class/dmi/id/product_serial": "System Serial Number\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "B-REAL-1"
+    }
+  },
+  "interpretation": [
+    "I12"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "dmi-serial-non-ascii-falls-through",
+  "description": "Non-ASCII system serial; the board serial is valid.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "B-OK-1\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "B-OK-1"
+    }
+  },
+  "files_hex": {
+    "sys/class/dmi/id/product_serial": "53c3a9722d310a"
+  },
+  "interpretation": [
+    "I12",
+    "I7"
+  ]
+}

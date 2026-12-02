@@ -1,0 +1,18 @@
+{
+  "name": "machine-id-etc-empty-dbus-valid",
+  "description": "Empty /etc/machine-id: falls through to the dbus copy.",
+  "dirs": [],
+  "files": {
+    "etc/machine-id": "",
+    "var/lib/dbus/machine-id": "0123456789abcdef0123456789abcdef\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "os-machine-id": {
+      "value": "0123456789abcdef0123456789abcdef"
+    }
+  },
+  "interpretation": [
+    "I12"
+  ]
+}

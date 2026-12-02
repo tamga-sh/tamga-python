@@ -49,6 +49,14 @@ jobs:
       - name: mypy
         run: uv run mypy src/
 
+      # The Windows and macOS readers sit behind `sys.platform` checks, so the
+      # host-platform run above never type-checks them.
+      - name: mypy (windows)
+        run: uv run mypy --platform win32 src/
+
+      - name: mypy (macos)
+        run: uv run mypy --platform darwin src/
+
       - name: pytest (with coverage gate)
         run: uv run pytest --cov=tamga --cov-fail-under=80 --cov-report=xml
 
@@ -87,4 +95,29 @@ jobs:
         run: uv sync --all-extras --dev
 
       - name: pytest
-        run: uv run pytest
+        run: uv run pytest --cov=tamga --cov-report=xml
+
+      # First real run of the native readers: the example prints exactly
+      # `<fingerprint hex> <source label>` and exits non-zero when no source is usable.
+      - name: per-source report
+        run: >-
+          uv run pytest tests/test_hardware_detect.py tests/test_hardware_windows_native.py
+          -k "each_source or boot_drive_queries" -rP -q --no-cov
+
+      - name: detect example
+        run: uv run python examples/detect_fingerprint.py 3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718
+
+      # The Windows and macOS readers only run on their own OS, so the Linux upload
+      # alone can never cover them. Codecov merges the three reports.
+      - name: Upload coverage
+        uses: codecov/codecov-action@v7
+        timeout-minutes: 10
+        with:
+          files: coverage.xml
+          flags: ${{ matrix.os }}
+          # Suppression approved by the owner on 2026-12-02. Reason: a token-less run
+          # (Dependabot, forks) would fail on an upload error, exactly as the existing Linux
+          # upload above would. Revisit when the upload action gains a token-less mode.
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: tamga-sh/tamga-python

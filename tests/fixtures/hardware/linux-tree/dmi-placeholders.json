@@ -1,0 +1,65 @@
+{
+  "name": "dmi-placeholders",
+  "description": "UUID and both serials are placeholders.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "Default string\n",
+    "sys/class/dmi/id/product_serial": "To Be Filled By O.E.M.\n",
+    "sys/class/dmi/id/product_uuid": "03000200-0400-0500-0006-000700080009\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "reason": "placeholder"
+    },
+    "smbios-system-uuid": {
+      "reason": "placeholder"
+    }
+  },
+  "detect": [
+    {
+      "name": "pinned-uuid-placeholder",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid"
+      ],
+      "allow_os_install_ids": false,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "placeholder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pinned-both-then-os",
+      "namespace": "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718",
+      "sources": [
+        "smbios-system-uuid",
+        "smbios-serial",
+        "os-machine-id"
+      ],
+      "allow_os_install_ids": true,
+      "expect": {
+        "error": "no-usable-source",
+        "reasons": [
+          {
+            "source": "smbios-system-uuid",
+            "reason": "placeholder"
+          },
+          {
+            "source": "smbios-serial",
+            "reason": "placeholder"
+          },
+          {
+            "source": "os-machine-id",
+            "reason": "missing"
+          }
+        ]
+      }
+    }
+  ]
+}

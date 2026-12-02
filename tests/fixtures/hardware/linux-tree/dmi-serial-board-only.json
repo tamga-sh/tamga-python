@@ -1,0 +1,14 @@
+{
+  "name": "dmi-serial-board-only",
+  "description": "product_serial file absent, board_serial valid.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/board_serial": "  B-ONLY-1 \n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-serial": {
+      "value": "B-ONLY-1"
+    }
+  }
+}

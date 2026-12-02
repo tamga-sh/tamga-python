@@ -1,0 +1,3644 @@
+{
+  "_spec": "Each case runs the SMBIOS structure walk on table_hex (no RawSMBIOSData header) with the header's version and compares system_uuid, system_serial and board_serial. Each expect field is {value} or {reason}. See README.md.",
+  "cases": [
+    {
+      "name": "uuid_a_v2_0",
+      "version": [
+        2,
+        0
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_3",
+      "version": [
+        2,
+        3
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_5",
+      "version": [
+        2,
+        5
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_7",
+      "version": [
+        2,
+        7
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_10",
+      "version": [
+        2,
+        10
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v2_255",
+      "version": [
+        2,
+        255
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_a_v3_0",
+      "version": [
+        3,
+        0
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "(major, minor) compared as a tuple: minor 0 alone is not the test"
+    },
+    {
+      "name": "uuid_a_v3_2",
+      "version": [
+        3,
+        2
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "(major, minor) compared as a tuple: minor 2 alone is not the test"
+    },
+    {
+      "name": "uuid_a_v3_5",
+      "version": [
+        3,
+        5
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "(major, minor) compared as a tuple: minor 5 alone is not the test"
+    },
+    {
+      "name": "uuid_b_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "deadbeef-cafe-babe-0123-456789abcdef"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_b_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "efbeadde-feca-beba-0123-456789abcdef"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_c_v2_5",
+      "version": [
+        2,
+        5
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000102030405060708090a0b0c0d0e0f1006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "01020304-0506-0708-090a-0b0c0d0e0f10"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "boundary around 2.6"
+    },
+    {
+      "name": "uuid_c_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000102030405060708090a0b0c0d0e0f1006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "04030201-0605-0807-090a-0b0c0d0e0f10"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "boundary around 2.6"
+    },
+    {
+      "name": "uuid_placeholder_all_00_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000000000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_placeholder_all_00_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000000000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_placeholder_all_ff_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300ffffffffffffffffffffffffffffffff06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_placeholder_all_ff_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300ffffffffffffffffffffffffffffffff06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_placeholder_seq_03000200_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000300020004000500000600070008000906050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the two sequence placeholders map onto each other when the byte order flips"
+    },
+    {
+      "name": "uuid_placeholder_seq_03000200_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000300020004000500000600070008000906050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the two sequence placeholders map onto each other when the byte order flips"
+    },
+    {
+      "name": "uuid_placeholder_seq_00020003_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000002000300040005000600070008000906050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the two sequence placeholders map onto each other when the byte order flips"
+    },
+    {
+      "name": "uuid_placeholder_seq_00020003_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000002000300040005000600070008000906050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the two sequence placeholders map onto each other when the byte order flips"
+    },
+    {
+      "name": "uuid_nearmiss_last_byte_01_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000000000000000000000000000000000106050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "00000000-0000-0000-0000-000000000001"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_last_byte_01_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000000000000000000000000000000000106050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "00000000-0000-0000-0000-000000000001"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_first_byte_01_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000100000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "01000000-0000-0000-0000-000000000000"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_first_byte_01_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000100000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "00000001-0000-0000-0000-000000000000"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_ff_last_fe_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300fffffffffffffffffffffffffffffffe06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "ffffffff-ffff-ffff-ffff-fffffffffffe"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_ff_last_fe_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300fffffffffffffffffffffffffffffffe06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "ffffffff-ffff-ffff-ffff-fffffffffffe"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_ff_first_fe_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300feffffffffffffffffffffffffffffff06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "feffffff-ffff-ffff-ffff-ffffffffffff"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_ff_first_fe_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b000101020300feffffffffffffffffffffffffffffff06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "fffffffe-ffff-ffff-ffff-ffffffffffff"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_seq_03_last_08_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000300020004000500000600070008000806050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "03000200-0400-0500-0006-000700080008"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_seq_03_last_08_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000300020004000500000600070008000806050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "00020003-0004-0005-0006-000700080008"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_seq_00_last_0a_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000002000300040005000600070008000a06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "00020003-0004-0005-0006-00070008000a"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_seq_00_last_0a_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203000002000300040005000600070008000a06050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "03000200-0400-0500-0006-00070008000a"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "uuid_nearmiss_all_11_v2_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203001111111111111111111111111111111106050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "11111111-1111-1111-1111-111111111111"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "all_11 passes because hyphens break the one-repeated-character rule",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "uuid_nearmiss_all_11_v2_6",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203001111111111111111111111111111111106050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a0041434d4520426f61726400423100723200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "11111111-1111-1111-1111-111111111111"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "no_type1",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000020f00020102030005090603000a0061006200630042534e2d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "no_type1_no_type2",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000040e00030102030405060708090a00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "no_type2",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "empty_table",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "only_end_marker",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "7f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "no_end_marker_clean_end",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "value": "BSN-1"
+        }
+      },
+      "note": "the end-of-table structure is optional"
+    },
+    {
+      "name": "type2_before_type1",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000020f00020102030405090603000a0061006200630042534e2d310000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "value": "BSN-1"
+        }
+      }
+    },
+    {
+      "name": "unknown_types_skipped",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000030f00030102030405060708090a0b73330073330073330000041000030102030405060708090a0b0c0000091000030102030405060708090a0b0c733900000b0d0003010203040506070809733131007331310073313100000d0f00030102030405060708090a0b7331330000260f00030102030405060708090a0b7333380073333800007e0d00030102030405060708097331323600733132360000800f00030102030405060708090a0b0000c80c000301020304050607080000ff0c0003010203040506070873323535007332353500733235350000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100000b080003010203046f656d31006f656d32006f656d330000020f00020102030405090603000a0061006200630042534e2d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "value": "BSN-1"
+        }
+      }
+    },
+    {
+      "name": "trailing_bytes_after_end_marker",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100007f04007f0000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e30004c4154450000dead",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "type1_after_end_marker_unreachable",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f3230323400007f04007f0000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the walk stops at type 127",
+      "interpretation": [
+        "I4"
+      ]
+    },
+    {
+      "name": "type2_after_end_marker_unreachable",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100007f04007f0000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I4"
+      ]
+    },
+    {
+      "name": "two_type1_first_wins",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300046495253540000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e30005345434f4e4400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "FIRST"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "two_type1_first_placeholder_second_good",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203040000000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e30004e6f6e650000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e3000474f4f442d53455249414c00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "no fall-through to a later type-1 structure",
+      "interpretation": [
+        "I5"
+      ]
+    },
+    {
+      "name": "two_type1_first_without_serial_second_good",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000011b000101020304deadbeefcafebabe0123456789abcdef06050641434d4520436f7270004d6f64656c205800312e3000474f4f442d53455249414c00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I5"
+      ]
+    },
+    {
+      "name": "two_type2_first_wins",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a00610062006300422d46495253540000020f00020102030405090603000a00610062006300422d5345434f4e4400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "B-FIRST"
+        }
+      }
+    },
+    {
+      "name": "two_type2_first_placeholder_second_good",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a006100620063004261736520426f6172642053657269616c204e756d6265720000020f00020102030405090603000a00610062006300422d5345434f4e4400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      },
+      "interpretation": [
+        "I5"
+      ]
+    },
+    {
+      "name": "type1_length_0x19",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001190001010203044c4c4544004235108039b7c04f594d320641434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "SMBIOS 2.1 to 2.3 length"
+    },
+    {
+      "name": "type1_length_0x18",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001180001010203044c4c4544004235108039b7c04f594d3241434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "UUID ends exactly at the last formatted byte",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x17",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001170001010203044c4c4544004235108039b7c04f594d41434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "UUID one byte short",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x10",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001100001010203044c4c45440042351041434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x09",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001090001010203044c41434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x08",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000010800010102030441434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "SMBIOS 2.0 length: serial index present, no UUID",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x07",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f3230323400000107000101020341434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial index byte outside the formatted area",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x04",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f3230323400000104000141434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "header only",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type1_length_0x30",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001300001010203044c4c4544004235108039b7c04f594d3206050600000000000000000000000000000000000000000041434d4520436f7270004d6f64656c205800312e30005359532d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-LEN"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "formatted area longer than the defined fields"
+    },
+    {
+      "name": "type2_length_0x0f",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0061006200630042534e2d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-LEN"
+        }
+      }
+    },
+    {
+      "name": "type2_length_0x08",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020800020102030461006200630042534e2d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-LEN"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type2_length_0x07",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000000207000201020361006200630042534e2d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type2_length_0x04",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000000204000261006200630042534e2d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "type2_length_0x20",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000022000020102030405090603000a00000000000000000000000000000000000061006200630042534e2d4c454e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-LEN"
+        }
+      }
+    },
+    {
+      "name": "table_shorter_than_header_1",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "01",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "table_shorter_than_header_2",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "011b",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "table_shorter_than_header_3",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "011b00",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "truncated_header_only_declares_longer",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "011b0001",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "truncated_formatted_area_one_byte_short",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "011b0001010203044c4c4544004235108039b7c04f594d320605",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "the whole structure is invalid, including the UUID bytes that are present",
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "truncated_in_middle_of_uuid",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c454400423510",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "truncated_formatted_complete_no_string_set",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d32060506",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "formatted area complete, table ends before any string set",
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "truncated_string_set_single_nul",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d3100",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "strings end with one NUL but the set has no terminating second NUL",
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "truncated_string_without_nul",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "string_set_ends_exactly_at_table_end",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "type2_truncated_after_good_type1",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000020f00020102030405090603000a0061006200630042534e",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "other_structure_truncated_before_type2",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000043000030102030405060708090a0b0c0d0e0f101112131415161718191a",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "other_structure_declared_length_swallows_rest",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000004ff0003011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "a structure declares a formatted area that runs past the end of the table",
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "other_structure_truncated_at_end_no_type1",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000043000030102030405060708090a0b0c0d0e0f101112131415161718191a",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "zero_length_structure_stops_walk",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001000001000000000000000000000000000000000000000000000000000000000000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "length 0 must stop the walk, not loop",
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "length_3_structure_stops_walk",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f32303234000001030001020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "length_3_other_structure_stops_walk",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000040300010000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d310000020f00020102030405090603000a0061006200630042534e2d310000",
+      "expect": {
+        "system_uuid": {
+          "reason": "missing"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I3"
+      ]
+    },
+    {
+      "name": "system_serial_index_0_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "system_serial_index_1_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203014c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "s1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_index_4_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "s4"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_index_5_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203054c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "s5"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_index_6_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203064c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "system_serial_index_255_of_5",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203ff4c4c4544004235108039b7c04f594d32060506733100733200733300733400733500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "system_serial_index_1_in_empty_string_set",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203014c4c4544004235108039b7c04f594d3206050600007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "empty string set is two NULs",
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "system_serial_index_0_in_empty_string_set",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050600007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "board_serial_index_0_of_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030005090603000a00623100623200623300623400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "board_serial_index_4_of_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a00623100623200623300623400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "b4"
+        }
+      }
+    },
+    {
+      "name": "board_serial_index_5_of_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030505090603000a00623100623200623300623400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "board_serial_index_255_of_4",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f0002010203ff05090603000a00623100623200623300623400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I6"
+      ]
+    },
+    {
+      "name": "system_and_board_indices_are_independent",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203024c4c4544004235108039b7c04f594d320605067331005359532d320000020f00020102030105090603000a004252442d3100623200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-2"
+        },
+        "board_serial": {
+          "value": "BRD-1"
+        }
+      }
+    },
+    {
+      "name": "system_serial_plain",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000534e313233343500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SN12345"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_case_preserved",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30006142632d58795a2d3900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "aBc-XyZ-9"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_trim_spaces",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000202020534e20313233202000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SN 123"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_trim_vt_ff_tab_cr_lf",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30000b0c09534e2d570d0a0b00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SN-W"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_inner_space_kept",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414220434420313200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "AB CD 12"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_only_spaces",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30002020202000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_only_whitespace_controls",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000090d0a0b0c2000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_inner_tab",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414209434400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_inner_vt",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000410b4200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_inner_cr",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000410d4200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_trailing_control_01",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000534e31320100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_leading_control_01",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300001534e313200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_inner_0x1f",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000411f4200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_inner_del_7f",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000417f4200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_utf8_inside",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000636166c3a92d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_byte_80_inside",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414280434400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_byte_ff_only",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000ff00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_nbsp_both_ends_not_trimmed",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000c2a0534e31c2a000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_ideographic_space_not_trimmed",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000e38080534e3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_non_ascii_nel_c285_not_trimmed",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000534e31c28500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "system_serial_len_64",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXY"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_punctuation",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000412d315f422e322f333a343d3500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "A-1_B.2/3:4=5"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "board_serial_plain",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f6172640042310072320042534e2d373700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-77"
+        }
+      }
+    },
+    {
+      "name": "board_serial_trim",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f61726400423100723200202042534e2d37370900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-77"
+        }
+      }
+    },
+    {
+      "name": "board_serial_only_spaces",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f6172640042310072320020202000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "board_serial_inner_control",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f6172640042310072320042024e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_placeholder_00",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f6e6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'None'"
+    },
+    {
+      "name": "system_serial_placeholder_01",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e4f4e4500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'NONE'"
+    },
+    {
+      "name": "system_serial_placeholder_02",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30006e6f6e6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'none'"
+    },
+    {
+      "name": "system_serial_placeholder_03",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f742053706563696669656400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Not Specified'"
+    },
+    {
+      "name": "system_serial_placeholder_04",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e4f542053504543494649454400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'NOT SPECIFIED'"
+    },
+    {
+      "name": "system_serial_placeholder_05",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f74205365747461626c6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Not Settable'"
+    },
+    {
+      "name": "system_serial_placeholder_06",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f74204170706c696361626c6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Not Applicable'"
+    },
+    {
+      "name": "system_serial_placeholder_07",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e2f4100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'N/A'"
+    },
+    {
+      "name": "system_serial_placeholder_08",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30006e2f6100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'n/a'"
+    },
+    {
+      "name": "system_serial_placeholder_09",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300044656661756c7420737472696e6700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Default string'"
+    },
+    {
+      "name": "system_serial_placeholder_10",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300044454641554c5420535452494e4700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'DEFAULT STRING'"
+    },
+    {
+      "name": "system_serial_placeholder_11",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000546f2042652046696c6c6564204279204f2e452e4d2e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'To Be Filled By O.E.M.'"
+    },
+    {
+      "name": "system_serial_placeholder_12",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000746f2062652066696c6c6564206279206f2e652e6d2e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'to be filled by o.e.m.'"
+    },
+    {
+      "name": "system_serial_placeholder_13",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300053797374656d2053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'System Serial Number'"
+    },
+    {
+      "name": "system_serial_placeholder_14",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300053595354454d2053455249414c204e554d42455200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'SYSTEM SERIAL NUMBER'"
+    },
+    {
+      "name": "system_serial_placeholder_15",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000436861737369732053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Chassis Serial Number'"
+    },
+    {
+      "name": "system_serial_placeholder_16",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004261736520426f6172642053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Base Board Serial Number'"
+    },
+    {
+      "name": "system_serial_placeholder_17",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '0'"
+    },
+    {
+      "name": "system_serial_placeholder_18",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300031323334353637383900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '123456789'"
+    },
+    {
+      "name": "system_serial_placeholder_19",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003031323334353637383900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '0123456789'"
+    },
+    {
+      "name": "system_serial_placeholder_20",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300020204e6f6e65202000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '  None  '"
+    },
+    {
+      "name": "system_serial_placeholder_21",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300009546f2042652046696c6c6564204279204f2e452e4d2e0d0a00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '\\tTo Be Filled By O.E.M.\\r\\n'"
+    },
+    {
+      "name": "board_serial_placeholder_00",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f617264004231007232004261736520426f6172642053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      },
+      "note": "serial bytes: 'Base Board Serial Number'"
+    },
+    {
+      "name": "board_serial_placeholder_01",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f61726400423100723200546f2062652066696c6c6564206279204f2e452e4d2e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      },
+      "note": "serial bytes: 'To be filled by O.E.M.'"
+    },
+    {
+      "name": "board_serial_placeholder_02",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f6172640042310072320044656661756c7420737472696e6700007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      },
+      "note": "serial bytes: 'Default string'"
+    },
+    {
+      "name": "board_serial_placeholder_03",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0041434d4520426f617264004231007232004e6f6e6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      },
+      "note": "serial bytes: 'None'"
+    },
+    {
+      "name": "system_serial_repeated_zeros",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003030303030303030303000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_repeated_ff",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000464646464646464600007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_repeated_x",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000787878787878787800007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_repeated_dash",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30002d2d2d2d2d2d2d2d00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_repeated_two_a",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      }
+    },
+    {
+      "name": "system_serial_repeated_single_a",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "a one-character value counts as one repeated character",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "system_serial_nearmiss_00",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003030303030303030303100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "0000000001"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '0000000001'"
+    },
+    {
+      "name": "system_serial_nearmiss_01",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003132333435363738393000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "1234567890"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '1234567890'"
+    },
+    {
+      "name": "system_serial_nearmiss_02",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300044656661756c7420737472696e672e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "Default string."
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Default string.'",
+      "interpretation": [
+        "I9"
+      ]
+    },
+    {
+      "name": "system_serial_nearmiss_03",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000746f2062652066696c6c6564206279206f2e652e6d00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "to be filled by o.e.m"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'to be filled by o.e.m'",
+      "interpretation": [
+        "I9"
+      ]
+    },
+    {
+      "name": "system_serial_nearmiss_04",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f6e653100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "None1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'None1'"
+    },
+    {
+      "name": "system_serial_nearmiss_05",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414241424142414200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "ABABABAB"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'ABABABAB'; a two-character unit repeated is not one repeated character"
+    },
+    {
+      "name": "system_serial_nearmiss_06",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e2f412d3100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "N/A-1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'N/A-1'"
+    },
+    {
+      "name": "system_serial_nearmiss_07",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e6f74202053706563696669656400007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "Not  Specified"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Not  Specified'"
+    },
+    {
+      "name": "system_serial_nearmiss_08",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30004e4100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "NA"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'NA'"
+    },
+    {
+      "name": "system_serial_nearmiss_09",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003031323334353637383000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "0123456780"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '0123456780'"
+    },
+    {
+      "name": "system_serial_nearmiss_10",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000313233343536373800007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "12345678"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '12345678'"
+    },
+    {
+      "name": "system_serial_nearmiss_11",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30006162616200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "abab"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'abab'; a two-character unit repeated is not one repeated character"
+    },
+    {
+      "name": "system_serial_nearmiss_12",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003031303100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "0101"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '0101'; a two-character unit repeated is not one repeated character"
+    },
+    {
+      "name": "system_serial_nearmiss_13",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300061616200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "aab"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'aab'"
+    },
+    {
+      "name": "system_serial_nearmiss_14",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000414141414141416200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "AAAAAAAb"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'AAAAAAAb'"
+    },
+    {
+      "name": "system_serial_nearmiss_15",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30003030303030303030306100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "000000000a"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: '000000000a'"
+    },
+    {
+      "name": "system_serial_nearmiss_16",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e3000436861737369732053657269616c204e756d626572203100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "Chassis Serial Number 1"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'Chassis Serial Number 1'"
+    },
+    {
+      "name": "system_serial_nearmiss_17",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300053797374656d2053657269616c204e756d6265722e00007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "System Serial Number."
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'System Serial Number.'"
+    },
+    {
+      "name": "system_serial_nearmiss_18",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30006141614100007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "aAaA"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "serial bytes: 'aAaA'",
+      "interpretation": [
+        "I8"
+      ]
+    },
+    {
+      "name": "system_placeholder_board_good",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300053797374656d2053657269616c204e756d6265720000020f00020102030405090603000a0061006200630042534e2d3900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "value": "BSN-9"
+        }
+      }
+    },
+    {
+      "name": "system_good_board_placeholder",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e30005359532d390000020f00020102030405090603000a006100620063004261736520426f6172642053657269616c204e756d62657200007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "SYS-9"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      }
+    },
+    {
+      "name": "system_missing_board_good",
+      "version": [
+        2,
+        4
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203004c4c4544004235108039b7c04f594d3206050641434d4520436f7270004d6f64656c205800312e300000020f00020102030405090603000a0061006200630042534e2d3900007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "reason": "missing"
+        },
+        "board_serial": {
+          "value": "BSN-9"
+        }
+      }
+    },
+    {
+      "name": "all_three_placeholders",
+      "version": [
+        2,
+        6
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203040000000000000000000000000000000006050641434d4520436f7270004d6f64656c205800312e300044656661756c7420737472696e670000020f00020102030405090603000a006100620063004e6f6e6500007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "reason": "placeholder"
+        },
+        "system_serial": {
+          "reason": "placeholder"
+        },
+        "board_serial": {
+          "reason": "placeholder"
+        }
+      }
+    },
+    {
+      "name": "realistic_vm_table",
+      "version": [
+        2,
+        7
+      ],
+      "table_hex": "00180000010200e00300000000000000000000000000000041434d452042494f5300312e322e330030312f30322f323032340000011b0001010203044c4c4544004235108039b7c04f594d32060506564d776172652c20496e632e00564d77617265205669727475616c20506c6174666f726d004e6f6e6500564d776172652d34632034632034352034340000031600030102030405060708090a0b0c0d0e0f1011124e6f20456e636c6f737572650000020f00020102030005090603000a00496e74656c20436f72706f726174696f6e003434304258204465736b746f70205265666572656e636520506c6174666f726d004e6f6e650000043400030102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f304350553000007f04007f0000",
+      "expect": {
+        "system_uuid": {
+          "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+        },
+        "system_serial": {
+          "value": "VMware-4c 4c 45 44"
+        },
+        "board_serial": {
+          "reason": "missing"
+        }
+      },
+      "note": "version 2.7: mixed-endian UUID"
+    }
+  ]
+}

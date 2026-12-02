@@ -1,0 +1,17 @@
+{
+  "name": "dmi-uuid-malformed",
+  "description": "product_uuid holds something that is not a UUID.",
+  "dirs": [],
+  "files": {
+    "sys/class/dmi/id/product_uuid": "not-a-uuid\n"
+  },
+  "symlinks": {},
+  "expect": {
+    "smbios-system-uuid": {
+      "reason": "missing"
+    }
+  },
+  "interpretation": [
+    "I10"
+  ]
+}

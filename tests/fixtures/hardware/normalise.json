@@ -1,0 +1,1710 @@
+{
+  "_spec": "Each case normalises input for its kind and expects {value} or {reason}. See README.md.",
+  "cases": [
+    {
+      "name": "uuid_bytes_v2_0",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        0
+      ],
+      "input": "4c4c4544004235108039b7c04f594d32",
+      "expect": {
+        "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+      }
+    },
+    {
+      "name": "uuid_bytes_v2_5",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        5
+      ],
+      "input": "4c4c4544004235108039b7c04f594d32",
+      "expect": {
+        "value": "4c4c4544-0042-3510-8039-b7c04f594d32"
+      }
+    },
+    {
+      "name": "uuid_bytes_v2_6",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        6
+      ],
+      "input": "4c4c4544004235108039b7c04f594d32",
+      "expect": {
+        "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+      }
+    },
+    {
+      "name": "uuid_bytes_v3_0",
+      "kind": "uuid-bytes",
+      "version": [
+        3,
+        0
+      ],
+      "input": "4c4c4544004235108039b7c04f594d32",
+      "expect": {
+        "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+      }
+    },
+    {
+      "name": "uuid_bytes_v2_10",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        10
+      ],
+      "input": "4c4c4544004235108039b7c04f594d32",
+      "expect": {
+        "value": "44454c4c-4200-1035-8039-b7c04f594d32"
+      }
+    },
+    {
+      "name": "uuid_bytes_swaps_only_first_three_fields_v2_6",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        6
+      ],
+      "input": "00112233445566778899aabbccddeeff",
+      "expect": {
+        "value": "33221100-5544-7766-8899-aabbccddeeff"
+      }
+    },
+    {
+      "name": "uuid_bytes_rfc_order_v2_4",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        4
+      ],
+      "input": "00112233445566778899aabbccddeeff",
+      "expect": {
+        "value": "00112233-4455-6677-8899-aabbccddeeff"
+      }
+    },
+    {
+      "name": "uuid_bytes_output_is_lowercase",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        4
+      ],
+      "input": "abcdef0123456789abcdef0123456789",
+      "expect": {
+        "value": "abcdef01-2345-6789-abcd-ef0123456789"
+      },
+      "note": "input hex digits a-f stay lowercase on output"
+    },
+    {
+      "name": "uuid_bytes_15_bytes",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        4
+      ],
+      "input": "00112233445566778899aabbccddee",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_bytes_17_bytes",
+      "kind": "uuid-bytes",
+      "version": [
+        2,
+        4
+      ],
+      "input": "00112233445566778899aabbccddeeff00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_lowercase",
+      "kind": "uuid-text",
+      "input": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c",
+      "expect": {
+        "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+      }
+    },
+    {
+      "name": "uuid_text_uppercase_iokit",
+      "kind": "uuid-text",
+      "input": "9F1E3C5A-2B7D-4E8F-A6C1-0D2E4F6A8B1C",
+      "expect": {
+        "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+      }
+    },
+    {
+      "name": "uuid_text_mixed_case",
+      "kind": "uuid-text",
+      "input": "9F1e3C5a-2B7d-4E8f-A6c1-0D2e4F6a8B1c",
+      "expect": {
+        "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+      }
+    },
+    {
+      "name": "uuid_text_trailing_newline_sysfs",
+      "kind": "uuid-text",
+      "input": "9F1E3C5A-2B7D-4E8F-A6C1-0D2E4F6A8B1C\n",
+      "expect": {
+        "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+      }
+    },
+    {
+      "name": "uuid_text_surrounding_whitespace",
+      "kind": "uuid-text",
+      "input": " \t9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c\r\n",
+      "expect": {
+        "value": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1c"
+      }
+    },
+    {
+      "name": "uuid_text_empty",
+      "kind": "uuid-text",
+      "input": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_whitespace_only",
+      "kind": "uuid-text",
+      "input": " \n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_too_short",
+      "kind": "uuid-text",
+      "input": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_non_hex",
+      "kind": "uuid-text",
+      "input": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1g",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_group_sizes_wrong",
+      "kind": "uuid-text",
+      "input": "9f1e3c5a2-b7d-4e8f-a6c1-0d2e4f6a8b1c",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_trailing_garbage",
+      "kind": "uuid-text",
+      "input": "9f1e3c5a-2b7d-4e8f-a6c1-0d2e4f6a8b1cx",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "serial_plain",
+      "kind": "serial",
+      "input": "SN12345",
+      "expect": {
+        "value": "SN12345"
+      }
+    },
+    {
+      "name": "serial_case_preserved",
+      "kind": "serial",
+      "input": "aBc-XyZ-9",
+      "expect": {
+        "value": "aBc-XyZ-9"
+      }
+    },
+    {
+      "name": "serial_trim_space_both_ends",
+      "kind": "serial",
+      "input": "  SN-7  ",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_tab_both_ends",
+      "kind": "serial",
+      "input": "\t\tSN-7\t\t",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_cr_both_ends",
+      "kind": "serial",
+      "input": "\r\rSN-7\r\r",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_lf_both_ends",
+      "kind": "serial",
+      "input": "\n\nSN-7\n\n",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_vt_both_ends",
+      "kind": "serial",
+      "input": "\u000b\u000bSN-7\u000b\u000b",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_ff_both_ends",
+      "kind": "serial",
+      "input": "\f\fSN-7\f\f",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_trim_mixed_whitespace",
+      "kind": "serial",
+      "input": " \t\r\n\u000b\fSN-7\f\u000b\n\r\t ",
+      "expect": {
+        "value": "SN-7"
+      }
+    },
+    {
+      "name": "serial_inner_space_kept",
+      "kind": "serial",
+      "input": "AB CD  12",
+      "expect": {
+        "value": "AB CD  12"
+      }
+    },
+    {
+      "name": "serial_empty",
+      "kind": "serial",
+      "input": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_whitespace_only",
+      "kind": "serial",
+      "input": " \t\r\n\u000b\f",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_01",
+      "kind": "serial",
+      "input": "AB\u0001CD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_1f",
+      "kind": "serial",
+      "input": "AB\u001fCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_7f",
+      "kind": "serial",
+      "input": "AB\u007fCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_tab",
+      "kind": "serial",
+      "input": "AB\tCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_lf",
+      "kind": "serial",
+      "input": "AB\nCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_cr",
+      "kind": "serial",
+      "input": "AB\rCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_vt",
+      "kind": "serial",
+      "input": "AB\u000bCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_ff",
+      "kind": "serial",
+      "input": "AB\fCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_control_inside_esc",
+      "kind": "serial",
+      "input": "AB\u001bCD",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "embedded control character",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_trailing_non_whitespace_control",
+      "kind": "serial",
+      "input": "SN12\u0001",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_leading_non_whitespace_control",
+      "kind": "serial",
+      "input": "\u0001SN12",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_leading_whitespace_then_control",
+      "kind": "serial",
+      "input": " \u0001SN12",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_ata_pair_swapped_kept_as_returned",
+      "kind": "serial",
+      "input": "3SZ9BN0K214365",
+      "expect": {
+        "value": "3SZ9BN0K214365"
+      },
+      "note": "label on the drive reads S3Z9NB0K123456; the system returned each byte pair swapped. Never un-swap."
+    },
+    {
+      "name": "serial_ata_pair_swapped_padded_kept",
+      "kind": "serial",
+      "input": "  DW-CWC4N41325476  ",
+      "expect": {
+        "value": "DW-CWC4N41325476"
+      },
+      "note": "drive label WD-WCC4N1234567 with its pairs swapped; only the padding is trimmed"
+    },
+    {
+      "name": "serial_ata_unswapped_form_is_also_kept",
+      "kind": "serial",
+      "input": "S3Z9NB0K123456",
+      "expect": {
+        "value": "S3Z9NB0K123456"
+      },
+      "note": "the two forms of one drive are two different fingerprints by design (README risk table)"
+    },
+    {
+      "name": "serial_punctuation",
+      "kind": "serial",
+      "input": "A-1_B.2/3:4=5",
+      "expect": {
+        "value": "A-1_B.2/3:4=5"
+      }
+    },
+    {
+      "name": "serial_digits_only_not_changed",
+      "kind": "serial",
+      "input": "0012345",
+      "expect": {
+        "value": "0012345"
+      },
+      "note": "leading zeros are kept"
+    },
+    {
+      "name": "mac_text_lowercase",
+      "kind": "mac-text",
+      "input": "aa:bb:cc:dd:ee:ff",
+      "expect": {
+        "value": "aa:bb:cc:dd:ee:ff"
+      }
+    },
+    {
+      "name": "mac_text_uppercase",
+      "kind": "mac-text",
+      "input": "AA:BB:CC:DD:EE:FF",
+      "expect": {
+        "value": "aa:bb:cc:dd:ee:ff"
+      }
+    },
+    {
+      "name": "mac_text_mixed_case",
+      "kind": "mac-text",
+      "input": "Aa:bB:Cc:dD:Ee:fF",
+      "expect": {
+        "value": "aa:bb:cc:dd:ee:ff"
+      }
+    },
+    {
+      "name": "mac_text_trailing_newline",
+      "kind": "mac-text",
+      "input": "52:54:00:12:34:56\n",
+      "expect": {
+        "value": "52:54:00:12:34:56"
+      }
+    },
+    {
+      "name": "mac_text_surrounding_whitespace",
+      "kind": "mac-text",
+      "input": "  52:54:00:12:34:56 \r\n",
+      "expect": {
+        "value": "52:54:00:12:34:56"
+      }
+    },
+    {
+      "name": "mac_text_empty",
+      "kind": "mac-text",
+      "input": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_five_groups",
+      "kind": "mac-text",
+      "input": "aa:bb:cc:dd:ee",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_seven_groups",
+      "kind": "mac-text",
+      "input": "aa:bb:cc:dd:ee:ff:00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_non_hex",
+      "kind": "mac-text",
+      "input": "aa:bb:cc:dd:ee:gg",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_one_digit_group",
+      "kind": "mac-text",
+      "input": "a:bb:cc:dd:ee:ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_three_digit_group",
+      "kind": "mac-text",
+      "input": "aaa:bb:cc:dd:ee:ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_all_zero_is_normalised_not_judged",
+      "kind": "mac-text",
+      "input": "00:00:00:00:00:00",
+      "expect": {
+        "value": "00:00:00:00:00:00"
+      },
+      "note": "the all-zero and broadcast exclusion is a selection rule of the readers, not of normalisation"
+    },
+    {
+      "name": "mac_bytes_six",
+      "kind": "mac-bytes",
+      "input": "aabbccddeeff",
+      "expect": {
+        "value": "aa:bb:cc:dd:ee:ff"
+      }
+    },
+    {
+      "name": "mac_bytes_six_digits_padding",
+      "kind": "mac-bytes",
+      "input": "00010203040a",
+      "expect": {
+        "value": "00:01:02:03:04:0a"
+      }
+    },
+    {
+      "name": "mac_bytes_five",
+      "kind": "mac-bytes",
+      "input": "aabbccddee",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_bytes_seven",
+      "kind": "mac-bytes",
+      "input": "aabbccddeeff00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_bytes_eight",
+      "kind": "mac-bytes",
+      "input": "aabbccddeeff0011",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "e.g. IEEE 1394 or IPoIB-sized addresses",
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_bytes_empty",
+      "kind": "mac-bytes",
+      "input": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "an adapter with an empty physical address",
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "machine_id_plain",
+      "kind": "machine-id",
+      "input": "6a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "expect": {
+        "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      }
+    },
+    {
+      "name": "machine_id_uppercase",
+      "kind": "machine-id",
+      "input": "6A1B2C3D4E5F60718293A4B5C6D7E8F9",
+      "expect": {
+        "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      }
+    },
+    {
+      "name": "machine_id_trailing_newline",
+      "kind": "machine-id",
+      "input": "6a1b2c3d4e5f60718293a4b5c6d7e8f9\n",
+      "expect": {
+        "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      }
+    },
+    {
+      "name": "machine_id_surrounding_whitespace",
+      "kind": "machine-id",
+      "input": "\t 6A1B2C3D4E5F60718293A4B5C6D7E8F9 \r\n",
+      "expect": {
+        "value": "6a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      }
+    },
+    {
+      "name": "machine_guid_uppercase_dashed",
+      "kind": "machine-id",
+      "input": "0A1B2C3D-4E5F-6789-ABCD-0123456789AB",
+      "expect": {
+        "value": "0a1b2c3d-4e5f-6789-abcd-0123456789ab"
+      }
+    },
+    {
+      "name": "machine_guid_lowercase_dashed",
+      "kind": "machine-id",
+      "input": "0a1b2c3d-4e5f-6789-abcd-0123456789ab",
+      "expect": {
+        "value": "0a1b2c3d-4e5f-6789-abcd-0123456789ab"
+      }
+    },
+    {
+      "name": "machine_id_empty",
+      "kind": "machine-id",
+      "input": "",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_newline_only",
+      "kind": "machine-id",
+      "input": "\n",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_control_inside",
+      "kind": "machine-id",
+      "input": "6a1b\u00012c3d",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_not_validated_as_hex",
+      "kind": "machine-id",
+      "input": "Not-A-Hex-Id",
+      "expect": {
+        "value": "not-a-hex-id"
+      },
+      "note": "only trimmed and lowercased; the format is not validated",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_ascii_fold_capital_i",
+      "kind": "machine-id",
+      "input": "6A1B-I9-TITLE",
+      "expect": {
+        "value": "6a1b-i9-title"
+      },
+      "note": "ASCII-only case folding: I becomes i, never the Turkish dotless i",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_nbsp_both_ends",
+      "kind": "serial",
+      "input": "\u00a0SN1\u00a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_nbsp_both_ends",
+      "kind": "machine-id",
+      "input": "\u00a0SN1\u00a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_nbsp_leading",
+      "kind": "serial",
+      "input": "\u00a0SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_nbsp_leading",
+      "kind": "machine-id",
+      "input": "\u00a0SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_nbsp_trailing",
+      "kind": "serial",
+      "input": "SN1\u00a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_nbsp_trailing",
+      "kind": "machine-id",
+      "input": "SN1\u00a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_ideographic_space",
+      "kind": "serial",
+      "input": "\u3000SN1\u3000",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_ideographic_space",
+      "kind": "machine-id",
+      "input": "\u3000SN1\u3000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_em_space",
+      "kind": "serial",
+      "input": "\u2003SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_em_space",
+      "kind": "machine-id",
+      "input": "\u2003SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_en_quad",
+      "kind": "serial",
+      "input": "SN1\u2000",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_en_quad",
+      "kind": "machine-id",
+      "input": "SN1\u2000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_nel",
+      "kind": "serial",
+      "input": "\u0085SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_nel",
+      "kind": "machine-id",
+      "input": "\u0085SN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_line_separator",
+      "kind": "serial",
+      "input": "SN1\u2028",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_line_separator",
+      "kind": "machine-id",
+      "input": "SN1\u2028",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_paragraph_separator",
+      "kind": "serial",
+      "input": "SN1\u2029",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_paragraph_separator",
+      "kind": "machine-id",
+      "input": "SN1\u2029",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_zero_width_space",
+      "kind": "serial",
+      "input": "SN\u200b1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_zero_width_space",
+      "kind": "machine-id",
+      "input": "SN\u200b1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_bom_leading",
+      "kind": "serial",
+      "input": "\ufeffSN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_bom_leading",
+      "kind": "machine-id",
+      "input": "\ufeffSN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_inner_accent",
+      "kind": "serial",
+      "input": "SN\u00e91",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_inner_accent",
+      "kind": "machine-id",
+      "input": "SN\u00e91",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_fullwidth_letters",
+      "kind": "serial",
+      "input": "\uff33\uff2e1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_fullwidth_letters",
+      "kind": "machine-id",
+      "input": "\uff33\uff2e1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_emoji",
+      "kind": "serial",
+      "input": "SN\ud83d\udcbe",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_emoji",
+      "kind": "machine-id",
+      "input": "SN\ud83d\udcbe",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_turkish_dotless_i",
+      "kind": "serial",
+      "input": "SN\u0131",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_turkish_dotless_i",
+      "kind": "machine-id",
+      "input": "SN\u0131",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_kelvin_sign",
+      "kind": "serial",
+      "input": "SN\u212a",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_kelvin_sign",
+      "kind": "machine-id",
+      "input": "SN\u212a",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_long_s",
+      "kind": "serial",
+      "input": "\u017fN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_long_s",
+      "kind": "machine-id",
+      "input": "\u017fN1",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_unicode_arabic_indic_digit",
+      "kind": "serial",
+      "input": "SN\u06601",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "non-ASCII is never trimmed or folded; any such character is missing",
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_id_unicode_arabic_indic_digit",
+      "kind": "machine-id",
+      "input": "SN\u06601",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "uuid_text_arabic_indic_digits",
+      "kind": "uuid-text",
+      "input": "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667-0042-3510-8039-b7c04f594d32",
+      "expect": {
+        "reason": "missing"
+      },
+      "note": "Arabic-indic digits are not hex digits (a Unicode-aware digit check would accept them)",
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_fullwidth_hex",
+      "kind": "uuid-text",
+      "input": "\uff14c4c4544-0042-3510-8039-b7c04f594d32",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "uuid_text_nbsp_edges_not_trimmed",
+      "kind": "uuid-text",
+      "input": "\u00a04c4c4544-0042-3510-8039-b7c04f594d32\u00a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I10"
+      ]
+    },
+    {
+      "name": "mac_text_fullwidth_hex",
+      "kind": "mac-text",
+      "input": "\uff41a:bb:cc:dd:ee:ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_arabic_indic_digit",
+      "kind": "mac-text",
+      "input": "\u0660\u0661:bb:cc:dd:ee:ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "mac_text_nbsp_edges_not_trimmed",
+      "kind": "mac-text",
+      "input": "\u00a0aa:bb:cc:dd:ee:ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I11"
+      ]
+    },
+    {
+      "name": "serial_bytes_plain_ascii",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d31",
+      "expect": {
+        "value": "SN-Bytes-1"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_trailing_nul",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d3100",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ],
+      "note": "a C-string reader would see the valid prefix"
+    },
+    {
+      "name": "serial_bytes_inner_nul",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d4200797465732d31",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_leading_nul",
+      "kind": "serial-bytes",
+      "input_hex": "00534e2d42797465732d31",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_only_nul",
+      "kind": "serial-bytes",
+      "input_hex": "00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_nul_after_whitespace",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d312000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_invalid_utf8_ff",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d31ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_invalid_utf8_truncated",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d31c3",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_invalid_utf8_overlong",
+      "kind": "serial-bytes",
+      "input_hex": "c0af534e2d42797465732d31",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_lone_continuation",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d3180",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_surrogate_encoding",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d31eda080",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_valid_utf8_non_ascii",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d31c3a9",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_nbsp_edges_not_trimmed",
+      "kind": "serial-bytes",
+      "input_hex": "c2a0534e2d42797465732d31c2a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_utf8_bom",
+      "kind": "serial-bytes",
+      "input_hex": "efbbbf534e2d42797465732d31",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_latin1_nbsp_0xa0",
+      "kind": "serial-bytes",
+      "input_hex": "a0534e2d42797465732d31",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ],
+      "note": "a single 0xA0 byte is not whitespace either"
+    },
+    {
+      "name": "serial_bytes_del_0x7f",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d317f",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_whitespace_trimmed_ascii_only",
+      "kind": "serial-bytes",
+      "input_hex": "20090d0a0b0c534e2d42797465732d310c0b0a0d0920",
+      "expect": {
+        "value": "SN-Bytes-1"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_0x1f_not_whitespace",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d311f",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "serial_bytes_0x1c_not_whitespace",
+      "kind": "serial-bytes",
+      "input_hex": "534e2d42797465732d311c",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_plain_ascii",
+      "kind": "machine-id-bytes",
+      "input_hex": "36413142324333443445354636303731",
+      "expect": {
+        "value": "6a1b2c3d4e5f6071"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_trailing_nul",
+      "kind": "machine-id-bytes",
+      "input_hex": "3641314232433344344535463630373100",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ],
+      "note": "a C-string reader would see the valid prefix"
+    },
+    {
+      "name": "machine_bytes_inner_nul",
+      "kind": "machine-id-bytes",
+      "input_hex": "3641314200324333443445354636303731",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_leading_nul",
+      "kind": "machine-id-bytes",
+      "input_hex": "0036413142324333443445354636303731",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_only_nul",
+      "kind": "machine-id-bytes",
+      "input_hex": "00",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_nul_after_whitespace",
+      "kind": "machine-id-bytes",
+      "input_hex": "364131423243334434453546363037312000",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_invalid_utf8_ff",
+      "kind": "machine-id-bytes",
+      "input_hex": "36413142324333443445354636303731ff",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_invalid_utf8_truncated",
+      "kind": "machine-id-bytes",
+      "input_hex": "36413142324333443445354636303731c3",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_invalid_utf8_overlong",
+      "kind": "machine-id-bytes",
+      "input_hex": "c0af36413142324333443445354636303731",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_lone_continuation",
+      "kind": "machine-id-bytes",
+      "input_hex": "3641314232433344344535463630373180",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_surrogate_encoding",
+      "kind": "machine-id-bytes",
+      "input_hex": "36413142324333443445354636303731eda080",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_valid_utf8_non_ascii",
+      "kind": "machine-id-bytes",
+      "input_hex": "36413142324333443445354636303731c3a9",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_nbsp_edges_not_trimmed",
+      "kind": "machine-id-bytes",
+      "input_hex": "c2a036413142324333443445354636303731c2a0",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_utf8_bom",
+      "kind": "machine-id-bytes",
+      "input_hex": "efbbbf36413142324333443445354636303731",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_latin1_nbsp_0xa0",
+      "kind": "machine-id-bytes",
+      "input_hex": "a036413142324333443445354636303731",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ],
+      "note": "a single 0xA0 byte is not whitespace either"
+    },
+    {
+      "name": "machine_bytes_del_0x7f",
+      "kind": "machine-id-bytes",
+      "input_hex": "364131423243334434453546363037317f",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_whitespace_trimmed_ascii_only",
+      "kind": "machine-id-bytes",
+      "input_hex": "20090d0a0b0c364131423243334434453546363037310c0b0a0d0920",
+      "expect": {
+        "value": "6a1b2c3d4e5f6071"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_0x1f_not_whitespace",
+      "kind": "machine-id-bytes",
+      "input_hex": "364131423243334434453546363037311f",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    },
+    {
+      "name": "machine_bytes_0x1c_not_whitespace",
+      "kind": "machine-id-bytes",
+      "input_hex": "364131423243334434453546363037311c",
+      "expect": {
+        "reason": "missing"
+      },
+      "interpretation": [
+        "I7"
+      ]
+    }
+  ]
+}

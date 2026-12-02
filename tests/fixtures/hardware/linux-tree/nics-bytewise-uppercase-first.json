@@ -1,0 +1,28 @@
+{
+  "name": "nics-bytewise-uppercase-first",
+  "description": "Uppercase sorts before lowercase bytewise: Zeta0 < alpha0 (a case-insensitive sort would pick alpha0).",
+  "dirs": [
+    "sys/bus/pci"
+  ],
+  "files": {
+    "sys/devices/pci0000:00/0000:00:03.0/net/alpha0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/alpha0/address": "02:00:00:00:00:aa\n",
+    "sys/devices/pci0000:00/0000:00:03.0/net/alpha0/operstate": "up\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/Zeta0/addr_assign_type": "0\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/Zeta0/address": "02:00:00:00:00:bb\n",
+    "sys/devices/pci0000:00/0000:00:04.0/net/Zeta0/operstate": "up\n"
+  },
+  "symlinks": {
+    "sys/class/net/Zeta0": "../../devices/pci0000:00/0000:00:04.0/net/Zeta0",
+    "sys/class/net/alpha0": "../../devices/pci0000:00/0000:00:03.0/net/alpha0",
+    "sys/devices/pci0000:00/0000:00:03.0/net/alpha0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:03.0/subsystem": "../../../bus/pci",
+    "sys/devices/pci0000:00/0000:00:04.0/net/Zeta0/device": "../..",
+    "sys/devices/pci0000:00/0000:00:04.0/subsystem": "../../../bus/pci"
+  },
+  "expect": {
+    "permanent-mac": {
+      "value": "02:00:00:00:00:bb"
+    }
+  }
+}
