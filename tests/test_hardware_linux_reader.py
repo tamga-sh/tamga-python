@@ -276,3 +276,13 @@ def test_last_root_mountinfo_line_wins(tmp_path: Path) -> None:
     )
 
     assert linux.root_device_number(LinuxRoot(str(tmp_path))) == "8:1"
+
+
+def test_disk_dev_file_that_is_not_a_device_number_is_missing(tmp_path: Path) -> None:
+    _block_device(tmp_path, "sda", "8:0")
+    _write(tmp_path, "sys/devices/pci0/block/sda/dev", "not-a-number\n")
+    _mountinfo(tmp_path, "8:0")
+
+    with pytest.raises(ReadFailure) as excinfo:
+        linux.read_boot_disk_identity(LinuxRoot(str(tmp_path)))
+    assert excinfo.value.reason is SourceFailure.MISSING
