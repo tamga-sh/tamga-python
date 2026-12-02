@@ -52,14 +52,20 @@ Rejections raise and are never silently repaired. Stripping a control character
 or de-duplicating a repeated label would map two genuinely different inputs
 onto one seat, which is the same class of bug as the one this module closes.
 
-Example::
+**Most callers want hardware detection instead.** ``tamga.fingerprint.detect``
+reads a hardware source (SMBIOS, boot-disk serial, ...) and reports how strong
+it is; use this module's ``machine_fingerprint`` only when the product has its
+own notion of a machine, such as a deployment id for a container fleet.
+
+Example (a custom fingerprint)::
 
     from tamga.fingerprint import machine_fingerprint
 
-    fp = machine_fingerprint({
-        "machine-id": read_machine_id(),
-        "disk": read_disk_serial(),
-    })
+    # "deployment" is whatever your product says identifies one installation.
+    # Do NOT use an OS-install id such as /etc/machine-id or the Windows
+    # MachineGuid for this: a copied disk image carries it along, so a clone
+    # would get the same fingerprint and share the original's seat.
+    fp = machine_fingerprint({"deployment": deployment_id})
     machine = client.machines.activate_machine(license_id, fingerprint=fp)
 """
 

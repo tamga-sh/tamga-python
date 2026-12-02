@@ -49,6 +49,14 @@ jobs:
       - name: mypy
         run: uv run mypy src/
 
+      # The Windows and macOS readers sit behind `sys.platform` checks, so the
+      # host-platform run above never type-checks them.
+      - name: mypy (windows)
+        run: uv run mypy --platform win32 src/
+
+      - name: mypy (macos)
+        run: uv run mypy --platform darwin src/
+
       - name: pytest (with coverage gate)
         run: uv run pytest --cov=tamga --cov-fail-under=80 --cov-report=xml
 
