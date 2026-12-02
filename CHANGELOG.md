@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.4.0](https://github.com/tamga-sh/tamga-python/compare/v1.3.1...v1.4.0) (2026-12-02)
+
+
+### Features
+
+* **fingerprint:** hardware fingerprint detection ([#57](https://github.com/tamga-sh/tamga-python/issues/57)) ([5ebd94f](https://github.com/tamga-sh/tamga-python/commit/5ebd94f6c270930cf6233b5a0abd61db031824b8))
+
 ## [1.3.1](https://github.com/tamga-sh/tamga-python/compare/v1.3.0...v1.3.1) (2026-12-01)
 
 
