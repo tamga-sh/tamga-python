@@ -217,6 +217,9 @@ def test_smbios_walker_survives_mutated_and_truncated_real_tables() -> None:
 # --- redaction ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the tree needs symlinks and ':' in names (Unix only)"
+)
 def test_no_raw_value_appears_in_results_or_errors(tmp_path: Path) -> None:
     manifest = json.loads(
         (FIXTURES / "linux-tree" / "detect-all-sources-present.json").read_text(encoding="utf-8")
