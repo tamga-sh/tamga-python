@@ -354,3 +354,31 @@ def test_a_read_error_after_open_is_an_io_error_and_the_descriptor_is_closed(
     assert isinstance(candidate, ReadFailure)
     assert (candidate.reason, candidate.os_error) == (SourceFailure.IO_ERROR, 5)
     assert len(closed) == 1
+
+
+def test_mountinfo_fields_split_on_ascii_space_only(tmp_path: Path) -> None:
+    # U+00A0 is not a field separator: a root path holding it must not shift the columns, or
+    # the root line is missed and boot-disk-serial silently disappears.
+    _write(
+        tmp_path,
+        "proc/self/mountinfo",
+        "36 35 8:1 /a b / rw - ext4 /dev/sda1 rw\n"
+        "37 36 9:9 / /mnt x rw - ext4 /dev/sdb1 rw\n"
+        "38 36 7:7 / /with\\040space rw - ext4 /dev/sdc1 rw\n",
+    )
+
+    assert linux.root_device_number(LinuxRoot(str(tmp_path))) == "8:1"
+
+
+@pytest.mark.parametrize("separator", [" ", " ", "　", "\x0b", "\x0c", "\x1f"])
+def test_other_whitespace_in_a_mountinfo_line_is_not_a_separator(
+    tmp_path: Path, separator: str
+) -> None:
+    # Joined with a non-ASCII-space "separator" the line has too few fields: no root line.
+    _write(
+        tmp_path, "proc/self/mountinfo", separator.join(["36", "35", "8:1", "/", "/", "rw"]) + "\n"
+    )
+
+    with pytest.raises(ReadFailure) as excinfo:
+        linux.root_device_number(LinuxRoot(str(tmp_path)))
+    assert excinfo.value.reason is SourceFailure.MISSING
