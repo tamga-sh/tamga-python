@@ -4,21 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from tamga.fingerprint.hardware.model import SourceFailure
+from tamga.fingerprint.hardware.model import ReadFailure, SourceFailure
 
 
-def first_usable(candidates: Iterable[str | SourceFailure]) -> str | SourceFailure:
-    """Pick the first usable candidate, skipping absent ones.
+def resolve(candidates: Iterable[str | ReadFailure]) -> str:
+    """Pick the first usable candidate, skipping absent ones; the one implementation.
 
     ``candidates`` holds only the candidates that exist, each already judged: a
-    normalised value or its reason. The first value wins; when none is usable the
-    reason is that of the first existing candidate, and ``missing`` if none exists.
+    normalised value, or the :class:`ReadFailure` that made it unusable. The first
+    value wins; when none is usable the failure of the first existing candidate is
+    raised (with its OS error number intact), and ``missing`` if none exists.
     """
-    first_reason: SourceFailure | None = None
+    first: ReadFailure | None = None
     for candidate in candidates:
-        # SourceFailure is itself a str subclass, so it must be tested first.
-        if not isinstance(candidate, SourceFailure):
-            return candidate
-        if first_reason is None:
-            first_reason = candidate
-    return first_reason if first_reason is not None else SourceFailure.MISSING
+        if isinstance(candidate, ReadFailure):
+            if first is None:
+                first = candidate
+            continue
+        return candidate
+    raise first if first is not None else ReadFailure(SourceFailure.MISSING)

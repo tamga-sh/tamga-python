@@ -12,6 +12,7 @@ from tamga.fingerprint.hardware.metadata import activation_metadata
 from tamga.fingerprint.hardware.model import (
     DetectError,
     HardwareFingerprint,
+    InvalidMetadataError,
     InvalidNamespaceError,
     InvalidOptionsError,
     NoUsableSourceError,
@@ -26,6 +27,7 @@ __all__ = [
     "DetectError",
     "Detector",
     "HardwareFingerprint",
+    "InvalidMetadataError",
     "InvalidNamespaceError",
     "InvalidOptionsError",
     "NoUsableSourceError",

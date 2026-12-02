@@ -5,7 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from tamga.fingerprint.hardware.model import HardwareFingerprint, ReservedMetadataKeyError
+from tamga.fingerprint.hardware.model import (
+    HardwareFingerprint,
+    InvalidMetadataError,
+    ReservedMetadataKeyError,
+)
 
 #: ``metadata.fingerprint`` belongs to the SDK; a caller cannot use the key.
 RESERVED_METADATA_KEY = "fingerprint"
@@ -25,10 +29,17 @@ def activation_metadata(
     not modified; every other key passes through unchanged.
 
     Raises:
+        tamga.fingerprint.InvalidMetadataError: If ``caller_metadata`` is neither ``None``
+            nor a mapping. Nothing is coerced or dropped: ``[]`` and ``""`` are errors too.
         tamga.fingerprint.ReservedMetadataKeyError: If ``caller_metadata``
             already holds the ``fingerprint`` key. It is refused rather than
             overwritten or silently dropped.
     """
+    if caller_metadata is not None and not isinstance(caller_metadata, Mapping):
+        kind = type(caller_metadata).__name__
+        raise InvalidMetadataError(
+            f"metadata must be a mapping (a JSON object) or None, got {kind}"
+        )
     if caller_metadata is not None and RESERVED_METADATA_KEY in caller_metadata:
         raise ReservedMetadataKeyError(
             f"metadata key {RESERVED_METADATA_KEY!r} is reserved for the SDK's fingerprint "

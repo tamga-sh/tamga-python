@@ -9,10 +9,11 @@ fallback of the two keys ``smbios-system-serial`` then ``smbios-board-serial``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from tamga.fingerprint.hardware import linux, macos, normalise, smbios, udev, windows
 from tamga.fingerprint.hardware import placeholder as placeholder_gate
+from tamga.fingerprint.hardware.fallback import resolve
 from tamga.fingerprint.hardware.linux import LinuxRoot
 from tamga.fingerprint.hardware.model import ReadFailure, SourceFailure
 
@@ -34,31 +35,13 @@ def _judge(raw: bytes | ReadFailure, normaliser: Normaliser) -> str | ReadFailur
     return ReadFailure(reading) if isinstance(reading, SourceFailure) else reading
 
 
-def resolve(candidates: Iterable[str | ReadFailure]) -> str:
-    """The ordered fallback over the candidates that exist, each already judged.
-
-    The first usable value wins; if none is usable the failure of the first
-    existing candidate is raised (``missing`` if there is none).
-    """
-    first: ReadFailure | None = None
-    for candidate in candidates:
-        if isinstance(candidate, str):
-            return candidate
-        if first is None:
-            first = candidate
-    raise first if first is not None else ReadFailure(SourceFailure.MISSING)
-
-
 def _boot_disk(root: LinuxRoot) -> str:
     identity = linux.read_boot_disk_identity(root)
     judged: list[str | ReadFailure] = []
     if isinstance(identity.udev_data, ReadFailure):
         judged.append(identity.udev_data)
     elif identity.udev_data is not None:
-        judged.extend(
-            ReadFailure(item) if isinstance(item, SourceFailure) else item
-            for item in udev.candidates(identity.udev_data)
-        )
+        judged.extend(udev.candidates(identity.udev_data))
     if identity.nvme_serial is not None:
         judged.append(_judge(identity.nvme_serial, normalise.serial))
     return resolve(judged)
@@ -126,7 +109,7 @@ def windows_reader() -> Reader:
             mac = normalise.mac_from_bytes(windows.read_permanent_mac())
             return require(placeholder_gate.gate(mac))
         if key == "os-machine-id":
-            guid = windows.read_machine_guid().encode("utf-8")
+            guid = windows.read_machine_guid()
             return require(placeholder_gate.gate(normalise.machine_id(guid)))
         raise ReadFailure(SourceFailure.NOT_ON_THIS_PLATFORM)
 
@@ -138,10 +121,10 @@ def macos_reader() -> Reader:
 
     def read(key: str) -> str:
         if key == "platform-uuid":
-            uuid = macos.read_platform_uuid().encode("utf-8")
+            uuid = macos.read_platform_uuid()
             return require(placeholder_gate.gate(normalise.uuid_from_text(uuid)))
         if key == "smbios-serial":
-            serial = macos.read_platform_serial().encode("utf-8")
+            serial = macos.read_platform_serial()
             return require(placeholder_gate.gate(normalise.serial(serial)))
         raise ReadFailure(SourceFailure.NOT_ON_THIS_PLATFORM)
 

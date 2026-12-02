@@ -62,9 +62,10 @@ packages = ["src/tamga"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-# The shared hardware-fingerprint vectors ship their generator beside the data. It is
-# third-party code pinned byte for byte by MANIFEST.sha256 (see PROVENANCE.md next to it),
-# so it must not be reformatted or held to this repo's lint rules. Only that folder is skipped.
+# The shared hardware-fingerprint vectors ship their generator beside the data. It is the
+# contract's own generator (not this repo's code), copied byte for byte and pinned by
+# MANIFEST.sha256 (see PROVENANCE.md next to it), so it must not be reformatted or held to this
+# repo's lint rules. Only that folder is skipped.
 extend-exclude = ["tests/fixtures/hardware/generate"]
 
 [tool.ruff.lint]

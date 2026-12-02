@@ -10,8 +10,10 @@ verified rather than merely not-crashing.
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
@@ -50,6 +52,32 @@ def _check_reasoned(error: NoUsableSourceError) -> None:
     assert error.attempts or "not-on-this-platform" in str(error)
     for attempt in error.attempts:
         assert isinstance(attempt.reason, SourceFailure)
+
+
+#: Sources the hosted CI runners are known to have (read in their logs). On a developer machine
+#: a source may legitimately be absent, so these are only demanded on GitHub-hosted runners.
+HOSTED_RUNNER_SOURCES: dict[str, frozenset[Source]] = {
+    "win32": frozenset(
+        {
+            Source.SMBIOS_SYSTEM_UUID,
+            Source.SMBIOS_SERIAL,
+            Source.PERMANENT_MAC,
+            Source.OS_MACHINE_ID,
+        }
+    ),
+    "darwin": frozenset({Source.PLATFORM_UUID, Source.SMBIOS_SERIAL}),
+}
+ON_HOSTED_RUNNER = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+@pytest.mark.skipif(not ON_HOSTED_RUNNER, reason="only GitHub-hosted runners are known")
+@pytest.mark.parametrize("source", list(Source), ids=lambda s: s.value)
+def test_hosted_runner_reads_the_sources_it_is_known_to_have(source: Source) -> None:
+    if source not in HOSTED_RUNNER_SOURCES.get(sys.platform, frozenset()):
+        pytest.skip(f"{source.value} is not expected on {sys.platform} runners")
+    result = detect(ACCOUNT, sources=[source], allow_os_install_ids=True)
+    assert result.source is source
+    assert result == detect(ACCOUNT, sources=[source], allow_os_install_ids=True)
 
 
 @pytest.mark.parametrize("source", list(Source), ids=lambda s: s.value)
@@ -256,3 +284,47 @@ def test_no_raw_value_appears_in_results_or_errors(tmp_path: Path) -> None:
     for text in rendered:
         for secret in secrets:
             assert secret.strip() not in text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the tree needs symlinks and ':' in names")
+def test_failures_carry_no_raw_value_in_message_chain_or_traceback(tmp_path: Path) -> None:
+    secrets = ["SECRET-DISK-1", "SECRET-ID-2", "SECRET:MAC:3"]
+    root = tmp_path / "root"
+    for rel, text in {
+        "proc/self/mountinfo": "22 1 8:0 / / rw - ext4 /dev/x rw\n",
+        "run/udev/data/b8:0": "E:ID_SERIAL_SHORT=SECRET-DISK-1\x01\n",
+        "etc/machine-id": "SECRET-ID-2\x01\n",
+        "sys/class/net/eth0/address": "SECRET:MAC:3\n",
+        "sys/class/net/eth0/addr_assign_type": "0\n",
+        "sys/devices/pci0/block/sda/dev": "8:0\n",
+    }.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+    (root / "sys/dev/block").mkdir(parents=True)
+    (root / "sys/dev/block/8:0").symlink_to("../../devices/pci0/block/sda")
+    (root / "sys/class/net/eth0/device").symlink_to("../../../devices/pci0")
+    (root / "sys/devices/pci0/subsystem").symlink_to("../../bus/pci")
+
+    with pytest.raises(NoUsableSourceError) as excinfo:
+        detector.run_detection(
+            detector.platform_spec("linux"),
+            linux_reader(LinuxRoot(str(root))),
+            ACCOUNT,
+            allow_os_install_ids=True,
+        )
+
+    error = excinfo.value
+    rendered = "".join(traceback.format_exception(error)) + repr(error) + str(error)
+    rendered += repr(error.args) + "".join(repr(a) + str(a) for a in error.attempts)
+    link: BaseException | None = error
+    while link is not None:  # the whole __cause__/__context__ chain
+        rendered += repr(link) + str(link)
+        link = link.__cause__ or link.__context__
+    for secret in secrets:
+        assert secret not in rendered
+    assert {a.source for a in error.attempts} == {
+        Source.BOOT_DISK_SERIAL,
+        Source.PERMANENT_MAC,
+        Source.OS_MACHINE_ID,
+    }

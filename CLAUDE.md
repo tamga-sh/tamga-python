@@ -295,6 +295,14 @@ individually; see `.github/workflows/ci.yml` for the exact order
     `isinstance(x, SourceFailure)` first (`fallback.first_usable` had exactly this bug).
   - **Text is judged as bytes, ASCII only.** Never `str.strip()`, `.lower()`, `isdigit` or `\d` on a raw
     value; `normalise.py` owns trimming and folding.
+  - **Memory hygiene (contract 3.11.3) is partial by nature.** Every `ctypes` buffer that held a raw
+    value is zeroed with `ctypes.memset` in a `finally` once its bytes are copied out (`windows.py`,
+    `macos.py`). The copies are immutable `bytes`/`str`, which Python cannot wipe; they live until
+    hashed. Do not claim more than that, and do not add "secure" wrappers that pretend otherwise.
+  - **Read raw bytes, never a C string:** `winreg.QueryValueEx` and `CFStringGetCString` truncate at
+    the first NUL and would hash only the part before it; the contract says such a value is
+    `missing`. `windows._query_registry_value` (`RegQueryValueExW`) and `CFStringGetBytes` keep it.
+    System DLLs load by full System32 path; files are opened non-blocking and must be regular.
   - **Order of checks:** namespace (lowercase UUID, uppercase refused), then the pin
     (`InvalidOptionsError`: empty, duplicate, unknown, or `os-machine-id` without the opt-in), then
     reads. No hardware source (empty order) is `NoUsableSourceError` with EMPTY `attempts`.

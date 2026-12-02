@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from tamga.fingerprint.hardware import normalise
-from tamga.fingerprint.hardware.fallback import first_usable
-from tamga.fingerprint.hardware.model import SourceFailure
+from tamga.fingerprint.hardware.fallback import resolve
+from tamga.fingerprint.hardware.model import ReadFailure, SourceFailure
 from tamga.fingerprint.hardware.placeholder import gate
 
 SERIAL_KEYS: tuple[bytes, ...] = (b"ID_SERIAL_SHORT", b"ID_SCSI_SERIAL")
@@ -29,12 +29,16 @@ def property_values(data: bytes) -> dict[bytes, bytes]:
     return found
 
 
-def candidates(data: bytes) -> list[str | SourceFailure]:
+def candidates(data: bytes) -> list[str | ReadFailure]:
     """The existing serial candidates of a record, in priority order, each judged."""
     properties = property_values(data)
-    return [gate(normalise.serial(properties[key])) for key in SERIAL_KEYS if key in properties]
+    judged = (gate(normalise.serial(properties[key])) for key in SERIAL_KEYS if key in properties)
+    return [ReadFailure(item) if isinstance(item, SourceFailure) else item for item in judged]
 
 
 def parse_disk_serial(data: bytes) -> str | SourceFailure:
     """The disk serial of a udev record: ``ID_SERIAL_SHORT``, then ``ID_SCSI_SERIAL``."""
-    return first_usable(candidates(data))
+    try:
+        return resolve(candidates(data))
+    except ReadFailure as failure:
+        return failure.reason

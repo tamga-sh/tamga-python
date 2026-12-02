@@ -162,5 +162,6 @@ ba46cb0cf8edbe64d7f122a8681506402c53adeff926afbb9b30908eabfad7ac  smbios.json
   Every other vector file runs on every OS.
 - Every case is expressible in Python's types (a pin accepts a label string or a `Source`), so none is
   skipped.
-- `generate/` is third-party code pinned by the manifest, so `pyproject.toml` excludes that one folder
-  from ruff (lint and format); nothing else is excluded.
+- `generate/` is the contract's own generator (not this repo's code), pinned by the manifest, so
+  `pyproject.toml` excludes that one folder from ruff (lint and format); nothing else is excluded.
+  `tests/test_hardware_vectors.py` re-verifies the manifest hashes on every run.

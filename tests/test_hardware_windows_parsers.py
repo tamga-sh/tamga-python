@@ -92,10 +92,6 @@ def test_descriptor_total_size_is_bounded() -> None:
         windows.descriptor_total_size(b"\x00\x00")
 
 
-def test_mac_formatting() -> None:
-    assert windows.format_mac(bytes([0xAA, 0x0B, 0xCC, 0x0D, 0xEE, 0xFF])) == "aa:0b:cc:0d:ee:ff"
-
-
 def test_adapter_choice_sorts_by_adapter_name_not_by_position() -> None:
     mac_a = bytes([2, 0, 0, 0, 0, 1])
     mac_b = bytes([2, 0, 0, 0, 0, 2])

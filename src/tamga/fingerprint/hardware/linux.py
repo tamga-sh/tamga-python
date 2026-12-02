@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -26,10 +27,14 @@ from tamga.fingerprint.hardware.model import (
 )
 
 _MAX_FILE_BYTES = 64 * 1024
+#: A host with many mounts (a Kubernetes node) has a mountinfo far past the cap that suits
+#: sysfs and udev files, so it gets its own, matching tamga-rust's 8 MiB.
+MAX_MOUNTINFO_BYTES = 8 * 1024 * 1024
+_READ_CHUNK = 64 * 1024
 #: More device-chain steps than this is a loop or an absurd stack: ``io-error``.
 MAX_DEVICE_STEPS = 32
 _MAJ_MIN = re.compile(rb"^[0-9]+:[0-9]+$")
-_NVME_NAMESPACE = re.compile(r"^(nvme[0-9]+)n[0-9]+$")
+_NVME_NAMESPACE = re.compile(r"(nvme[0-9]+)n[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -59,15 +64,34 @@ class DiskIdentity:
     nvme_serial: bytes | ReadFailure | None
 
 
-def _read_bytes(path: str) -> bytes:
+def _read_bytes(path: str, limit: int = _MAX_FILE_BYTES) -> bytes:
+    """Read a regular file of at most ``limit`` bytes; anything else is an ``io-error``.
+
+    The file is opened non-blocking and checked with ``fstat`` before any read, so a FIFO or
+    a device node planted at one of these paths cannot make the detector hang.
+    """
     try:
-        with open(path, "rb") as handle:
-            data = handle.read(_MAX_FILE_BYTES + 1)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     except OSError as exc:
         raise failure_from_oserror(exc) from exc
-    if len(data) > _MAX_FILE_BYTES:
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ReadFailure(SourceFailure.IO_ERROR)
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            chunk = os.read(fd, min(_READ_CHUNK, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    except OSError as exc:
+        raise failure_from_oserror(exc) from exc
+    finally:
+        os.close(fd)
+    if total > limit:
         raise ReadFailure(SourceFailure.IO_ERROR)
-    return data
+    return b"".join(chunks)
 
 
 def read_optional(path: str) -> bytes | ReadFailure | None:
@@ -92,7 +116,7 @@ def root_device_number(root: LinuxRoot) -> str:
     When several lines match, the last one wins (the topmost mount, so an
     initramfs ``rootfs`` line does not win over the real root).
     """
-    data = _read_bytes(root.path("proc", "self", "mountinfo"))
+    data = _read_bytes(root.path("proc", "self", "mountinfo"), MAX_MOUNTINFO_BYTES)
     found: bytes | None = None
     for line in data.split(b"\n"):
         fields = line.split(b" ")
@@ -149,7 +173,7 @@ def read_boot_disk_identity(root: LinuxRoot) -> DiskIdentity:
 
     udev_data = read_optional(root.path("run", "udev", "data", f"b{number.decode('ascii')}"))
     nvme_serial: bytes | ReadFailure | None = None
-    match = _NVME_NAMESPACE.match(os.path.basename(disk_dir))
+    match = _NVME_NAMESPACE.fullmatch(os.path.basename(disk_dir))
     if match is not None:
         nvme_serial = read_optional(root.path("sys", "class", "nvme", match.group(1), "serial"))
     return DiskIdentity(udev_data=udev_data, nvme_serial=nvme_serial)

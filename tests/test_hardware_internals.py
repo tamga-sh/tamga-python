@@ -51,3 +51,39 @@ def test_platform_names(monkeypatch: pytest.MonkeyPatch, platform: str, expected
 @pytest.mark.parametrize("name", ["windows", "macos", "linux", "other"])
 def test_a_reader_exists_for_every_supported_platform_name(name: str) -> None:
     assert callable(detector._real_reader(name))
+
+
+# --- registry strings, metadata shape -----------------------------------------------------
+
+
+def test_reg_sz_decoding_strips_one_terminator_and_keeps_everything_else() -> None:
+    from tamga.fingerprint.hardware import windows
+
+    assert windows.decode_reg_sz("abc\x00".encode("utf-16-le")) == b"abc"
+    assert windows.decode_reg_sz("abc".encode("utf-16-le")) == b"abc"
+    assert windows.decode_reg_sz(b"") == b""
+    # An embedded NUL survives, so the byte check rejects the value instead of the OS call
+    # silently hashing the part before it.
+    embedded = windows.decode_reg_sz("abc\x00def\x00".encode("utf-16-le"))
+    assert embedded == b"abc\x00def"
+    assert normalise.machine_id(embedded) is None
+    # A lone surrogate becomes non-ASCII bytes (missing), never a UnicodeError.
+    surrogate = windows.decode_reg_sz(b"a\x00\x00\xd8\x00\x00")
+    assert normalise.machine_id(surrogate) is None
+    # An odd trailing byte is dropped by the UTF-16 decoder, not raised.
+    assert normalise.machine_id(windows.decode_reg_sz(b"a\x00b")) == "a"
+
+
+@pytest.mark.parametrize("bad", ["my fingerprint notes", ["fingerprint"], [1], 0, 5, [], "", b""])
+def test_non_object_metadata_is_a_clear_usage_error(bad: object) -> None:
+    from tamga.fingerprint import InvalidMetadataError, activation_metadata
+
+    with pytest.raises(InvalidMetadataError, match="metadata"):
+        activation_metadata("custom", bad)
+
+
+def test_invalid_metadata_error_is_a_value_error_and_not_the_reserved_key_error() -> None:
+    from tamga.fingerprint import InvalidMetadataError, ReservedMetadataKeyError
+
+    assert issubclass(InvalidMetadataError, ValueError)
+    assert not issubclass(InvalidMetadataError, ReservedMetadataKeyError)

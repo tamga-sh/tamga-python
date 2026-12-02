@@ -12,8 +12,11 @@ asserted because a parametrised test over an emptied list passes vacuously.
 from __future__ import annotations
 
 import functools
+import hashlib
+import importlib.util
 import json
 import os
+import random
 import sys
 from pathlib import Path
 from typing import Any
@@ -406,3 +409,58 @@ def test_linux_tree(manifest_path: Path, tmp_path: Path) -> None:
 def test_uuid_namespaces_may_be_passed_as_uuid_objects() -> None:
     value = UUID("3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718")
     assert namespace.validate_namespace(value) == str(value)
+
+
+def test_the_vendored_vectors_match_their_manifest() -> None:
+    """Every copied file still has the hash the contract pinned; nothing was edited or lost."""
+    lines = (FIXTURES / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
+    pinned = {}
+    for line in lines:
+        digest, _, relative = line.partition("  ")
+        pinned[relative] = digest
+    assert len(pinned) == 130
+    for relative, digest in pinned.items():
+        data = (FIXTURES / relative).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest, relative
+    on_disk = {
+        path.relative_to(FIXTURES).as_posix()
+        for path in FIXTURES.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    assert on_disk - set(pinned) == {"MANIFEST.sha256", "FROZEN", "PROVENANCE.md"}
+
+
+def _load_reference_model() -> Any:
+    spec = importlib.util.spec_from_file_location("hwfp_ref", FIXTURES / "generate" / "ref.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _as_pair(reading: str | SourceFailure) -> tuple[str, str]:
+    if isinstance(reading, SourceFailure):
+        return ("reason", reading.value)
+    return ("value", reading)
+
+
+def test_smbios_walker_agrees_with_the_independent_reference_on_mutated_tables() -> None:
+    """Differential check against the contract's reference model, not only "does not raise"."""
+    ref = _load_reference_model()
+    rng = random.Random(0xD1FF)
+    seeds = [bytes.fromhex(case["table_hex"]) for case in SMBIOS]
+    for _ in range(3000):
+        table = bytearray(rng.choice(seeds))
+        for _ in range(rng.randrange(0, 5)):
+            if table:
+                table[rng.randrange(len(table))] = rng.randrange(256)
+        data = bytes(table[: rng.randrange(0, len(table) + 1)])
+        version = (rng.randrange(0, 4), rng.randrange(0, 10))
+
+        mine = smbios.parse_table(version, data)
+        expected = ref.smbios_extract(version, data)
+
+        assert _as_pair(mine.system_uuid) == expected["system_uuid"]
+        assert _as_pair(mine.system_serial) == expected["system_serial"]
+        assert _as_pair(mine.board_serial) == expected["board_serial"]

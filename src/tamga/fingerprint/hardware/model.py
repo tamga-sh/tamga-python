@@ -174,7 +174,16 @@ class NoUsableSourceError(DetectError):
 
 
 class ReservedMetadataKeyError(ValueError):
-    """The caller's own ``metadata`` already holds the reserved ``fingerprint`` key."""
+    """The caller's own ``metadata`` already holds the reserved ``fingerprint`` key.
+
+    A ``ValueError``, like ``FingerprintComponentError``, and deliberately not a
+    ``TamgaError``: it is a local usage error raised before any request, not an API
+    response, so it has no HTTP status or server code.
+    """
+
+
+class InvalidMetadataError(ValueError):
+    """The caller's ``metadata`` is not a mapping (or ``None``); raised before any request."""
 
 
 class ReadFailure(Exception):

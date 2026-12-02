@@ -332,8 +332,11 @@ can flag a fingerprint weaker than a policy asks for. That key is reserved: pass
 
 One source is used per fingerprint, never a hash of several, so a harmless hardware change does not
 cost a seat. Nothing here runs a process (no `wmic`, `ioreg`, `dmidecode`), and no raw serial, UUID
-or MAC address is logged, stored or sent: only the namespaced SHA-256 leaves the machine. Standard
-library only (`ctypes`, `winreg`), so the wheel stays pure Python.
+or MAC address is logged, stored or sent. What does leave the machine is the namespaced SHA-256
+(the fingerprint) and, in the activation `metadata`, the source label and strength (for example
+`boot-disk-serial`, `hardware`). Standard library only (`ctypes`, `winreg`), so the wheel stays pure
+Python. Raw bytes read into `ctypes` buffers are zeroed once copied; the copies are immutable
+Python `bytes`, which the interpreter cannot wipe, so they live until they have been hashed.
 
 | Source label | Strength | Windows | macOS | Linux |
 |---|---|---|---|---|
@@ -354,10 +357,14 @@ The default order, first usable source wins:
 VMware, TAP) report the same adapter type as real ones and **may be selected**; pin a stronger
 source where you have one.
 
-No administrator or root rights are needed on any of them. On Linux that means an unprivileged
-process in a virtual machine may find only a MAC address: the SMBIOS UUID file is readable by root
-only, and some hypervisors give disks no serial. That surfaces as `strength == "hardware-weak"` or
-as `NoUsableSourceError`, never as a silent fallback.
+The default sources were chosen because the research behind them found them readable without
+administrator or root rights: Windows device queries open the disk and volume with access 0, the
+SMBIOS table and adapter list are plain API calls, and macOS IOKit needs no root. That was not
+measured on a non-administrator Windows account (GitHub's Windows runners run as an administrator),
+so treat it as research, not a guarantee. On Linux the SMBIOS UUID file is readable by root only,
+which is why it is pin-only: an unprivileged process in a virtual machine may find only a MAC
+address, and some hypervisors give disks no serial. That surfaces as `strength == "hardware-weak"`
+or as `NoUsableSourceError`, never as a silent fallback.
 
 **Pin a source.** `sources=[...]` replaces the default order; only the listed sources are tried.
 The pin is validated before anything is read, and a bad one raises `InvalidOptionsError`: an empty
@@ -388,9 +395,21 @@ On platforms with no hardware source at all (other operating systems, and iOS or
 the opt-in), nothing is tried: `NoUsableSourceError.attempts` is empty and the message says
 `not-on-this-platform`.
 
-**Containers, Kubernetes, auto-scaling, CI, per-user licensing.** A container has no disk serial and
-sees no useful hardware, so detection fails there by design. Use a custom fingerprint built from a
-deployment id (below), not from anything an image carries.
+**Containers, Kubernetes, auto-scaling, CI, per-user licensing.** Hardware detection identifies
+one physical or virtual machine. Anything that is not one long-lived machine needs a custom
+fingerprint (below) built from an identity your product controls:
+
+- *Containers and Kubernetes:* a container has no disk serial and sees no useful hardware, and one
+  node's SMBIOS is shared by every pod on it, so detection fails there by design. Use a deployment
+  id (a stable name you assign to the deployment), not anything an image carries.
+- *Auto-scaling:* instances appear and disappear. Fingerprinting each instance would take a new seat
+  per instance and strand the old ones. Fingerprint the pool or deployment, or give each instance
+  slot a stable number, and size the licence's machine limit accordingly.
+- *CI:* an ephemeral runner starts from a cloned image, so an image-derived fingerprint repeats on
+  every job and a hardware one changes on every job. Use a fingerprint built from the CI project or
+  pipeline id, not from the runner.
+- *Per-user licensing:* hardware says which machine, not which person. Build the fingerprint from
+  the user id (`machine_fingerprint({"user": user_id})`) so one user holds one seat on every machine.
 
 **Offline caveat.** A cached `.mach` file lets a cloned machine keep running offline until its
 `exp`. Check files out with a bounded `ttl` (for example 7 to 30 days).

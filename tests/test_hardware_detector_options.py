@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tamga.fingerprint import InvalidOptionsError, NoUsableSourceError, Source, SourceFailure
-from tamga.fingerprint.hardware import detector, readers
+from tamga.fingerprint.hardware import detector, fallback, readers
 from tamga.fingerprint.hardware.model import ReadFailure
 
 ACCOUNT = "3f2b8c1e-9d4a-4e6f-a1b2-c3d4e5f60718"
@@ -80,9 +80,9 @@ def test_require_passes_values_and_raises_reasons() -> None:
 def test_resolve_raises_the_first_existing_failure_and_missing_for_none() -> None:
     first = ReadFailure(SourceFailure.PERMISSION_DENIED)
     with pytest.raises(ReadFailure) as excinfo:
-        readers.resolve([first, ReadFailure(SourceFailure.MISSING)])
+        fallback.resolve([first, ReadFailure(SourceFailure.MISSING)])
     assert excinfo.value is first
     with pytest.raises(ReadFailure) as empty:
-        readers.resolve([])
+        fallback.resolve([])
     assert empty.value.reason is SourceFailure.MISSING
-    assert readers.resolve([ReadFailure(SourceFailure.MISSING), "later"]) == "later"
+    assert fallback.resolve([ReadFailure(SourceFailure.MISSING), "later"]) == "later"

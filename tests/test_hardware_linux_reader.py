@@ -286,3 +286,71 @@ def test_disk_dev_file_that_is_not_a_device_number_is_missing(tmp_path: Path) ->
     with pytest.raises(ReadFailure) as excinfo:
         linux.read_boot_disk_identity(LinuxRoot(str(tmp_path)))
     assert excinfo.value.reason is SourceFailure.MISSING
+
+
+def _padded_mountinfo(root: Path, root_majmin: str, size: int) -> None:
+    """A mountinfo of at least ``size`` bytes: many pod-style mounts, then the real root last."""
+    filler = "".join(
+        f"{100 + n} 22 0:{200 + n} / /var/lib/kubelet/pods/{n:040d}/volumes/x rw - tmpfs tmpfs rw\n"
+        for n in range(size // 100 + 1)
+    )
+    _write(
+        root,
+        "proc/self/mountinfo",
+        filler + f"22 1 {root_majmin} / / rw,relatime - ext4 /dev/x rw\n",
+    )
+
+
+@pytest.mark.parametrize("size", [70 * 1024, 300 * 1024, 4 * 1024 * 1024])
+def test_a_large_mountinfo_still_resolves_the_boot_disk(tmp_path: Path, size: int) -> None:
+    # Hosts with many mounts (Kubernetes nodes) have a mountinfo far past the 64 KiB cap that is
+    # right for sysfs files: the cap must not turn into a different fingerprint source.
+    _block_device(tmp_path, "sda", "8:0")
+    _padded_mountinfo(tmp_path, "8:0", size)
+    _udev(tmp_path, "8:0", "E:ID_SERIAL_SHORT=BIG-MOUNTINFO\n")
+    assert (tmp_path / "proc/self/mountinfo").stat().st_size > size
+
+    identity = linux.read_boot_disk_identity(LinuxRoot(str(tmp_path)))
+
+    assert identity.udev_data == b"E:ID_SERIAL_SHORT=BIG-MOUNTINFO\n"
+
+
+def test_a_mountinfo_over_the_cap_is_an_io_error(tmp_path: Path) -> None:
+    _block_device(tmp_path, "sda", "8:0")
+    _write(tmp_path, "proc/self/mountinfo", "x" * (linux.MAX_MOUNTINFO_BYTES + 1))
+
+    with pytest.raises(ReadFailure) as excinfo:
+        linux.read_boot_disk_identity(LinuxRoot(str(tmp_path)))
+    assert excinfo.value.reason is SourceFailure.IO_ERROR
+
+
+def test_only_regular_files_are_read(tmp_path: Path) -> None:
+    # A FIFO must not block the detector: it is refused without being opened for a read.
+    fifo = tmp_path / "etc" / "machine-id"
+    fifo.parent.mkdir(parents=True)
+    os.mkfifo(fifo)
+
+    (candidate,) = linux.read_os_machine_id_candidates(LinuxRoot(str(tmp_path)))
+
+    assert isinstance(candidate, ReadFailure)
+    assert candidate.reason is SourceFailure.IO_ERROR
+
+
+def test_a_read_error_after_open_is_an_io_error_and_the_descriptor_is_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "etc/machine-id", "abc\n")
+    closed: list[int] = []
+    real_close = os.close
+
+    def failing_read(fd: int, size: int) -> bytes:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(os, "read", failing_read)
+    monkeypatch.setattr(os, "close", lambda fd: (closed.append(fd), real_close(fd))[1])
+
+    (candidate,) = linux.read_os_machine_id_candidates(LinuxRoot(str(tmp_path)))
+
+    assert isinstance(candidate, ReadFailure)
+    assert (candidate.reason, candidate.os_error) == (SourceFailure.IO_ERROR, 5)
+    assert len(closed) == 1
