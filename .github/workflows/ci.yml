@@ -115,6 +115,9 @@ jobs:
         with:
           files: coverage.xml
           flags: ${{ matrix.os }}
+          # Suppression approved by the owner on 2026-12-02. Reason: a token-less run
+          # (Dependabot, forks) would fail on an upload error, exactly as the existing Linux
+          # upload above would. Revisit when the upload action gains a token-less mode.
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: tamga-sh/tamga-python
