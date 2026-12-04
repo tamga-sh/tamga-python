@@ -65,10 +65,12 @@ from tamga.models.health import HealthStatus
 from tamga.models.license import LicenseFileResource, LicenseResource, LicenseScope
 from tamga.models.machine import (
     ComponentResource,
+    FingerprintStrength,
     HeartbeatStatus,
     MachineFileResource,
     MachineResource,
     ProcessResource,
+    parse_fingerprint_strength,
 )
 from tamga.models.policy import Entitlement, PolicyResource
 from tamga.models.release import ReleaseResource
@@ -283,11 +285,28 @@ def _parse_machine_resource(data: dict[str, Any]) -> MachineResource:
         owner_id=_optional_uuid(attrs.get("owner_id")),
         group_id=_optional_uuid(attrs.get("group_id")),
         environment_id=_optional_uuid(attrs.get("environment_id")),
+        fingerprint_scheme=attrs.get("fingerprint_scheme"),
+        fingerprint_source=attrs.get("fingerprint_source"),
+        fingerprint_strength=parse_fingerprint_strength(attrs.get("fingerprint_strength")),
+        fingerprint_below_minimum=bool(attrs.get("fingerprint_below_minimum", False)),
     )
 
 
 def _optional_uuid(value: object) -> UUID | None:
     return None if value is None else UUID(str(value))
+
+
+def _fingerprint_strength_csv(strengths: Sequence[FingerprintStrength | str]) -> str:
+    if isinstance(strengths, str):
+        # A FingerprintStrength is itself a str, so a lone one would be split into letters.
+        raise TypeError("fingerprint_strengths takes a sequence of strengths, not a single one")
+    wire: list[str] = []
+    for strength in strengths:
+        text = strength.value if isinstance(strength, FingerprintStrength) else strength
+        if not text or "," in text:
+            raise ValueError(f"invalid fingerprint strength filter value: {text!r}")
+        wire.append(text)
+    return ",".join(wire)
 
 
 def _parse_component_resource(data: dict[str, Any]) -> ComponentResource:
@@ -1618,6 +1637,7 @@ class MachinesClient:
         search: str | None = None,
         license_id: UUID | None = None,
         platform: str | None = None,
+        fingerprint_strengths: Sequence[FingerprintStrength | str] | None = None,
     ) -> OffsetPage[MachineResource]:
         """``GET /machines`` — **offset**-paginated, unlike every other list here.
 
@@ -1656,9 +1676,22 @@ class MachinesClient:
                 tie a listed machine to a license.
             platform: Restrict to one platform string, sent as
                 ``filter[platform]``.
+            fingerprint_strengths: Keep only machines whose fingerprint the server rates as
+                one of these, sent as **one** comma-separated
+                ``filter[fingerprint_strength]``; ``None`` or an empty sequence sends no
+                parameter. To find the weak machines, ask for ``HARDWARE_WEAK``,
+                ``OS_INSTALL``, ``CUSTOM`` and ``UNREPORTED`` rather than reading
+                ``MachineResource.fingerprint_below_minimum`` off every page: that flag
+                follows each machine's policy, this filter does not. Members of
+                ``FingerprintStrength`` or their raw wire strings.
 
         Returns:
             One page of machines plus the server's own page metadata.
+
+        Raises:
+            TypeError: If ``fingerprint_strengths`` is a single string instead of a sequence.
+            ValueError: If a strength is empty or contains a comma, which would corrupt
+                the comma-separated value.
         """
         effective_size = page_size if page_size is not None else MAX_PAGE_SIZE
         params: dict[str, Any] = {
@@ -1671,6 +1704,10 @@ class MachinesClient:
             params["filter[license]"] = str(license_id)
         if platform is not None:
             params["filter[platform]"] = platform
+        if fingerprint_strengths:
+            params["filter[fingerprint_strength]"] = _fingerprint_strength_csv(
+                fingerprint_strengths
+            )
 
         data, meta = _send_request_with_meta(
             self._http, self._config, "GET", "/machines", params=params

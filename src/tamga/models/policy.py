@@ -13,6 +13,8 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from tamga.models.machine import FingerprintStrength, parse_optional_fingerprint_strength
+
 
 class OverageStrategy(str, Enum):
     """Multiplies the relevant ``max_*`` limit before comparing usage against it.
@@ -310,6 +312,14 @@ class PolicyResource:
             scope means for ``409 FINGERPRINT_TAKEN``. Defaults to
             ``"UNIQUE_PER_LICENSE"``, which is also what the server treats any
             unrecognized value as.
+        fingerprint_min_strength: The weakest machine fingerprint this policy's vendor wants
+            to see, or ``None`` (the default, and what an older server's response decodes
+            to) for no minimum. The server stores only ``HARDWARE``, ``HARDWARE_WEAK`` or
+            ``OS_INSTALL`` here. **Warn-only**: a machine below it is still activated and
+            still validates; it is flagged by
+            ``MachineResource.fingerprint_below_minimum`` and a
+            ``machine.fingerprint.weak`` webhook raised at activation. An unrecognised
+            level decodes leniently, see ``FingerprintStrength``.
 
     Note:
         **``max_memory`` and ``max_disk`` are not modeled.** Both exist as
@@ -350,6 +360,7 @@ class PolicyResource:
     heartbeat_duration: int | None = None
     require_heartbeat: bool = False
     machine_uniqueness_strategy: str = "UNIQUE_PER_LICENSE"
+    fingerprint_min_strength: FingerprintStrength | None = None
 
     # Deliberately invisible to type checkers. `__getattr__` on a class makes
     # mypy accept *any* attribute name on it, which would erase the very
@@ -489,6 +500,9 @@ class PolicyResource:
             require_heartbeat=bool(attributes.get("require_heartbeat", False)),
             machine_uniqueness_strategy=attributes.get(
                 "machine_uniqueness_strategy", "UNIQUE_PER_LICENSE"
+            ),
+            fingerprint_min_strength=parse_optional_fingerprint_strength(
+                attributes.get("fingerprint_min_strength")
             ),
         )
 
