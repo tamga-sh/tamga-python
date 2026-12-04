@@ -442,6 +442,43 @@ Passing a plain string to `activate_machine` keeps working. It now also records
 `metadata.fingerprint = {"scheme": "custom"}` and refuses a `metadata` of your own that already holds
 the key `fingerprint` (`ReservedMetadataKeyError`, raised before any request is made).
 
+### Reading how the server rated a fingerprint
+
+The server records the descriptor above on the machine and rates it **itself**, from the source
+label alone, so a patched client cannot talk its way up. Read it back:
+
+```python
+from tamga.models.machine import FingerprintStrength
+
+machine = client.machines.get(machine_id)
+# "tamga-hw-v1" / "custom" / None, then the source label, then the server's rating.
+print(machine.fingerprint_scheme, machine.fingerprint_source, machine.fingerprint_strength.value)
+if machine.fingerprint_below_minimum:
+    # The policy asked for a stronger fingerprint than this machine has. Warn-only:
+    # the machine is still activated and validates.
+    ...
+
+# The weak machines of one licence, whatever their policy says (sent as one
+# comma-separated filter[fingerprint_strength]; an empty list sends nothing).
+weak = client.machines.list(
+    license_id=license_id,
+    fingerprint_strengths=[
+        FingerprintStrength.HARDWARE_WEAK,
+        FingerprintStrength.OS_INSTALL,
+        FingerprintStrength.CUSTOM,
+        FingerprintStrength.UNREPORTED,
+    ],
+)
+```
+
+`FingerprintStrength` is `HARDWARE`, `HARDWARE_WEAK`, `OS_INSTALL`, `CUSTOM` or `UNREPORTED`. A level
+a newer server adds decodes to a member whose `value` is the raw string and whose `is_known` is
+`False`, so it never makes a machine undecodable. A policy's weakest accepted level is
+`PolicyResource.fingerprint_min_strength` (`None` = no minimum). Machines created before the server
+tracked this, and every response from an older server, read as `UNREPORTED` with no scheme and no
+source. A signed `.mach` file carries the same four attributes when the server that issued it knew
+them.
+
 ### Custom fingerprints (`machine_fingerprint`)
 
 When your product has its own notion of a machine, canonicalise the components you chose:

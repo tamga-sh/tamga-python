@@ -312,6 +312,23 @@ individually; see `.github/workflows/ci.yml` for the exact order
     `ReservedMetadataKeyError` before any request.
   - Existing installs keep their stored fingerprint; `detect()` never reads a stored one and the SDK
     never rewrites one (contract 9a). Do not add "upgrade on start-up" helpers.
+- **The server rates the fingerprint; the SDK only reads the rating** (`tamga-api` 0.5.2). A machine
+  carries `fingerprint_scheme`, `fingerprint_source`, `fingerprint_strength` and
+  `fingerprint_below_minimum`; a policy carries `fingerprint_min_strength`; `GET /machines` takes
+  `filter[fingerprint_strength]` (one CSV value, `machines.list(fingerprint_strengths=[...])`; an empty
+  list sends nothing). `models.machine.FingerprintStrength` is the **server's** spelling (`HARDWARE`,
+  `HARDWARE_WEAK`, `OS_INSTALL`, `CUSTOM`, `UNREPORTED`), not `fingerprint.hardware.Strength` (the
+  lower-case label this SDK *claims* in `metadata.fingerprint`; the server ignores the claim and rates
+  from the source). It is a `str` Enum whose `_missing_` builds a pseudo-member named `UNKNOWN` that keeps
+  the raw string (`is_known` is `False`), so a new server level never fails a machine or policy; compare
+  with `==`/`is_known`, never `is`, for unknowns. All four machine attributes and the policy one default
+  (`None`/`UNREPORTED`/`False`): an older server and a `.mach` issued before it omit them and must keep
+  decoding. They sit after `raw` on `MachineResource` (and last on `PolicyResource`) so positional
+  construction keeps its 1.x order: adding them is a minor. There is no ordering on the enum on purpose;
+  `fingerprint_below_minimum` is the server's verdict against the policy's *current* minimum and only
+  flags, never refuses. The `.mach` signature covers `enc`'s base64 string and is checked before any
+  parse, so the new fields cannot change what verifies. `parse_fingerprint_strength` refuses a
+  non-string (`ValueError`) rather than coercing it.
 - **`machine_fingerprint` canonicalises; it does NOT read hardware.** The server stores
   `fingerprint TEXT NOT NULL` with no length limit, no `CHECK` and no normalisation, unique per
   `(license_id, fingerprint)`, and all eight SDKs send the caller's string byte-for-byte — so

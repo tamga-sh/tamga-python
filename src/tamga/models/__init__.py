@@ -11,6 +11,7 @@ from tamga.models.health import HealthStatus
 from tamga.models.license import LicenseFileResource, LicenseResource, LicenseScope
 from tamga.models.machine import (
     ComponentResource,
+    FingerprintStrength,
     HeartbeatStatus,
     MachineFileResource,
     MachineResource,
@@ -48,6 +49,7 @@ __all__ = [
     "CheckInInterval",
     "ComponentResource",
     "Entitlement",
+    "FingerprintStrength",
     "HeartbeatCullStrategy",
     "HeartbeatResurrectionStrategy",
     "HealthStatus",

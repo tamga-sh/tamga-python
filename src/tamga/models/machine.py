@@ -80,6 +80,84 @@ class HeartbeatStatus(str, Enum):
     RESURRECTED = "RESURRECTED"
 
 
+class FingerprintStrength(str, Enum):
+    """How the server rates a machine's fingerprint.
+
+    How far the fingerprint can be trusted to identify the hardware. Read from
+    ``MachineResource.fingerprint_strength`` and
+    ``PolicyResource.fingerprint_min_strength``, and accepted by
+    ``machines.list(fingerprint_strengths=...)``. The wire spelling is upper case.
+
+    This is **not** ``tamga.fingerprint.hardware.Strength``: that one is the lower-case
+    label this SDK *claims* in ``metadata.fingerprint`` when it activates. The server
+    ignores the claim and rates the machine from the source label alone, in the
+    spelling below, so a patched client cannot talk its way up.
+
+    **Lenient decode.** Any other wire value becomes a member of this enum whose
+    ``name`` is ``"UNKNOWN"`` and whose ``value`` is the raw string, so a level the
+    server adds later never makes a whole machine or policy undecodable. Test
+    ``is_known`` rather than ``is``, because every unrecognised string is its own
+    object. There is deliberately no ordering: whether a machine is below its
+    policy's minimum is the server's verdict
+    (``MachineResource.fingerprint_below_minimum``), and a client-side
+    re-derivation would have to guess where an unknown level ranks.
+    """
+
+    HARDWARE = "HARDWARE"
+    """Read from firmware or the boot disk.
+
+    The sources are ``smbios-system-uuid``, ``smbios-serial``, ``platform-uuid`` and
+    ``boot-disk-serial``.
+    """
+
+    HARDWARE_WEAK = "HARDWARE_WEAK"
+    """Real hardware, but easy to change (``permanent-mac``)."""
+
+    OS_INSTALL = "OS_INSTALL"
+    """An id the operating system generated at install time (``os-machine-id``).
+
+    It survives neither a reinstall nor a cloned disk.
+    """
+
+    CUSTOM = "CUSTOM"
+    """A fingerprint the vendor chose. The server can say nothing about it."""
+
+    UNREPORTED = "UNREPORTED"
+    """No provenance was reported, or the machine predates it.
+
+    Also what a response that lacks the attribute decodes to.
+    """
+
+    @classmethod
+    def _missing_(cls, value: object) -> FingerprintStrength | None:
+        """Keep an unrecognised wire string instead of raising."""
+        if not isinstance(value, str):
+            return None
+        pseudo = str.__new__(cls, value)
+        pseudo._name_ = "UNKNOWN"
+        pseudo._value_ = value
+        return pseudo
+
+    @property
+    def is_known(self) -> bool:
+        """``False`` for a level this SDK version does not model."""
+        return self._name_ != "UNKNOWN"
+
+
+def parse_fingerprint_strength(raw: object) -> FingerprintStrength:
+    """Decode a wire ``fingerprint_strength``; absent or ``null`` is ``UNREPORTED``."""
+    if raw is None:
+        return FingerprintStrength.UNREPORTED
+    return FingerprintStrength(raw)
+
+
+def parse_optional_fingerprint_strength(raw: object) -> FingerprintStrength | None:
+    """Decode a wire ``fingerprint_min_strength``; absent or ``null`` is ``None``."""
+    if raw is None:
+        return None
+    return FingerprintStrength(raw)
+
+
 @dataclass(frozen=True)
 class MachineResource:
     """A machine activated against a license.
@@ -126,6 +204,25 @@ class MachineResource:
         environment_id: The environment, if any.
         raw: The whole verified payload (``{"data": ..., "meta": ...}``) when
             this machine came out of a verified ``.mach`` file, else ``None``.
+        fingerprint_scheme: How the fingerprint was derived (``"tamga-hw-v1"`` for
+            ``tamga.fingerprint.hardware.detect``, ``"custom"`` for one the vendor
+            chose), or ``None`` when the activation reported nothing. A
+            self-description by the client, not something the server verified.
+        fingerprint_source: Which hardware source produced it (``"boot-disk-serial"``,
+            ``"smbios-system-uuid"``, ``"permanent-mac"``, ...) when the scheme is
+            ``tamga-hw-v1`` and the label is one the server knows, else ``None``.
+        fingerprint_strength: How the **server** rates the fingerprint, derived from
+            ``fingerprint_source`` and never from what the client claims. See
+            ``FingerprintStrength``. ``UNREPORTED`` on a machine created before the
+            server tracked provenance and on a response (or signed ``.mach`` file) from
+            a server that predates it.
+        fingerprint_below_minimum: ``True`` when ``fingerprint_strength`` ranks below the
+            policy's ``fingerprint_min_strength`` *as it is now*, so editing the policy
+            re-flags machines created under the old minimum. ``False`` when the policy
+            sets none. A flag only: the server never refuses an activation over it.
+
+    The four ``fingerprint_*`` attributes sit after ``raw`` so that positional
+    construction of this dataclass keeps its 1.x argument order.
     """
 
     id: UUID
@@ -150,6 +247,10 @@ class MachineResource:
     group_id: UUID | None = None
     environment_id: UUID | None = None
     raw: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+    fingerprint_scheme: str | None = None
+    fingerprint_source: str | None = None
+    fingerprint_strength: FingerprintStrength = FingerprintStrength.UNREPORTED
+    fingerprint_below_minimum: bool = False
 
 
 @dataclass(frozen=True)

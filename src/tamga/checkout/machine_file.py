@@ -122,7 +122,11 @@ from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_machine_file_key
 from tamga.crypto.rsa import verify_pkcs1v15, verify_pss
 from tamga.errors import SchemeNotSupportedError
-from tamga.models.machine import HeartbeatStatus, MachineResource
+from tamga.models.machine import (
+    HeartbeatStatus,
+    MachineResource,
+    parse_fingerprint_strength,
+)
 from tamga.models.policy import LicenseScheme
 from tamga.models.signing_key import SigningKey
 
@@ -710,6 +714,11 @@ def _machine_from(
         heartbeat_status = HeartbeatStatus.NOT_STARTED
 
     try:
+        fingerprint_strength = parse_fingerprint_strength(attributes.get("fingerprint_strength"))
+    except ValueError as exc:
+        raise ValueError("malformed machine file: fingerprint_strength is not a string") from exc
+
+    try:
         return MachineResource(
             id=data["id"],
             fingerprint=attributes.get("fingerprint", ""),
@@ -728,6 +737,10 @@ def _machine_from(
             group_id=_optional_uuid(attributes.get("group_id")),
             environment_id=_optional_uuid(attributes.get("environment_id")),
             raw=raw,
+            fingerprint_scheme=attributes.get("fingerprint_scheme"),
+            fingerprint_source=attributes.get("fingerprint_source"),
+            fingerprint_strength=fingerprint_strength,
+            fingerprint_below_minimum=bool(attributes.get("fingerprint_below_minimum", False)),
         )
     except ValueError as exc:
         raise ValueError("malformed machine file: an id attribute is not a UUID") from exc
