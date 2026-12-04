@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.5.0](https://github.com/tamga-sh/tamga-python/compare/v1.4.0...v1.5.0) (2026-12-04)
+
+
+### Features
+
+* **machines:** read the server's fingerprint provenance and rating ([#59](https://github.com/tamga-sh/tamga-python/issues/59)) ([9917a34](https://github.com/tamga-sh/tamga-python/commit/9917a34ba771301e1f93a5ef30e9f5e5cc083cdd))
+
 ## [1.4.0](https://github.com/tamga-sh/tamga-python/compare/v1.3.1...v1.4.0) (2026-12-02)
 
 
