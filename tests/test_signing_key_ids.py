@@ -2,16 +2,10 @@
 
 ⚠️ Crypto-bearing — changes here require a mandatory security-reviewer pass.
 
-The vectors in ``tests/fixtures/signing_keys/signing-key-ids.json`` were produced by an
-independent SHA-256 implementation, not by this SDK; see that directory's README.
-
-The twelve ``kid`` values in ``tests/fixtures/machine_files/manifest.json`` (the
-server-regenerated set) come from the server's own ``check_out_machine`` path. Per scheme
-group the ``kid`` is ``key_id(<that account's Ed25519 public key>)`` whatever scheme signed
-the file, so for the Ed25519 group it reproduces from the manifest's ``public_key_b64`` (a
-known-answer pair for the **hash rule**), and for the RSA and ECDSA groups it names an Ed25519
-key that is *not* the signing key in the manifest. See
-``test_key_id_reproduces_every_machine_file_fixture_kid``.
+The rule (``docs/sdk.md`` "Cryptography policy"): ``kid`` is the first 8 bytes of SHA-384 over the
+public key's **SPKI DER** (the decoded bytes, not the base64 text), as 16 lower-case hex
+characters. The known answers are the vendored server vectors under ``tests/fixtures/ml_dsa/``
+plus digests computed here with ``hashlib``, never by the SDK's own ``key_id``.
 """
 
 from __future__ import annotations
@@ -25,118 +19,80 @@ from typing import Any
 import pytest
 
 from tamga.checkout.key_set import SigningKeySet
-from tamga.crypto.ed25519 import UNBACKFILLED_ACCOUNT_KEY_ID, key_id
+from tamga.crypto.ml_dsa import key_id
 from tamga.models.signing_key import (
     ACTIVE_STATUS,
-    ED25519_ALGORITHM,
+    ML_DSA_87_ALGORITHM,
     RETIRED_STATUS,
     SigningKey,
 )
+from tests.ml_dsa_support import generate_ml_dsa
 
-VECTOR_FILE = Path(__file__).parent / "fixtures" / "signing_keys" / "signing-key-ids.json"
-VECTORS: dict[str, Any] = json.loads(VECTOR_FILE.read_text(encoding="utf-8"))
+FIXTURE_DIR = Path(__file__).parent / "fixtures" / "ml_dsa"
+VECTORS: dict[str, Any] = json.loads((FIXTURE_DIR / "ml_dsa_vectors.json").read_text())
+PROOF_VECTORS: dict[str, Any] = json.loads((FIXTURE_DIR / "offline-proof-v3.json").read_text())
+SIG_VECTORS: dict[str, Any] = json.loads((FIXTURE_DIR / "response-signature.json").read_text())
 
-MACHINE_FILE_MANIFEST: dict[str, dict[str, Any]] = json.loads(
-    (Path(__file__).parent / "fixtures" / "machine_files" / "manifest.json").read_text(
-        encoding="utf-8"
-    )
+VALID_KEY_A = VECTORS["key"]["public_key_spki_b64"]
+VALID_KEY_B = VECTORS["other_public_key_spki_b64"]
+
+
+def _expected_kid(public_key_b64: str) -> str:
+    return hashlib.sha384(base64.b64decode(public_key_b64)).digest()[:8].hex()
+
+
+def test_key_id_reproduces_the_server_vector() -> None:
+    assert key_id(base64.b64decode(VALID_KEY_A)) == VECTORS["key"]["kid"] == "b3ff80b967190625"
+
+
+@pytest.mark.parametrize(
+    ("public_key", "kid"),
+    [
+        (VECTORS["key"]["public_key_spki_b64"], VECTORS["key"]["kid"]),
+        (PROOF_VECTORS["public_key_b64"], PROOF_VECTORS["kid"]),
+        (SIG_VECTORS["public_key_b64"], SIG_VECTORS["kid"]),
+        (VECTORS["other_public_key_spki_b64"], "471d77fc4bb7bb64"),
+    ],
 )
-
-VALID_KEY_A = base64.b64encode(bytes(range(32))).decode("ascii")
-VALID_KEY_B = base64.b64encode(bytes(range(0x20, 0x40))).decode("ascii")
-
-
-@pytest.mark.parametrize("vector", VECTORS["vectors"], ids=lambda v: str(v["name"]))
-def test_key_id_reproduces_every_independent_vector(vector: dict[str, Any]) -> None:
-    assert key_id(vector["publicKey"]) == vector["kid"]
+def test_key_id_reproduces_every_independent_known_answer(public_key: str, kid: str) -> None:
+    assert key_id(base64.b64decode(public_key)) == kid
+    assert _expected_kid(public_key) == kid
 
 
-def test_key_id_hashes_the_base64_string_not_the_decoded_bytes() -> None:
-    """The trap this whole fixture exists for.
+def test_key_id_hashes_the_der_bytes_not_the_base64_text_and_not_with_sha256() -> None:
+    """The traps: hashing the published string, or using the old SHA-256 rule.
 
-    The positive assertion alone does not catch it in isolation, so both sides are
-    pinned: the correct id must be produced, and the id an implementation that decoded
-    first would produce must not be. The third assertion establishes that the "wrong"
-    constant really is the decode-first answer, so the second one is not vacuous.
+    Both wrong answers are computed here, so asserting they differ is not vacuous.
     """
-    negative = VECTORS["negative"]
-    public_key = negative["publicKey"]
+    der = base64.b64decode(VALID_KEY_A)
+    correct = key_id(der)
 
-    assert key_id(public_key) == negative["correctKid"]
-    assert key_id(public_key) != negative["wrongKidIfDecodedFirst"]
-    assert (
-        hashlib.sha256(base64.b64decode(public_key)).digest()[:8].hex()
-        == negative["wrongKidIfDecodedFirst"]
-    )
-
-
-@pytest.mark.parametrize("name", sorted(MACHINE_FILE_MANIFEST))
-def test_key_id_reproduces_every_machine_file_fixture_kid(name: str) -> None:
-    """What the server's ``kid`` claim names, on its own output.
-
-    ``check_out_machine.rs`` selects the *signing* key by the license's scheme, but derives
-    the ``kid`` from ``account.ed25519_public_key`` **unconditionally**. So:
-
-    - an Ed25519-signed file's ``kid`` is the hash of its own signing key — a known-answer
-      pair for the hash rule (``lowercase_hex(SHA-256(public-key string)[0..8])``);
-    - an RSA- or ECDSA-signed file's ``kid`` names the account's Ed25519 key, which had no
-      part in the signature and is not in the manifest — so it must **not** equal the hash of
-      the signing key (DER / a 65-byte point). That is exactly why
-      ``MachineFile.verify_with_key_set`` refuses every scheme but Ed25519 rather than looking
-      the ``kid`` up and reporting an authentic RSA file as forged.
-    """
-    entry = MACHINE_FILE_MANIFEST[name]
-    if entry["scheme"] == "Ed25519Sign":
-        assert key_id(entry["public_key_b64"]) == entry["kid"]
-    else:
-        assert key_id(entry["public_key_b64"]) != entry["kid"]
-
-
-def test_each_machine_file_fixture_scheme_group_is_one_account_with_one_kid() -> None:
-    """Within a scheme group every file names the same ``kid`` (one account, one Ed25519 key).
-
-    The four groups are four separate generated accounts, hence four ``kid`` values. A change
-    that made one group's files disagree would mean a different account or a regenerated set
-    copied over only in part: the set must be replaced as a whole.
-    """
-    kids: dict[str, set[str]] = {}
-    for entry in MACHINE_FILE_MANIFEST.values():
-        kids.setdefault(entry["scheme"], set()).add(entry["kid"])
-
-    assert len(kids) == 4
-    assert all(len(group) == 1 for group in kids.values())
-    assert len({next(iter(group)) for group in kids.values()}) == 4
+    assert correct == hashlib.sha384(der).digest()[:8].hex()
+    assert correct != hashlib.sha384(VALID_KEY_A.encode()).digest()[:8].hex()
+    assert correct != hashlib.sha256(der).digest()[:8].hex()
+    assert correct != hashlib.sha256(VALID_KEY_A.encode()).digest()[:8].hex()
 
 
 def test_key_id_is_sixteen_lowercase_hex_characters() -> None:
-    """Eight *bytes* of digest, not eight characters — the other half of the trap."""
-    computed = key_id(VALID_KEY_A)
+    computed = key_id(base64.b64decode(VALID_KEY_A))
     assert len(computed) == 16
     assert computed == computed.lower()
     assert all(character in "0123456789abcdef" for character in computed)
 
 
-def test_unbackfilled_account_constant_is_the_empty_key_id() -> None:
-    assert key_id("") == UNBACKFILLED_ACCOUNT_KEY_ID
-    assert hashlib.sha256(b"").digest()[:8].hex() == UNBACKFILLED_ACCOUNT_KEY_ID
-
-
-def test_key_id_is_sensitive_to_the_exact_published_string() -> None:
-    """Normalizing a published key changes its id, so the published form is kept verbatim."""
-    assert key_id(VALID_KEY_A) != key_id(VALID_KEY_A.rstrip("="))
-    assert key_id(VALID_KEY_A) != key_id(f" {VALID_KEY_A}")
-
-
 class TestSigningKey:
-    def test_ed25519_factory_derives_the_kid(self) -> None:
-        key = SigningKey.ed25519(VALID_KEY_A)
-        assert key.kid == key_id(VALID_KEY_A)
-        assert key.algorithm == ED25519_ALGORITHM
+    def test_ml_dsa_87_factory_derives_the_kid(self) -> None:
+        key = SigningKey.ml_dsa_87(VALID_KEY_A)
+        assert key.kid == VECTORS["key"]["kid"]
+        assert key.algorithm == ML_DSA_87_ALGORITHM
         assert key.status == ACTIVE_STATUS
         assert key.kid_is_self_consistent
 
-    def test_public_key_bytes_decodes_the_raw_key(self) -> None:
-        assert SigningKey.ed25519(VALID_KEY_A).public_key_bytes == bytes(range(32))
+    def test_public_key_bytes_decodes_the_spki(self) -> None:
+        decoded = SigningKey.ml_dsa_87(VALID_KEY_A).public_key_bytes
+        assert decoded == base64.b64decode(VALID_KEY_A)
+        assert decoded is not None
+        assert len(decoded) == 2614
 
     @pytest.mark.parametrize(
         "public_key",
@@ -144,28 +100,48 @@ class TestSigningKey:
             pytest.param("", id="empty"),
             pytest.param("not base64!!", id="not_base64"),
             pytest.param(base64.b64encode(b"short").decode("ascii"), id="too_short"),
-            pytest.param(base64.b64encode(bytes(64)).decode("ascii"), id="too_long"),
+            pytest.param(base64.b64encode(bytes(2614)).decode("ascii"), id="not_a_key"),
+            pytest.param(base64.b64encode(bytes(32)).decode("ascii"), id="raw_ed25519_size"),
         ],
     )
     def test_public_key_bytes_is_none_for_anything_unusable(self, public_key: str) -> None:
-        assert SigningKey(kid="x", public_key=public_key).public_key_bytes is None
+        key = SigningKey(kid="x", public_key=public_key)
+        assert key.public_key_bytes is None
+        assert key.computed_kid is None
+        assert not key.kid_is_self_consistent
+
+    def test_a_key_of_another_algorithm_is_unusable(self) -> None:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        for curve in (ec.SECP256R1(), ec.SECP384R1(), ec.SECP521R1()):
+            der = (
+                ec.generate_private_key(curve)
+                .public_key()
+                .public_bytes(
+                    serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                )
+            )
+            published = base64.b64encode(der).decode("ascii")
+            assert SigningKey(kid="x", public_key=published).public_key_bytes is None
 
     def test_kid_is_self_consistent_detects_a_mislabelled_key(self) -> None:
         mislabelled = SigningKey(kid="0000000000000000", public_key=VALID_KEY_A)
         assert not mislabelled.kid_is_self_consistent
-        assert mislabelled.computed_kid == key_id(VALID_KEY_A)
+        assert mislabelled.computed_kid == VECTORS["key"]["kid"]
 
-    def test_is_retired_and_is_ed25519_are_case_insensitive(self) -> None:
+    def test_is_retired_and_is_ml_dsa_87_are_case_insensitive(self) -> None:
         assert SigningKey(kid="x", public_key=VALID_KEY_A, status="RETIRED").is_retired
-        assert not SigningKey.ed25519(VALID_KEY_A).is_retired
-        assert SigningKey(kid="x", public_key=VALID_KEY_A, algorithm="ED25519").is_ed25519
-        assert not SigningKey(kid="x", public_key=VALID_KEY_A, algorithm="rsa2048").is_ed25519
+        assert not SigningKey.ml_dsa_87(VALID_KEY_A).is_retired
+        assert SigningKey(kid="x", public_key=VALID_KEY_A, algorithm="ML_DSA_87").is_ml_dsa_87
+        for other in ("ed25519", "rsa2048", "ecdsa_p256", "ecdsa_p384", "ml_dsa_65"):
+            assert not SigningKey(kid="x", public_key=VALID_KEY_A, algorithm=other).is_ml_dsa_87
 
 
 class TestSigningKeySet:
     def test_from_public_keys_derives_every_kid(self) -> None:
         key_set = SigningKeySet.from_public_keys([VALID_KEY_A, VALID_KEY_B])
-        assert key_set.kids == (key_id(VALID_KEY_A), key_id(VALID_KEY_B))
+        assert key_set.kids == (VECTORS["key"]["kid"], "471d77fc4bb7bb64")
         assert len(key_set) == 2
 
     def test_from_public_keys_is_strict_about_a_typo(self) -> None:
@@ -174,38 +150,65 @@ class TestSigningKeySet:
         with pytest.raises(ValueError, match="index 1"):
             SigningKeySet.from_public_keys([VALID_KEY_A, "definitely-not-a-key"])
 
+    @pytest.mark.parametrize(
+        "curve_name",
+        ["ed25519", "secp256r1", "secp384r1", "secp521r1", "rsa", "ml-dsa-65"],
+        ids=str,
+    )
+    def test_from_public_keys_refuses_a_key_that_is_not_ml_dsa_87(self, curve_name: str) -> None:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, mldsa, rsa
+
+        curves = {"secp256r1": ec.SECP256R1(), "secp384r1": ec.SECP384R1()}
+        private: Any
+        if curve_name == "ed25519":
+            private = ed25519.Ed25519PrivateKey.generate()
+        elif curve_name == "rsa":
+            private = rsa.generate_private_key(65537, 2048)
+        elif curve_name == "ml-dsa-65":
+            private = mldsa.MLDSA65PrivateKey.generate()
+        else:
+            private = ec.generate_private_key(curves.get(curve_name, ec.SECP521R1()))
+        der = private.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+
+        with pytest.raises(ValueError, match="index 0"):
+            SigningKeySet.from_public_keys([base64.b64encode(der).decode("ascii")])
+
     def test_constructor_is_lenient_so_one_bad_row_strands_nothing(self) -> None:
         """The opposite policy, for the server's whole key history."""
         key_set = SigningKeySet(
             [
-                SigningKey.ed25519(VALID_KEY_A),
+                SigningKey.ml_dsa_87(VALID_KEY_A),
                 SigningKey(kid="future", public_key=VALID_KEY_B, algorithm="rsa2048"),
                 SigningKey(kid="broken", public_key="not base64!!"),
             ]
         )
         assert len(key_set) == 3
-        assert [key.kid for key in key_set.usable_keys] == [key_id(VALID_KEY_A)]
+        assert [key.kid for key in key_set.usable_keys] == [VECTORS["key"]["kid"]]
 
     def test_find_matches_the_published_id(self) -> None:
         key_set = SigningKeySet.from_public_keys([VALID_KEY_A])
-        assert key_set.find(key_id(VALID_KEY_A)) is not None
+        assert key_set.find(VECTORS["key"]["kid"]) is not None
         assert key_set.find("0000000000000000") is None
+        assert key_set.find("") is None
 
     def test_find_also_matches_a_mislabelled_keys_computed_id(self) -> None:
         """So a server that ever mislabelled a key cannot make a genuine file look forged."""
         key_set = SigningKeySet([SigningKey(kid="0000000000000000", public_key=VALID_KEY_A)])
-        assert key_set.find(key_id(VALID_KEY_A)) is not None
+        assert key_set.find(VECTORS["key"]["kid"]) is not None
         assert key_set.find("0000000000000000") is not None
 
     def test_inconsistent_keys_reports_the_mismatch(self) -> None:
-        good = SigningKey.ed25519(VALID_KEY_A)
+        good = SigningKey.ml_dsa_87(VALID_KEY_A)
         bad = SigningKey(kid="0000000000000000", public_key=VALID_KEY_B)
         assert SigningKeySet([good, bad]).inconsistent_keys == (bad,)
         assert SigningKeySet([good]).inconsistent_keys == ()
 
     def test_repr_shows_ids_and_no_key_material(self) -> None:
         key_set = SigningKeySet.from_public_keys([VALID_KEY_A])
-        assert key_id(VALID_KEY_A) in repr(key_set)
+        assert VECTORS["key"]["kid"] in repr(key_set)
         assert VALID_KEY_A not in repr(key_set)
 
     def test_set_equality_and_iteration(self) -> None:
@@ -218,13 +221,19 @@ class TestSigningKeySet:
         assert first.keys == tuple(first)
 
     def test_an_empty_set_is_representable(self) -> None:
-        """The normal state of an account that has never rotated."""
+        """The state of a client that has not fetched or pinned anything yet."""
         assert len(SigningKeySet()) == 0
         assert SigningKeySet().usable_keys == ()
 
     def test_retired_keys_are_kept_and_usable(self) -> None:
         """The entire point: a retired key must still verify files signed before rotation."""
-        retired = SigningKey.ed25519(VALID_KEY_A, status=RETIRED_STATUS)
+        retired = SigningKey.ml_dsa_87(VALID_KEY_A, status=RETIRED_STATUS)
         key_set = SigningKeySet([retired])
         assert retired.is_retired
         assert key_set.usable_keys == (retired,)
+
+    def test_a_fresh_key_round_trips_through_the_published_form(self) -> None:
+        _, public = generate_ml_dsa()
+        key = public.signing_key()
+        assert key.kid == public.kid()
+        assert key.public_key_bytes == public.spki_der()

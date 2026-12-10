@@ -1,8 +1,15 @@
-"""Signed validation replies (contract A5, request-body binding), against the v2 golden vectors."""
+"""Signed validation replies (body envelope, request-body binding), against the ML-DSA-87 vectors.
+
+⚠️ Crypto-bearing — changes here require a mandatory security-reviewer pass.
+
+The vectors are vendored from the API under ``tests/fixtures/ml_dsa/`` (see its PROVENANCE.md).
+``response.envelope`` is the wire body; ``response.body`` is the original body it carries.
+"""
 
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -23,10 +30,11 @@ from tamga.models.license import LicenseScope
 from tamga.models.validation import ValidationCode
 from tamga.response_signing import ResponseSigning, new_nonce, request_digest
 from tamga.transport import LicenseAuth
+from tests.ml_dsa_support import load_ml_dsa
 
-VECTORS = json.loads(
-    (Path(__file__).parent / "fixtures" / "hardening" / "response-signature.json").read_text()
-)
+FIXTURES = Path(__file__).parent / "fixtures" / "ml_dsa"
+VECTORS = json.loads((FIXTURES / "response-signature.json").read_text())
+WRONG_CONTEXT = json.loads((FIXTURES / "ml_dsa_vectors.json").read_text())["wrong_context"]
 CASES = {case["name"]: case for case in VECTORS["cases"]}
 ACCOUNT = "01936f3e-0000-7000-8000-00000000a001"
 LICENSE = UUID("01936f3e-0000-7000-8000-00000000b001")
@@ -34,20 +42,38 @@ PRODUCT = VECTORS["expected_product_id"]
 KEY = "TAMGA-VECTOR-KEY-0001"
 KEY_SET = SigningKeySet.from_public_keys([VECTORS["public_key_b64"]])
 ACCOUNT_PREFIX = f"/v1/accounts/{ACCOUNT}"
+PRIVATE = load_ml_dsa(VECTORS["private_key_pkcs8_b64"])
 
 #: Which step of the contract's order failed, as the detail text names it.
 STEP_TEXT = {
-    "form": "Signature-Input form",
+    "form": "(form)",
     "nonce": "(nonce)",
-    "content_digest": "content digest",
+    "content_digest": "(content digest)",
     "signature": "(signature)",
     "skew": "created is not close",
 }
 
 
+def _copy(case: dict[str, Any]) -> dict[str, Any]:
+    copied: dict[str, Any] = json.loads(json.dumps(case))
+    return copied
+
+
 def _nonce_of(case: dict[str, Any]) -> str:
     accept = case["request"]["headers"]["Tamga-Accept-Signature"]
-    return accept.split('nonce="')[1].rstrip('"')
+    return str(accept.split('nonce="')[1].rstrip('"'))
+
+
+def _signed(case: dict[str, Any]) -> dict[str, str]:
+    signed: dict[str, str] = json.loads(case["response"]["envelope"])["meta"]["signed"]
+    return signed
+
+
+def _with_signed(case: dict[str, Any], **changes: str) -> dict[str, Any]:
+    mutated = _copy(case)
+    signed = {**_signed(case), **changes}
+    mutated["response"]["envelope"] = json.dumps({"meta": {"signed": signed}})
+    return mutated
 
 
 def _config(
@@ -77,7 +103,9 @@ def _transport(case: dict[str, Any], seen: list[httpx.Request]) -> httpx.MockTra
         seen.append(request)
         response = case["response"]
         return httpx.Response(
-            response["status"], content=response["body"].encode(), headers=response["headers"]
+            response["status"],
+            content=response["envelope"].encode(),
+            headers={"Content-Type": "application/vnd.api+json"},
         )
 
     return httpx.MockTransport(handler)
@@ -104,9 +132,10 @@ def _send_vector_request(
     )
 
 
-def test_the_vector_file_is_version_2_with_the_eleven_agreed_cases() -> None:
+def test_the_vector_file_is_version_4_with_the_eleven_agreed_cases() -> None:
     # A parametrised test over an emptied list passes vacuously; pin the file's shape.
-    assert VECTORS["version"] == 2
+    assert VECTORS["version"] == 4
+    assert VECTORS["algorithm"] == "ml-dsa-87"
     assert list(CASES) == [
         "valid_validate_key_with_body",
         "valid_validate_by_id_with_body",
@@ -120,7 +149,8 @@ def test_the_vector_file_is_version_2_with_the_eleven_agreed_cases() -> None:
         "downgrade_4_component_reply_to_request_with_body",
         "five_component_reply_to_request_without_body",
     ]
-    assert VECTORS["kid"] == "fa2c5e76886abdef"
+    assert VECTORS["kid"] == "b3ff80b967190625"
+    assert KEY_SET.kids == (VECTORS["kid"],)
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -132,13 +162,16 @@ def test_vector_outcomes(name: str) -> None:
     if outcome["verification"] == "OK":
         response = _send_vector_request(case, seen)
         assert response.status_code == 200
+        # The caller gets the original body, never the envelope.
+        assert response.content == case["response"]["body"].encode()
     else:
         with pytest.raises(ResponseSignatureInvalidError) as caught:
             _send_vector_request(case, seen)
         assert caught.value.code == "RESPONSE_SIGNATURE_INVALID"
         assert STEP_TEXT[outcome["failed_step"]] in caught.value.detail, outcome["failed_step"]
-        # The reply body must never be echoed into the error.
+        # Neither the envelope nor the inner body may be echoed into the error.
         assert case["response"]["body"] not in str(caught.value)
+        assert _signed(case)["body"] not in str(caught.value)
 
     # The SDK sent the case's body verbatim and the case's nonce.
     expected_body = case["request"]["body"]
@@ -147,6 +180,11 @@ def test_vector_outcomes(name: str) -> None:
         seen[0].headers["Tamga-Accept-Signature"]
         == case["request"]["headers"]["Tamga-Accept-Signature"]
     )
+
+
+def test_the_envelope_body_is_the_base64_of_the_original_body() -> None:
+    for case in CASES.values():
+        assert base64.b64decode(_signed(case)["body"]) == case["response"]["body"].encode()
 
 
 def test_the_recomputed_request_digest_matches_the_vectors_signature_base() -> None:
@@ -159,10 +197,20 @@ def test_the_recomputed_request_digest_matches_the_vectors_signature_base() -> N
 
     assert digest_line.split(": ", 1)[1] == request_digest(case["request"]["body"].encode())
     assert digest_line.split(": ", 1)[1] == (
-        "sha-256=:"
-        + base64.b64encode(hashlib.sha256(case["request"]["body"].encode()).digest()).decode()
+        "sha-512=:"
+        + base64.b64encode(hashlib.sha512(case["request"]["body"].encode()).digest()).decode()
         + ":"
     )
+
+
+def test_a_response_signed_under_the_offline_proof_context_is_refused() -> None:
+    (case,) = WRONG_CONTEXT["validation_responses"]
+    assert case["outcome"]["failed_step"] == "signature"
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(case, [])
+
+    assert "(signature)" in caught.value.detail
 
 
 def test_validate_by_key_sends_the_vector_body_byte_for_byte() -> None:
@@ -177,6 +225,8 @@ def test_validate_by_key_sends_the_vector_body_byte_for_byte() -> None:
     assert seen[0].content == case["request"]["body"].encode()
     assert result.meta.valid is True
     assert result.meta.code is ValidationCode.VALID
+    assert result.license is not None
+    assert str(result.license.id) == str(LICENSE)
 
 
 def test_quick_validate_is_the_four_component_form_with_a_flat_reply() -> None:
@@ -188,7 +238,7 @@ def test_quick_validate_is_the_four_component_form_with_a_flat_reply() -> None:
 
     assert seen[0].method == "GET"
     assert seen[0].content == b""
-    assert '"content-digest";req' not in case["response"]["headers"]["Signature-Input"]
+    assert '"content-digest";req' not in _signed(case)["signature_input"]
     assert result.meta.valid is True
     assert result.license is None
 
@@ -209,9 +259,14 @@ def test_vector_valid_signature_for_the_wrong_product_is_flipped_by_the_assertio
     assert result.meta.code is ValidationCode.PRODUCT_SCOPE_MISMATCH
 
 
-def test_a_reply_without_signature_headers_fails_when_required() -> None:
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    case["response"]["headers"] = {}
+def _unsigned(case: dict[str, Any]) -> dict[str, Any]:
+    unsigned = _copy(case)
+    unsigned["response"]["envelope"] = case["response"]["body"]
+    return unsigned
+
+
+def test_an_unsigned_reply_fails_when_required() -> None:
+    case = _unsigned(CASES["valid_validate_key_with_body"])
 
     with pytest.raises(ResponseSignatureMissingError) as caught:
         _send_vector_request(case, [], require=True)
@@ -219,17 +274,25 @@ def test_a_reply_without_signature_headers_fails_when_required() -> None:
     assert caught.value.code == "RESPONSE_SIGNATURE_MISSING"
 
 
-def test_a_reply_without_signature_headers_passes_through_when_not_required() -> None:
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    case["response"]["headers"] = {}
+def test_an_unsigned_reply_passes_through_when_not_required() -> None:
+    case = _unsigned(CASES["valid_validate_key_with_body"])
 
-    assert _send_vector_request(case, [], require=False).status_code == 200
+    response = _send_vector_request(case, [], require=False)
+
+    assert response.content == case["response"]["body"].encode()
 
 
-def test_headers_with_no_key_set_configured_pass_through_unverified() -> None:
-    case = CASES["tampered_body_valid_flipped"]
+def test_a_wrongly_signed_reply_is_refused_even_when_not_required() -> None:
+    with pytest.raises(ResponseSignatureInvalidError):
+        _send_vector_request(CASES["tampered_body_valid_flipped"], [], require=False)
 
-    assert _send_vector_request(case, [], key_set=None).status_code == 200
+
+def test_with_no_signing_configured_the_reply_is_not_touched() -> None:
+    case = CASES["valid_validate_key_with_body"]
+
+    response = _send_vector_request(case, [], key_set=None)
+
+    assert response.content == case["response"]["envelope"].encode()
 
 
 def test_no_accept_header_is_sent_when_signing_is_not_configured() -> None:
@@ -240,8 +303,10 @@ def test_no_accept_header_is_sent_when_signing_is_not_configured() -> None:
 
 
 def test_an_empty_key_set_cannot_verify_and_is_refused_rather_than_trusted() -> None:
-    with pytest.raises(ResponseSignatureInvalidError):
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
         _send_vector_request(CASES["valid_validate_key_with_body"], [], key_set=SigningKeySet())
+
+    assert "unknown keyid" in caught.value.detail
 
 
 def test_a_key_set_that_does_not_hold_the_signing_key_is_refused() -> None:
@@ -259,58 +324,203 @@ def test_a_set_holding_the_key_among_others_verifies() -> None:
     assert _send_vector_request(CASES["valid_validate_key_with_body"], [], key_set=both)
 
 
-def _mutated(name: str, header: str, value: str) -> dict[str, Any]:
-    case = json.loads(json.dumps(CASES[name]))
-    case["response"]["headers"][header] = value
-    return case
+def test_only_the_key_named_by_keyid_is_tried() -> None:
+    """A genuine signature under a key in the set must still fail if `keyid` names another key.
+
+    Re-signs the vector under the vector key but labels it with the other key's `kid`: a
+    verifier that tries every key would accept it.
+    """
+    other_b64 = VECTORS["other_public_key_b64"]
+    both = SigningKeySet.from_public_keys([other_b64, VECTORS["public_key_b64"]])
+    other_kid = both.keys[0].kid
+    case = CASES["valid_validate_key_with_body"]
+    signed = _signed(case)
+    params = signed["signature_input"].split("sig1=", 1)[1].replace(VECTORS["kid"], other_kid)
+    base = case["signature_base"].rsplit("\n", 1)[0] + f'\n"@signature-params": {params}'
+    mutated = _with_signed(
+        case,
+        signature_input="sig1=" + params,
+        signature="sig1=:" + base64.b64encode(PRIVATE.sign_response(base.encode())).decode() + ":",
+    )
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(mutated, [], key_set=both)
+
+    assert "(signature)" in caught.value.detail
 
 
 @pytest.mark.parametrize(
-    ("header", "mutate"),
+    ("member", "mutate"),
     [
-        ("Signature-Input", lambda v: v.replace('alg="ed25519"', 'alg="rsa"')),
-        ("Signature-Input", lambda v: v.replace('"@status" ', "")),
-        ("Signature-Input", lambda v: v + ";extra=1"),
-        ("Signature-Input", lambda v: v.replace("sig1=", "sig2=")),
-        ("Signature-Input", lambda v: v.replace('keyid="fa2c5e76886abdef"', 'keyid="XYZ"')),
-        ("Signature-Input", lambda v: v.replace("created=1764460800", "created=-1")),
-        ("Signature-Input", lambda v: v + "\n"),
-        ("Signature", lambda v: v.replace("sig1=:", "sig2=:")),
-        ("Signature", lambda v: v[:-3] + ":"),
-        ("Signature", lambda v: v + "\n"),
-        ("Content-Digest", lambda v: v.replace("sha-256", "sha-512")),
-        ("Content-Digest", lambda v: v.replace(":", "", 1)),
+        ("signature_input", lambda v: v.replace('alg="ml-dsa-87"', 'alg="ed25519"')),
+        ("signature_input", lambda v: v.replace('alg="ml-dsa-87"', 'alg="ecdsa-p384-sha384"')),
+        ("signature_input", lambda v: v.replace('"@status" ', "")),
+        ("signature_input", lambda v: v + ";extra=1"),
+        ("signature_input", lambda v: v.replace("sig1=", "sig2=")),
+        ("signature_input", lambda v: v.replace('keyid="b3ff80b967190625"', 'keyid="XYZ"')),
+        ("signature_input", lambda v: v.replace("created=1764460800", "created=-1")),
+        # A non-ASCII digit: `\d` would accept it, `[0-9]` must not.
+        ("signature_input", lambda v: v.replace("created=1764460800", "created=176446080٠")),
+        ("signature_input", lambda v: v + "\n"),
+        ("signature", lambda v: v.replace("sig1=:", "sig2=:")),
+        ("signature", lambda v: v[:-6] + ":"),
+        ("signature", lambda v: v[:-1]),
+        ("signature", lambda v: v + "\n"),
+        ("signature", lambda v: "sig1=:" + base64.b64encode(b"\x00" * 4626).decode() + ":"),
+        ("content_digest", lambda v: v.replace("sha-512", "sha-256")),
+        ("content_digest", lambda v: v.replace(":", "", 1)),
+        ("body", lambda v: v[:-1]),
+        ("body", lambda v: v + "!"),
     ],
 )
-def test_the_signature_headers_are_matched_strictly(header: str, mutate: Any) -> None:
-    value = CASES["valid_validate_key_with_body"]["response"]["headers"][header]
-    case = _mutated("valid_validate_key_with_body", header, mutate(value))
+def test_the_envelope_members_are_matched_strictly(member: str, mutate: Any) -> None:
+    case = CASES["valid_validate_key_with_body"]
+    mutated = _with_signed(case, **{member: mutate(_signed(case)[member])})
 
     with pytest.raises(ResponseSignatureInvalidError):
-        _send_vector_request(case, [])
+        _send_vector_request(mutated, [], require=False)
 
 
-def test_a_partial_set_of_signature_headers_counts_as_present_and_invalid() -> None:
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    del case["response"]["headers"]["Signature"]
+def _envelope_case(envelope: str) -> dict[str, Any]:
+    case = _copy(CASES["valid_validate_key_with_body"])
+    case["response"]["envelope"] = envelope
+    return case
+
+
+def _good_signed_json() -> str:
+    return json.dumps(_signed(CASES["valid_validate_key_with_body"]))
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        # An unsigned `data` / `meta.valid` beside a genuine envelope.
+        '{"meta":{"signed":%s},"data":{"type":"licenses"}}',
+        '{"meta":{"signed":%s,"valid":true}}',
+        '{"meta":{"signed":%s},"meta":{"signed":%s}}',
+        '{"meta":{"signed":%s,"signed":%s}}',
+        '{"meta":{"signed":"not an object"}}',
+        '{"meta":{"signed":null}}',
+        "[%s]",
+    ],
+)
+def test_a_padded_or_duplicated_envelope_is_refused(envelope: str) -> None:
+    signed = _good_signed_json()
+    case = _envelope_case(envelope.replace("%s", signed))
+
+    with pytest.raises((ResponseSignatureInvalidError, ResponseSignatureMissingError)):
+        _send_vector_request(case, [], require=True)
+
+
+@pytest.mark.parametrize("extra", ['"x":1', '"body":"QQ=="'])
+def test_an_extra_or_duplicated_member_inside_signed_is_refused(extra: str) -> None:
+    signed = _good_signed_json()
+    case = _envelope_case('{"meta":{"signed":' + signed[:-1] + "," + extra + "}}}")
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(case, [], require=False)
+
+    assert "(envelope shape)" in caught.value.detail
+
+
+@pytest.mark.parametrize("missing", ["body", "content_digest", "signature_input", "signature"])
+def test_a_missing_member_inside_signed_is_refused(missing: str) -> None:
+    signed = json.loads(_good_signed_json())
+    del signed[missing]
+    case = _envelope_case(json.dumps({"meta": {"signed": signed}}))
+
+    with pytest.raises(ResponseSignatureInvalidError):
+        _send_vector_request(case, [], require=False)
+
+
+def test_a_non_string_member_inside_signed_is_refused() -> None:
+    signed = json.loads(_good_signed_json())
+    signed["body"] = 1
+    case = _envelope_case(json.dumps({"meta": {"signed": signed}}))
 
     with pytest.raises(ResponseSignatureInvalidError):
         _send_vector_request(case, [], require=False)
 
 
 def test_the_request_digest_is_never_read_from_the_response() -> None:
-    # A hostile relay can add any header it likes: a response `Content-Digest`-style header
-    # claiming a digest of the stripped body must not be consulted.
-    case = json.loads(json.dumps(CASES["stripped_request_body"]))
-    case["response"]["headers"]["Content-Digest-Req"] = request_digest(b'{"key":"X"}')
+    # A hostile relay can add any header it likes: a digest of the stripped body offered
+    # beside the reply must not be consulted.
+    case = _copy(CASES["stripped_request_body"])
+    seen: list[httpx.Request] = []
 
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            content=case["response"]["envelope"].encode(),
+            headers={"Content-Digest": request_digest(b'{"key":"X"}')},
+        )
+
+    cfg = _config(case)
+    client = TamgaClient(cfg, transport=httpx.MockTransport(handler))
     with pytest.raises(ResponseSignatureInvalidError) as caught:
-        _send_vector_request(case, [])
+        _request_with_retry(
+            client._http,
+            cfg,
+            "POST",
+            case["request"]["path"][len(ACCOUNT_PREFIX) :],
+            json_body=None,
+            params={},
+            headers={},
+            raw_body=case["request"]["body"].encode(),
+        )
 
     assert "(signature)" in caught.value.detail
 
 
-def test_error_responses_without_headers_are_not_verified_and_surface_their_own_error() -> None:
+def test_a_signed_body_without_a_timestamp_is_refused() -> None:
+    case = CASES["valid_validate_key_with_body"]
+    inner = b'{"data":null,"meta":{"valid":true}}'
+    digest = request_digest(inner)
+    signed = _signed(case)
+    params = signed["signature_input"].split("sig1=", 1)[1]
+    lines = case["signature_base"].split("\n")
+    lines[1] = f'"content-digest": {digest}'
+    base = "\n".join(lines)
+    assert lines[-1] == f'"@signature-params": {params}'
+    mutated = _with_signed(
+        case,
+        body=base64.b64encode(inner).decode(),
+        content_digest=digest,
+        signature="sig1=:" + base64.b64encode(PRIVATE.sign_response(base.encode())).decode() + ":",
+    )
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(mutated, [])
+
+    assert "no timestamp" in caught.value.detail
+
+
+def test_a_resigned_vector_verifies_which_proves_the_helper_matches_the_server() -> None:
+    case = CASES["valid_validate_key_with_body"]
+    resigned = _with_signed(
+        case,
+        signature="sig1=:"
+        + base64.b64encode(PRIVATE.sign_response(case["signature_base"].encode())).decode()
+        + ":",
+    )
+
+    assert _send_vector_request(resigned, []).content == case["response"]["body"].encode()
+
+
+@pytest.mark.parametrize("context", [b"", b"tamga/license-file/v1", b"tamga/offline-proof/v3"])
+def test_a_signature_base_signed_under_another_context_is_refused(context: bytes) -> None:
+    case = CASES["valid_validate_key_with_body"]
+    signature = PRIVATE.sign(case["signature_base"].encode(), context=context)
+    mutated = _with_signed(case, signature="sig1=:" + base64.b64encode(signature).decode() + ":")
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(mutated, [])
+
+    assert "(signature)" in caught.value.detail
+
+
+def test_error_responses_are_not_verified_and_surface_their_own_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             404, json={"errors": [{"status": "404", "code": "NOT_FOUND", "detail": "x"}]}
@@ -327,58 +537,6 @@ def test_error_responses_without_headers_are_not_verified_and_surface_their_own_
 
     with pytest.raises(NotFoundError):
         client.licenses.validate_by_key(KEY)
-
-
-def test_an_error_response_that_carries_bad_signature_headers_is_still_refused() -> None:
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    case["response"]["status"] = 403
-    case["response"]["body"] = json.dumps({"errors": [{"status": "403", "code": "FORBIDDEN"}]})
-
-    with pytest.raises(ResponseSignatureInvalidError):
-        _send_vector_request(case, [])
-
-
-def test_a_validly_signed_error_response_without_a_timestamp_surfaces_its_own_error() -> None:
-    # Sign an error envelope ourselves (our own key) and check it is accepted as signed, so the
-    # caller gets the typed error and not a spurious signature failure.
-    from cryptography.hazmat.primitives.asymmetric import ed25519
-
-    private = ed25519.Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    body = json.dumps({"errors": [{"status": "403", "code": "FORBIDDEN"}]}).encode()
-    digest = request_digest(body)
-    params = case["response"]["headers"]["Signature-Input"].split("sig1=", 1)[1]
-    base = "\n".join(
-        [
-            '"@status": 403',
-            f'"content-digest": {digest}',
-            '"@method";req: POST',
-            f'"@path";req: {case["request"]["path"]}',
-            f'"content-digest";req: {request_digest(case["request"]["body"].encode())}',
-            f'"@signature-params": {params}',
-        ]
-    )
-    case["response"].update(status=403, body=body.decode())
-    case["response"]["headers"] = {
-        "Content-Digest": digest,
-        "Signature-Input": "sig1=" + params,
-        "Signature": "sig1=:" + base64.b64encode(private.sign(base.encode())).decode() + ":",
-    }
-    cfg = _config(case)
-    client = TamgaClient(cfg, transport=_transport(case, []))
-
-    response = _request_with_retry(
-        client._http,
-        cfg,
-        "POST",
-        case["request"]["path"][len(ACCOUNT_PREFIX) :],
-        json_body=None,
-        params={},
-        headers={},
-        raw_body=case["request"]["body"].encode(),
-    )
-
-    assert response.status_code == 403
 
 
 def test_only_validation_endpoints_are_signed() -> None:
@@ -429,15 +587,43 @@ def test_the_default_nonce_factory_is_used_when_none_is_injected() -> None:
 
     nonces = [r.headers["Tamga-Accept-Signature"] for r in seen]
     assert nonces[0] != nonces[1]
-    assert all(n.startswith('algorithm="ed25519"; nonce="') for n in nonces)
+    assert all(n.startswith('algorithm="ml-dsa-87"; nonce="') for n in nonces)
 
 
-def test_an_identity_encoding_is_requested_so_the_digest_covers_the_bytes_signed() -> None:
+def test_no_identity_encoding_is_forced_and_the_request_body_is_never_compressed() -> None:
     seen: list[httpx.Request] = []
     _send_vector_request(CASES["valid_validate_key_with_body"], seen)
 
-    assert seen[0].headers["Accept-Encoding"] == "identity"
+    assert seen[0].headers.get("Accept-Encoding") != "identity"
     assert "Content-Encoding" not in seen[0].headers
+
+
+def test_a_compressed_signed_reply_is_decompressed_and_verified() -> None:
+    # The signature travels in the body, so transport compression is allowed.
+    case = CASES["valid_validate_key_with_body"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=gzip.compress(case["response"]["envelope"].encode()),
+            headers={"Content-Encoding": "gzip", "Content-Type": "application/vnd.api+json"},
+        )
+
+    cfg = _config(case)
+    client = TamgaClient(cfg, transport=httpx.MockTransport(handler))
+    response = _request_with_retry(
+        client._http,
+        cfg,
+        "POST",
+        case["request"]["path"][len(ACCOUNT_PREFIX) :],
+        json_body=None,
+        params={},
+        headers={},
+        raw_body=case["request"]["body"].encode(),
+    )
+
+    assert response.content == case["response"]["body"].encode()
+    assert "Content-Encoding" not in response.headers
 
 
 def test_a_retried_request_resends_the_same_bytes_with_a_fresh_nonce() -> None:
@@ -449,10 +635,7 @@ def test_a_retried_request_resends_the_same_bytes_with_a_fresh_nonce() -> None:
         seen.append(request)
         if len(seen) == 1:
             return httpx.Response(429, headers={"Retry-After": "0"}, json={"errors": []})
-        response = case["response"]
-        return httpx.Response(
-            response["status"], content=response["body"].encode(), headers=response["headers"]
-        )
+        return httpx.Response(200, content=case["response"]["envelope"].encode())
 
     cfg = TamgaConfig(
         account_id=ACCOUNT,
@@ -473,33 +656,22 @@ def test_a_retried_request_resends_the_same_bytes_with_a_fresh_nonce() -> None:
     assert seen[0].headers["Tamga-Accept-Signature"] != seen[1].headers["Tamga-Accept-Signature"]
 
 
-def test_a_content_coded_reply_to_a_signed_request_is_refused() -> None:
-    # The server never content-codes a signed reply, and the digest covers the bytes on the wire.
-    # httpx would transparently decode a gzip body, so the bytes hashed would not be the bytes
-    # signed: a coded reply cannot be authentic and must not be "verified" after decoding.
-    import gzip
-
-    case = json.loads(json.dumps(CASES["valid_validate_key_with_body"]))
-    original = case["response"]["body"].encode()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        headers = dict(case["response"]["headers"])
-        headers["Content-Encoding"] = "gzip"
-        return httpx.Response(200, content=gzip.compress(original), headers=headers)
-
-    cfg = _config(case)
-    client = TamgaClient(cfg, transport=httpx.MockTransport(handler))
+def test_a_signed_inner_body_with_a_duplicated_key_is_refused() -> None:
+    """A duplicated `meta` inside the body could make `ts` and the verdict disagree."""
+    case = CASES["valid_validate_key_with_body"]
+    inner = case["response"]["body"].replace('"meta":', '"meta":{"ts":"x"},"meta":', 1).encode()
+    digest = request_digest(inner)
+    lines = case["signature_base"].split("\n")
+    lines[1] = f'"content-digest": {digest}'
+    base = "\n".join(lines)
+    mutated = _with_signed(
+        case,
+        body=base64.b64encode(inner).decode(),
+        content_digest=digest,
+        signature="sig1=:" + base64.b64encode(PRIVATE.sign_response(base.encode())).decode() + ":",
+    )
 
     with pytest.raises(ResponseSignatureInvalidError) as caught:
-        _request_with_retry(
-            client._http,
-            cfg,
-            "POST",
-            case["request"]["path"][len(ACCOUNT_PREFIX) :],
-            json_body=None,
-            params={},
-            headers={},
-            raw_body=case["request"]["body"].encode(),
-        )
+        _send_vector_request(mutated, [])
 
-    assert "content-coding" in caught.value.detail
+    assert "no timestamp" in caught.value.detail

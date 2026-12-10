@@ -20,8 +20,8 @@ import pytest
 from tamga.checkout.machine_file import MachineFile
 from tamga.client import TamgaClient
 from tamga.models.machine import FingerprintStrength
-from tamga.models.policy import LicenseScheme, PolicyResource
-from tests.test_machine_checkout import _make_plain_certificate, _public_key_bytes
+from tamga.models.policy import PolicyResource
+from tests.test_machine_checkout import _make_plain_certificate
 from tests.test_machine_file_full_attributes import FINGERPRINT, NOW, full_payload
 from tests.test_machine_read import ACCOUNT_PATH, LICENSE_ID, MACHINE_ID, _machine_data, _page_meta
 from tests.test_policy_read import POLICY_ID, _policy_data
@@ -150,16 +150,15 @@ def test_a_non_string_strength_is_refused_not_coerced(make_client: Make) -> None
 # ── signed .mach files ────────────────────────────────────────────────────────
 
 
-def _verify(ed25519_keypair: Any, payload: dict[str, Any]) -> Any:
-    private_key, public_key = ed25519_keypair
-    scheme = LicenseScheme.ED25519_SIGN
-    certificate = _make_plain_certificate(scheme, private_key, payload)
+def _verify(ml_dsa_keypair: Any, payload: dict[str, Any]) -> Any:
+    private_key, public_key = ml_dsa_keypair
+    certificate = _make_plain_certificate(private_key, payload)
     return MachineFile.parse(certificate).verify(
-        _public_key_bytes(scheme, public_key), scheme, fingerprint=FINGERPRINT, now=NOW
+        public_key.spki_der(), fingerprint=FINGERPRINT, now=NOW
     )
 
 
-def test_a_signed_machine_file_with_the_attributes_exposes_them(ed25519_keypair: Any) -> None:
+def test_a_signed_machine_file_with_the_attributes_exposes_them(ml_dsa_keypair: Any) -> None:
     payload = full_payload(
         fingerprint_scheme="tamga-hw-v1",
         fingerprint_source="boot-disk-serial",
@@ -167,7 +166,7 @@ def test_a_signed_machine_file_with_the_attributes_exposes_them(ed25519_keypair:
         fingerprint_below_minimum=False,
     )
 
-    machine = _verify(ed25519_keypair, payload)
+    machine = _verify(ml_dsa_keypair, payload)
 
     assert machine.fingerprint_scheme == "tamga-hw-v1"
     assert machine.fingerprint_source == "boot-disk-serial"
@@ -177,9 +176,9 @@ def test_a_signed_machine_file_with_the_attributes_exposes_them(ed25519_keypair:
     assert machine.raw["data"]["attributes"]["fingerprint_strength"] == "HARDWARE"
 
 
-def test_a_signed_machine_file_flags_a_machine_below_the_minimum(ed25519_keypair: Any) -> None:
+def test_a_signed_machine_file_flags_a_machine_below_the_minimum(ml_dsa_keypair: Any) -> None:
     machine = _verify(
-        ed25519_keypair,
+        ml_dsa_keypair,
         full_payload(fingerprint_strength="OS_INSTALL", fingerprint_below_minimum=True),
     )
 
@@ -188,9 +187,9 @@ def test_a_signed_machine_file_flags_a_machine_below_the_minimum(ed25519_keypair
 
 
 def test_a_signed_machine_file_issued_before_the_attributes_still_verifies(
-    ed25519_keypair: Any,
+    ml_dsa_keypair: Any,
 ) -> None:
-    machine = _verify(ed25519_keypair, full_payload())
+    machine = _verify(ml_dsa_keypair, full_payload())
 
     assert machine.fingerprint_scheme is None
     assert machine.fingerprint_source is None
@@ -199,18 +198,18 @@ def test_a_signed_machine_file_issued_before_the_attributes_still_verifies(
     assert "fingerprint_strength" not in machine.raw["data"]["attributes"]
 
 
-def test_a_signed_machine_file_with_an_unknown_level_still_verifies(ed25519_keypair: Any) -> None:
-    machine = _verify(ed25519_keypair, full_payload(fingerprint_strength="FUTURE_LEVEL"))
+def test_a_signed_machine_file_with_an_unknown_level_still_verifies(ml_dsa_keypair: Any) -> None:
+    machine = _verify(ml_dsa_keypair, full_payload(fingerprint_strength="FUTURE_LEVEL"))
 
     assert machine.fingerprint_strength.value == "FUTURE_LEVEL"
     assert machine.license_id == UUID(full_payload()["data"]["attributes"]["license_id"])
 
 
 def test_a_signed_machine_file_with_a_non_string_strength_is_a_payload_error(
-    ed25519_keypair: Any,
+    ml_dsa_keypair: Any,
 ) -> None:
     with pytest.raises(ValueError, match="fingerprint_strength"):
-        _verify(ed25519_keypair, full_payload(fingerprint_strength=7))
+        _verify(ml_dsa_keypair, full_payload(fingerprint_strength=7))
 
 
 # ── policy minimum ────────────────────────────────────────────────────────────

@@ -238,9 +238,8 @@ class LicenseFileResource:
     Attributes:
         certificate: The full ``.lic`` PEM-style wrapper string. Parse and
             verify it with ``tamga.checkout.license_file.LicenseFile``.
-        algorithm: One of ``"base64+ed25519+v2"`` or
-            ``"aes-256-gcm+ed25519+v2"`` — file format v2 is the only
-            accepted form.
+        algorithm: One of ``"base64+ml-dsa-87"`` or
+            ``"aes-256-gcm+ml-dsa-87"`` — the only accepted forms.
         includes: Always ``[]`` today — there is no working ``include[]``
             param despite the field existing server-side. Do not build a
             "checkout with embedded relationships" feature around this.

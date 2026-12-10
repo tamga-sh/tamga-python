@@ -65,10 +65,10 @@ def verify_license_and_machine(
       both carry an ``exp`` when ``options.require_expiry`` is set.
 
     The licence's own ``scheme`` — read from the *verified* licence, never from
-    either file's unsigned ``alg`` — selects the machine file's verifier. The
-    key-set path only exists for Ed25519, so a licence on another scheme raises
-    :class:`~tamga.checkout.key_set.SigningKeyNotApplicableError`; verify those
-    machine files with :meth:`MachineFile.verify` and the account's own key.
+    either file's unsigned ``alg`` — must be ``ML_DSA_87_SIGN`` or null (which
+    means the same). A licence that reports any other scheme was issued by a
+    server older than API 0.6.0 and raises
+    :class:`~tamga.errors.SchemeNotSupportedError`.
 
     Args:
         license_pem: The full ``.lic`` text.
@@ -89,6 +89,8 @@ def verify_license_and_machine(
     Raises:
         tamga.checkout.errors.OfflineVerificationError: Any mismatch above, or
             any rule in ``options``.
+        tamga.errors.SchemeNotSupportedError: The licence's ``scheme`` is not
+            ``ML_DSA_87_SIGN``.
         cryptography.exceptions.InvalidSignature: A forged or corrupt file.
         ValueError: Anything else malformed. Every error here is a ``ValueError``
             except ``InvalidSignature``/``InvalidTag``.
@@ -101,11 +103,10 @@ def verify_license_and_machine(
 
     raw_scheme = resource.attributes.get("scheme")
     try:
-        scheme = LicenseScheme(raw_scheme)
+        scheme = None if raw_scheme is None else LicenseScheme(raw_scheme)
     except ValueError as exc:
         raise ValueError(
-            "malformed license file: the signed license carries no recognised 'scheme', "
-            "so the machine file's verifier cannot be chosen"
+            "malformed license file: the signed license's 'scheme' is not a string"
         ) from exc
 
     machine_options = replace(

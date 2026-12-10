@@ -3,34 +3,37 @@
 File format::
 
     -----BEGIN LICENSE FILE-----
-    <base64 of JSON: {"enc": "<base64>", "sig": "<base64 ed25519 sig>", "alg": "<string>"}>
+    <base64 of JSON: {"enc": "<base64>", "sig": "<base64 4627-byte signature>", "alg": "<string>"}>
     -----END LICENSE FILE-----
 
-``alg`` is exactly ``"base64+ed25519+v2"`` (plain) or
-``"aes-256-gcm+ed25519+v2"`` (encrypted) — the checkout signature is **always
-Ed25519**, independent of the license's own key ``scheme`` (contrast with
-machine files, which dispatch on scheme — see ``tamga.checkout.machine_file``).
+``alg`` is exactly ``"base64+ml-dsa-87"`` (plain) or
+``"aes-256-gcm+ml-dsa-87"`` (encrypted). The signature is pure ML-DSA-87
+(FIPS 204, 4627 bytes) under the context string ``tamga/license-file/v1``, made
+with the account's one active key; there is no per-licence scheme. The
+context is fixed by the caller's choice of :class:`LicenseFile`, never read from
+the file: the ``BEGIN`` label sits outside the signed bytes, so it is only
+required to read ``LICENSE FILE`` (anything else is refused at parse time), and
+a genuine machine file fails here both on its label and on its signature.
+Any other ``alg`` --
+including every ``ed25519``, ``rsa-*``, ``ecdsa-*`` and ``+v2`` value an
+older server issued -- is refused, never verified under a fallback.
 
-**Format v2, and why v1 files are refused.** In v1 the ``ttl``/``expiry`` a
-caller asked for lived only in the JSON:API envelope *around* the certificate,
-never inside the signed bytes. A 24-hour trial file was therefore
-cryptographically valid forever: the client is the attacker, so any check built
-on the envelope is bypassed by simply keeping — or redistributing — the raw
-``certificate`` string. v2 moves ``iat``/``exp``/``jti``/``kid`` inside the
-signature, and this module enforces ``exp``. Accepting both formats would give
-the old behaviour back, so a file whose ``alg`` lacks the ``+v2`` suffix is
-rejected.
+**The signed claims.** ``iat``/``exp``/``jti``/``kid`` live inside the signed
+bytes, and this module enforces ``exp``. The ``ttl``/``expiry`` the JSON:API
+envelope around the certificate reports are not signed: the client is the
+attacker, so any check built on the envelope is bypassed by simply keeping the
+raw ``certificate`` string.
 
 **Key rotation.** ``verify(public_key)`` takes one key, so a file signed before
-the account rotated its Ed25519 signing key fails with exactly the error a
-forgery produces. :meth:`LicenseFile.verify_with_key_set` takes the set of keys
-the account has held instead, selects by the signed ``kid`` claim these files
-have always carried, and separates "your key set is stale" from "this file was
-tampered with" — see ``tamga.checkout.key_set``.
+the account rotated its signing key fails with exactly the error a forgery
+produces. :meth:`LicenseFile.verify_with_key_set` takes the set of keys the
+account has held instead, selects by the signed ``kid`` claim these files have
+always carried, and separates "your key set is stale" from "this file was
+tampered with" -- see ``tamga.checkout.key_set``.
 
-⚠️ **The single most important trap in this SDK**: the Ed25519 signature
-covers ``enc``'s ASCII/UTF-8 bytes — the base64 **string itself**
-(``enc.encode("ascii")``) — NOT the bytes you get from
+⚠️ **The single most important trap in this SDK**: the signature covers
+``enc``'s ASCII/UTF-8 bytes -- the base64 **string itself**
+(``enc.encode("ascii")``) -- NOT the bytes you get from
 ``base64.b64decode(enc)``. Get this backwards and every signature will fail
 to verify even though the key and data are both correct.
 """
@@ -68,16 +71,17 @@ from tamga.checkout.key_set import (
 )
 from tamga.checkout.options import LicenseVerifyOptions, normalize_uuids
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
-from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_license_file_key
+from tamga.crypto.ml_dsa import LICENSE_FILE_CONTEXT
+from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 from tamga.models.license import LicenseResource
 from tamga.models.signing_key import SigningKey
 
 PEM_HEADER: str = "-----BEGIN LICENSE FILE-----"
 PEM_FOOTER: str = "-----END LICENSE FILE-----"
 
-ALG_PLAIN: str = "base64+ed25519+v2"
-ALG_ENCRYPTED: str = "aes-256-gcm+ed25519+v2"
+ALG_PLAIN: str = "base64+ml-dsa-87"
+ALG_ENCRYPTED: str = "aes-256-gcm+ml-dsa-87"
 VALID_ALGORITHMS: frozenset[str] = frozenset({ALG_PLAIN, ALG_ENCRYPTED})
 
 _NONCE_LENGTH = 12
@@ -90,6 +94,15 @@ Deliberately small. The client's clock is under the attacker's control, so a
 generous allowance is just a free extension on every expired file; this covers
 ordinary NTP drift and nothing more.
 """
+
+
+def _require_valid_alg(alg: str) -> None:
+    """Refuse any ``alg`` that is not exactly one of the two ML-DSA-87 values."""
+    if alg not in VALID_ALGORITHMS:
+        raise ValueError(
+            f"unsupported license file algorithm: {alg!r} "
+            f"(expected one of {sorted(VALID_ALGORITHMS)})"
+        )
 
 
 class LicenseFileExpired(OfflineVerificationError):
@@ -143,7 +156,7 @@ class LicenseFileExpired(OfflineVerificationError):
 class LicenseFileClaims:
     """The claims carried *inside* the signed bytes.
 
-    These are the point of format v2: unlike the response envelope, they cannot
+    These are the point of the signed format: unlike the response envelope, they cannot
     be edited by whoever holds the file.
 
     Attributes:
@@ -233,11 +246,7 @@ class LicenseFile:
                 parse error, not a raw exception from an inner decode step.
         """
         enc, sig_bytes, alg = parse_certificate_envelope(certificate, PEM_HEADER, PEM_FOOTER)
-        if alg not in VALID_ALGORITHMS:
-            raise ValueError(
-                f"unsupported license file algorithm: {alg!r} "
-                f"(expected one of {sorted(VALID_ALGORITHMS)})"
-            )
+        _require_valid_alg(alg)
         return cls(enc=enc, sig=sig_bytes, alg=alg)
 
     def verify(
@@ -250,7 +259,7 @@ class LicenseFile:
     ) -> LicenseResource:
         """Run the full verification pipeline and return the embedded license.
 
-        Pipeline: Ed25519-verify ``sig`` against ``self.enc``'s ASCII bytes
+        Pipeline: ML-DSA-87-verify ``sig`` against ``self.enc``'s ASCII bytes
         using ``public_key`` -> base64-decode ``self.enc`` -> if
         ``self.alg == ALG_ENCRYPTED``, derive the AES key with HKDF and
         AES-256-GCM-open the payload -> parse the resulting bytes as
@@ -259,10 +268,11 @@ class LicenseFile:
 
         The signature only establishes that the file is authentic. Without the
         expiry check, verifying it would say nothing about whether it is still
-        valid — which is exactly the v1 behaviour format v2 exists to close.
+        valid.
 
         Args:
-            public_key: The account's raw 32-byte Ed25519 public key.
+            public_key: The account's public key, SubjectPublicKeyInfo DER (the
+                decoded 2614 bytes of ``mlDsa87PublicKey`` / ``publicKey``).
             license_key: The license's raw key string. Required only if
                 ``self.alg == ALG_ENCRYPTED``.
             now: Current Unix timestamp. Defaults to the system clock. Pass a
@@ -277,7 +287,7 @@ class LicenseFile:
             The verified, embedded ``LicenseResource``.
 
         Raises:
-            cryptography.exceptions.InvalidSignature: If Ed25519 verification fails.
+            cryptography.exceptions.InvalidSignature: If ML-DSA-87 verification fails.
             cryptography.exceptions.InvalidTag: If AES-256-GCM authentication fails.
             LicenseFileExpired: If the file is authentic but its signed
                 ``exp`` claim has passed (beyond the 60s skew tolerance).
@@ -303,7 +313,8 @@ class LicenseFile:
         opt-in.
 
         Args:
-            public_key: The account's raw 32-byte Ed25519 public key.
+            public_key: The account's public key, SubjectPublicKeyInfo DER (the
+                decoded 2614 bytes of ``mlDsa87PublicKey`` / ``publicKey``).
             license_key: The license's raw key string. Required only if
                 ``self.alg == ALG_ENCRYPTED``.
             now: Current Unix timestamp; see :meth:`verify`.
@@ -326,7 +337,7 @@ class LicenseFile:
     ) -> VerifiedLicenseFile:
         """As :meth:`verify_with_claims`, against a whole key set instead of one key.
 
-        **The reason to prefer this.** An account can rotate its Ed25519 signing
+        **The reason to prefer this.** An account can rotate its signing
         key, and a file signed before the rotation is still authentic — but
         against the single current key it fails with exactly the error a forgery
         produces, and the caller cannot tell "my keys are stale" from "refuse
@@ -336,18 +347,14 @@ class LicenseFile:
         :class:`tamga.checkout.key_set.UnknownSigningKeyError` rather than
         ``InvalidSignature``.
 
-        This applies to every ``.lic`` file without qualification: license files
-        are always Ed25519-signed regardless of the license's own ``scheme``, and
-        ``check_out_license.rs:95`` hashes the same ``account.ed25519_public_key``
-        the file was signed with, so their ``kid`` always names their signing key.
-        The machine-file counterpart carries a caveat — see
-        ``MachineFile.verify_with_key_set``.
+        This applies to every ``.lic`` file without qualification: the ``kid`` a
+        file carries always names the key that signed it.
 
         Everything else is identical to :meth:`verify_with_claims`, which does
         the actual work once a key is chosen: the signature must pass, the
         payload is decrypted or plain-decoded, and the signed ``exp`` claim is
         enforced. (The winning key's signature is checked twice — once to select
-        it, once inside the shared pipeline. That is one extra Ed25519
+        it, once inside the shared pipeline. That is one extra ML-DSA-87
         verification, in exchange for there being exactly one verification
         pipeline rather than two that can drift.)
 
@@ -369,11 +376,7 @@ class LicenseFile:
 
         Raises:
             tamga.checkout.key_set.NoUsableSigningKeyError: If the set holds no
-                usable Ed25519 key. An empty set marks a pre-patch server — an
-                account that had never rotated before the patch.
-            tamga.checkout.key_set.SigningKeyNotPublishedError: If the file names
-                the empty key — the signing account published none at all, and
-                refetching will not help.
+                usable ML-DSA-87 key.
             tamga.checkout.key_set.UnknownSigningKeyError: If the file names a
                 key the set does not hold. **Not a forgery** — update the
                 application so its compiled-in key set holds the new key. Do not
@@ -390,10 +393,13 @@ class LicenseFile:
         # Encode once, and outside the per-key callback: a non-ASCII `enc` must
         # fail the same way whatever the key set holds, and `_resolve_signing_key`
         # documents its `verify` callback as non-raising.
+        _require_valid_alg(self.alg)
         message_bytes = self.enc.encode("ascii")
         key, public_key_bytes = _resolve_signing_key(
             key_set,
-            lambda public_key: ed25519_verify(public_key, message_bytes, self.sig),
+            lambda public_key: ml_dsa_verify(
+                public_key, message_bytes, self.sig, context=LICENSE_FILE_CONTEXT
+            ),
             lambda: self._unverified_kid(license_key),
         )
         license, claims = self._verify(public_key_bytes, license_key, now, options)
@@ -418,10 +424,14 @@ class LicenseFile:
         opts = options if options is not None else LicenseVerifyOptions()
         reference = _reference_time(now)
 
+        # Re-validate rather than trusting `parse()` to have run: this dataclass is
+        # constructible directly, and an unrecognised `alg` must never be read as "plain".
+        _require_valid_alg(self.alg)
+
         # 1. Signature. ⚠️ Sign over `self.enc`'s ASCII/UTF-8 STRING bytes, never
         # `base64.b64decode(self.enc)` — see module docstring.
         message_bytes = self.enc.encode("ascii")
-        if not ed25519_verify(public_key, message_bytes, self.sig):
+        if not ml_dsa_verify(public_key, message_bytes, self.sig, context=LICENSE_FILE_CONTEXT):
             raise InvalidSignature("license file signature verification failed")
 
         # 2. Encryption requirement. `alg` is not signed, but it only selects the
@@ -486,7 +496,7 @@ class LicenseFile:
         same steps rather than a second, drifting copy of them. It performs no
         authentication of its own beyond AES-GCM's tag, so **every caller is
         responsible for the ordering rule**: :meth:`_verify` calls it only after
-        the Ed25519 signature has passed, and :meth:`_unverified_kid` only after
+        the signature has passed, and :meth:`_unverified_kid` only after
         every key in a set has already failed and the result can no longer be
         turned into a resource.
 
@@ -676,7 +686,7 @@ def _parse_claims(parsed: object, *, file_kind: str = "license file") -> License
     if not isinstance(meta, dict):
         raise ValueError(
             f"malformed {file_kind}: payload is missing the signed 'meta' claims "
-            "(this looks like a pre-v2 file)"
+            "(this looks like a file issued before the claims were signed)"
         )
     try:
         return LicenseFileClaims(

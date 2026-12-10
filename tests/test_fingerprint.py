@@ -4,7 +4,7 @@ The vectors in ``tests/fixtures/fingerprint/fingerprint.json`` are the
 authority here, not this file. They were produced by an independent SHA-256
 implementation rather than by any SDK — a fixture an SDK generated can only
 prove that SDK agrees with itself, the same rule that governs
-``tests/fixtures/machine_files/`` and ``tests/fixtures/signing_keys/``. Eight
+``tests/fixtures/ml_dsa/`` and ``tests/fixtures/signing_keys/``. Eight
 ports hash against this one file, so a disagreement here is a disagreement
 about which machine holds which seat.
 

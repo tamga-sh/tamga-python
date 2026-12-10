@@ -6,28 +6,33 @@ Each module wraps exactly one primitive so a security review can be scoped
 to exactly the files that changed; any change under this package requires
 such a review before merge (see ``CONTRIBUTING.md``).
 
-``hkdf`` derives the AES-256 keys for **both** offline file types — the
-license-file derivation is not a special case and is not a bare/naive
-transform.
+``ml_dsa`` is the one signature primitive (ML-DSA-87, FIPS 204, with a
+context string per signed format). ``hkdf``
+derives the AES-256 keys for **both** offline file types — the license-file
+derivation is not a special case and is not a bare/naive transform.
 """
 
 from __future__ import annotations
 
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
-from tamga.crypto.ecdsa import verify_p256
-from tamga.crypto.ed25519 import UNBACKFILLED_ACCOUNT_KEY_ID, key_id
-from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_license_file_key, derive_machine_file_key
-from tamga.crypto.rsa import verify_pkcs1v15, verify_pss
+from tamga.crypto.ml_dsa import (
+    LICENSE_FILE_CONTEXT,
+    MACHINE_FILE_CONTEXT,
+    OFFLINE_PROOF_CONTEXT,
+    VALIDATION_RESPONSE_CONTEXT,
+    key_id,
+)
+from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 
 __all__ = [
-    "UNBACKFILLED_ACCOUNT_KEY_ID",
+    "LICENSE_FILE_CONTEXT",
+    "MACHINE_FILE_CONTEXT",
+    "OFFLINE_PROOF_CONTEXT",
+    "VALIDATION_RESPONSE_CONTEXT",
     "aes_gcm_decrypt",
     "derive_license_file_key",
     "derive_machine_file_key",
-    "ed25519_verify",
     "key_id",
-    "verify_p256",
-    "verify_pkcs1v15",
-    "verify_pss",
+    "ml_dsa_verify",
 ]

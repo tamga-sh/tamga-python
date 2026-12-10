@@ -1,4 +1,4 @@
-"""Offline proof v2 (contract A6), against the shared golden vectors and edge cases."""
+"""Offline proof v3 (contract A6), against the ML-DSA-87 vectors vendored from the API."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from uuid import UUID
 
 import pytest
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from tamga.checkout import (
     FingerprintMismatch,
@@ -23,10 +22,11 @@ from tamga.checkout import (
 )
 from tamga.checkout.errors import ProofMismatch
 from tamga.checkout.key_set import NoUsableSigningKeyError
-from tamga.proof import MAX_AGE_UNLIMITED, VerifiedProofV2, verify_offline_proof_v2
+from tamga.proof import MAX_AGE_UNLIMITED, ProofResult, VerifiedProofV3, verify_offline_proof_v3
+from tests.ml_dsa_support import MlDsaPrivate, generate_ml_dsa, load_ml_dsa
 
 VECTORS = json.loads(
-    (Path(__file__).parent / "fixtures" / "hardening" / "offline-proof-v2.json").read_text()
+    (Path(__file__).parent / "fixtures" / "ml_dsa" / "offline-proof-v3.json").read_text()
 )
 CASES = {case["name"]: case for case in VECTORS["cases"]}
 EXPECTED = VECTORS["expected"]
@@ -34,7 +34,7 @@ CREATED = 1764460800
 KEY_SET = SigningKeySet.from_public_keys([VECTORS["public_key_b64"]])
 
 
-def _verify(proof: str, **overrides: Any) -> VerifiedProofV2:
+def _verify(proof: str, **overrides: Any) -> VerifiedProofV3:
     kwargs: dict[str, Any] = {
         "account_id": UUID(EXPECTED["account_id"]),
         "machine_id": UUID(EXPECTED["machine_id"]),
@@ -43,7 +43,7 @@ def _verify(proof: str, **overrides: Any) -> VerifiedProofV2:
         "now": CREATED + 3600,
     }
     kwargs.update(overrides)
-    return verify_offline_proof_v2(proof, KEY_SET, **kwargs)
+    return verify_offline_proof_v3(proof, KEY_SET, **kwargs)
 
 
 def test_the_vector_file_has_the_seven_agreed_cases() -> None:
@@ -59,7 +59,7 @@ def test_the_vector_file_has_the_seven_agreed_cases() -> None:
             "payload_swapped_signature_kept",
         ]
     )
-    assert VECTORS["kid"] == "fa2c5e76886abdef"
+    assert VECTORS["kid"] == "b3ff80b967190625"
 
 
 def test_vector_valid() -> None:
@@ -76,7 +76,7 @@ def test_vector_valid() -> None:
     assert result.iat == CREATED
     assert result.license["product_id"] == EXPECTED["product_id"]
     assert result.dataset == EXPECTED["dataset"]
-    assert result.payload["v"] == 2
+    assert result.payload["v"] == 3
     assert result.key.kid == VECTORS["kid"]
 
 
@@ -143,7 +143,7 @@ def test_the_proof_boundary_values_of_iat_and_max_age() -> None:
 
 def test_max_age_is_required_and_unlimited_must_be_spelled_out() -> None:
     with pytest.raises(TypeError):
-        verify_offline_proof_v2(  # type: ignore[call-arg]
+        verify_offline_proof_v3(  # type: ignore[call-arg]
             CASES["valid"]["proof"],
             KEY_SET,
             account_id=UUID(EXPECTED["account_id"]),
@@ -184,12 +184,14 @@ def test_the_verifier_nonce_dataset_is_deep_compared() -> None:
 @pytest.mark.parametrize(
     "mangle",
     [
-        lambda p: p.replace("v2.", "v1.", 1),
+        lambda p: p.replace("v3.", "v2.", 1),
+        lambda p: p.replace("v3.", "v1x0.", 1),
+        lambda p: p.replace("v3.", "V3.", 1),
         lambda p: p + ".extra",
         lambda p: p.rsplit(".", 1)[0],
         lambda p: p.replace(".", "..", 1),
-        lambda p: "v2." + "A" * 5 + ".",
-        lambda p: p.replace("v2.", "v2.===", 1),
+        lambda p: "v3." + "A" * 5 + ".",
+        lambda p: p.replace("v3.", "v3.===", 1),
         lambda p: "",
     ],
 )
@@ -200,7 +202,7 @@ def test_malformed_proof_strings_are_value_errors(mangle: Any) -> None:
 
 def test_an_empty_key_set_is_reported_as_such() -> None:
     with pytest.raises(NoUsableSigningKeyError):
-        verify_offline_proof_v2(
+        verify_offline_proof_v3(
             CASES["valid"]["proof"],
             SigningKeySet(),
             account_id=UUID(EXPECTED["account_id"]),
@@ -211,14 +213,12 @@ def test_an_empty_key_set_is_reported_as_such() -> None:
         )
 
 
-def _signed(
-    private: ed25519.Ed25519PrivateKey, payload: dict[str, Any]
-) -> tuple[str, SigningKeySet]:
+def _signed(private: MlDsaPrivate, payload: dict[str, Any]) -> tuple[str, SigningKeySet]:
     middle = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode())
     middle_s = middle.rstrip(b"=").decode()
-    sig = base64.urlsafe_b64encode(private.sign(middle_s.encode())).rstrip(b"=").decode()
-    pk = base64.b64encode(private.public_key().public_bytes_raw()).decode()
-    return f"v2.{middle_s}.{sig}", SigningKeySet.from_public_keys([pk])
+    sig = base64.urlsafe_b64encode(private.sign_proof(middle_s.encode())).rstrip(b"=").decode()
+    keys = SigningKeySet.from_public_keys([private.public().spki_b64()])
+    return f"v3.{middle_s}.{sig}", keys
 
 
 def _payload(**changes: Any) -> dict[str, Any]:
@@ -228,11 +228,11 @@ def _payload(**changes: Any) -> dict[str, Any]:
 
 
 def test_a_signed_payload_with_the_wrong_version_is_refused() -> None:
-    private = ed25519.Ed25519PrivateKey.generate()
-    proof, keys = _signed(private, _payload(v=1))
+    private = generate_ml_dsa()[0]
+    proof, keys = _signed(private, _payload(v=2))
 
     with pytest.raises(ValueError, match="version"):
-        verify_offline_proof_v2(
+        verify_offline_proof_v3(
             proof,
             keys,
             account_id=UUID(EXPECTED["account_id"]),
@@ -245,13 +245,13 @@ def test_a_signed_payload_with_the_wrong_version_is_refused() -> None:
 
 @pytest.mark.parametrize("field", ["account", "machine", "license", "iat", "dataset"])
 def test_a_signed_payload_missing_a_section_is_a_payload_error(field: str) -> None:
-    private = ed25519.Ed25519PrivateKey.generate()
+    private = generate_ml_dsa()[0]
     payload = _payload()
     del payload[field]
     proof, keys = _signed(private, payload)
 
     with pytest.raises(ValueError, match="malformed proof"):
-        verify_offline_proof_v2(
+        verify_offline_proof_v3(
             proof,
             keys,
             account_id=UUID(EXPECTED["account_id"]),
@@ -262,28 +262,71 @@ def test_a_signed_payload_missing_a_section_is_a_payload_error(field: str) -> No
         )
 
 
-def test_v1_proof_result_has_an_optional_v2_string() -> None:
-    from tamga.proof import ProofResult
+def _parse_result(raw: str) -> ProofResult:
+    return ProofResult.parse(
+        raw,
+        account_id=UUID(EXPECTED["account_id"]),
+        machine_id=UUID(EXPECTED["machine_id"]),
+        fingerprint=EXPECTED["fingerprint"],
+        dataset=EXPECTED["dataset"],
+    )
 
-    result = ProofResult.parse(
+
+def test_a_proof_result_verifies_with_the_identities_it_was_built_with() -> None:
+    result = _parse_result(CASES["valid"]["proof"])
+
+    verified = result.verify(
+        KEY_SET, max_age=86400, license_id=EXPECTED["license_id"], now=CREATED + 3600
+    )
+
+    assert verified.kid == VECTORS["kid"]
+    assert verified.dataset == EXPECTED["dataset"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
         "v1x0." + base64.b64encode(b"sig").decode(),
-        account_id=UUID(int=1),
-        machine_id=UUID(int=2),
-        fingerprint="fp",
-        dataset={},
-        proof_v2=CASES["valid"]["proof"],
-    )
-    assert result.proof_v2 == CASES["valid"]["proof"]
-    assert (
-        ProofResult.parse(
-            "v1x0." + base64.b64encode(b"sig").decode(),
-            account_id=UUID(int=1),
-            machine_id=UUID(int=2),
-            fingerprint="fp",
-            dataset={},
-        ).proof_v2
-        is None
-    )
+        "v2." + CASES["valid"]["proof"].split(".", 1)[1],
+        "v3.A.A",
+        "",
+    ],
+)
+def test_a_proof_result_refuses_anything_but_a_well_formed_v3_proof(raw: str) -> None:
+    with pytest.raises(ValueError, match="malformed proof"):
+        _parse_result(raw)
+
+
+@pytest.mark.parametrize("sig_length", [1, 96, 4626, 4628, 3309])
+def test_a_signature_segment_that_is_not_exactly_4627_bytes_is_malformed(sig_length: int) -> None:
+    head = CASES["valid"]["proof"].rsplit(".", 1)[0]
+    sig = base64.urlsafe_b64encode(b"\x01" * sig_length).rstrip(b"=").decode()
+
+    with pytest.raises(ValueError, match="malformed proof"):
+        _verify(f"{head}.{sig}")
+
+
+@pytest.mark.parametrize(
+    "context", [b"", b"tamga/license-file/v1", b"tamga/machine-file/v1", b"tamga/offline-proof/v2"]
+)
+def test_a_proof_signed_under_another_context_is_a_signature_failure(context: bytes) -> None:
+    # The vector key, whose kid the payload names: a stale key set is ruled out, so the only
+    # possible verdict is a forged signature.
+    private = load_ml_dsa(VECTORS["private_key_pkcs8_b64"])
+    assert private.public().spki_b64() == VECTORS["public_key_b64"]
+    middle = base64.urlsafe_b64encode(CASES["valid"]["payload_json"].encode()).rstrip(b"=")
+    sig = base64.urlsafe_b64encode(private.sign(middle, context=context)).rstrip(b"=").decode()
+
+    with pytest.raises(InvalidSignature):
+        verify_offline_proof_v3(
+            f"v3.{middle.decode()}.{sig}",
+            KEY_SET,
+            account_id=UUID(EXPECTED["account_id"]),
+            machine_id=UUID(EXPECTED["machine_id"]),
+            fingerprint=EXPECTED["fingerprint"],
+            max_age=86400,
+            now=CREATED + 3600,
+        )
 
 
 def test_a_signature_segment_with_a_trailing_newline_is_rejected() -> None:

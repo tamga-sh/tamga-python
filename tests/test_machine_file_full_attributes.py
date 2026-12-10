@@ -3,11 +3,11 @@
 These mirror the attribute set the server serialises into a machine file — ``license_id``,
 ``policy_id``, ``owner_id``/``group_id``/``environment_id`` (uuid or null), ``fingerprint``,
 ``cores``/``memory``/``disk``, ``ip``/``hostname``/``platform``/``name``, ``heartbeat_status``,
-the four timestamps, ``metadata`` — and cover all four signing schemes, plain and encrypted.
+the four timestamps, ``metadata`` — plain and encrypted.
 
-They prove **post-authentication** behaviour (every field, the optional ids, ids required under
-every scheme, the raw payload round trip), not the wire format: the server-minted fixtures under
-``tests/fixtures/machine_files/`` are the evidence for that.
+They prove **post-authentication** behaviour (every field, the optional ids, ids required,
+the raw payload round trip), not the wire format: the server-minted vectors under
+``tests/fixtures/ml_dsa/`` are the evidence for that.
 """
 
 from __future__ import annotations
@@ -20,12 +20,7 @@ import pytest
 
 from tamga.checkout.machine_file import MachineFile
 from tamga.models.machine import HeartbeatStatus
-from tamga.models.policy import LicenseScheme
-from tests.test_machine_checkout import (
-    _make_encrypted_certificate,
-    _make_plain_certificate,
-    _public_key_bytes,
-)
+from tests.test_machine_checkout import _make_encrypted_certificate, _make_plain_certificate
 
 LICENSE_ID = "018f2f3a-0000-7000-8000-0000000000b1"
 POLICY_ID = "018f2f3a-0000-7000-8000-0000000000c1"
@@ -37,13 +32,6 @@ FINGERPRINT = "fp-full-0001"
 LICENSE_KEY = "TEST-LICENSE-KEY-0000-1111-2222-3333"
 NOW = 1_800_000_000
 CLAIMS = {"iat": NOW - 10, "exp": NOW + 3600, "jti": "jti-full", "kid": "kid-full"}
-
-SCHEMES = [
-    pytest.param(LicenseScheme.ED25519_SIGN, "ed25519_keypair", id="ed25519"),
-    pytest.param(LicenseScheme.RSA_2048_PKCS1_SIGN, "rsa_keypair", id="rsa_pkcs1"),
-    pytest.param(LicenseScheme.RSA_2048_PKCS1_PSS_SIGN, "rsa_keypair", id="rsa_pss"),
-    pytest.param(LicenseScheme.ECDSA_P256_SIGN, "ecdsa_keypair", id="ecdsa_p256"),
-]
 
 
 def full_payload(**attribute_changes: Any) -> dict[str, Any]:
@@ -76,22 +64,20 @@ def full_payload(**attribute_changes: Any) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(("scheme", "keypair"), SCHEMES)
 @pytest.mark.parametrize("encrypted", [False, True], ids=["plain", "encrypted"])
 def test_a_fully_formed_machine_file_verifies_and_exposes_every_field(
-    request: pytest.FixtureRequest, scheme: LicenseScheme, keypair: str, encrypted: bool
+    ml_dsa_keypair: Any, encrypted: bool
 ) -> None:
-    private_key, public_key = request.getfixturevalue(keypair)
+    private_key, public_key = ml_dsa_keypair
     payload = full_payload()
     certificate = (
-        _make_encrypted_certificate(scheme, private_key, payload, LICENSE_KEY, FINGERPRINT)
+        _make_encrypted_certificate(private_key, payload, LICENSE_KEY, FINGERPRINT)
         if encrypted
-        else _make_plain_certificate(scheme, private_key, payload)
+        else _make_plain_certificate(private_key, payload)
     )
 
     machine = MachineFile.parse(certificate).verify(
-        _public_key_bytes(scheme, public_key),
-        scheme,
+        public_key.spki_der(),
         license_key=LICENSE_KEY if encrypted else None,
         fingerprint=FINGERPRINT,
         now=NOW,
@@ -115,29 +101,25 @@ def test_a_fully_formed_machine_file_verifies_and_exposes_every_field(
     assert machine.raw == json.loads(json.dumps(payload))  # the whole signed payload round-trips
 
 
-@pytest.mark.parametrize(("scheme", "keypair"), SCHEMES)
 @pytest.mark.parametrize("missing", ["license_id", "policy_id"])
-def test_a_machine_file_missing_a_signed_id_is_refused_under_every_scheme(
-    request: pytest.FixtureRequest, scheme: LicenseScheme, keypair: str, missing: str
-) -> None:
-    private_key, public_key = request.getfixturevalue(keypair)
+def test_a_machine_file_missing_a_signed_id_is_refused(ml_dsa_keypair: Any, missing: str) -> None:
+    private_key, public_key = ml_dsa_keypair
     payload = full_payload()
     del payload["data"]["attributes"][missing]
-    certificate = _make_plain_certificate(scheme, private_key, payload)
+    certificate = _make_plain_certificate(private_key, payload)
 
     with pytest.raises(ValueError, match=missing):
         MachineFile.parse(certificate).verify(
-            _public_key_bytes(scheme, public_key), scheme, fingerprint=FINGERPRINT, now=NOW
+            public_key.spki_der(), fingerprint=FINGERPRINT, now=NOW
         )
 
 
 @pytest.mark.parametrize("field", ["owner_id", "group_id", "environment_id"])
-def test_the_optional_ids_may_be_null_or_absent(ed25519_keypair: Any, field: str) -> None:
-    private_key, public_key = ed25519_keypair
-    scheme = LicenseScheme.ED25519_SIGN
+def test_the_optional_ids_may_be_null_or_absent(ml_dsa_keypair: Any, field: str) -> None:
+    private_key, public_key = ml_dsa_keypair
     for payload in (full_payload(**{field: None}), _without(full_payload(), field)):
-        machine = MachineFile.parse(_make_plain_certificate(scheme, private_key, payload)).verify(
-            _public_key_bytes(scheme, public_key), scheme, fingerprint=FINGERPRINT, now=NOW
+        machine = MachineFile.parse(_make_plain_certificate(private_key, payload)).verify(
+            public_key.spki_der(), fingerprint=FINGERPRINT, now=NOW
         )
         assert getattr(machine, field) is None
 

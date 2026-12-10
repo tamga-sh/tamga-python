@@ -329,11 +329,9 @@ class MachineFileResource:
     Attributes:
         certificate: The full machine-file PEM-style wrapper string. Parse
             and verify it with ``tamga.checkout.machine_file.MachineFile``,
-            passing the license's own ``scheme``.
-        algorithm: An encryption prefix (``base64`` or ``aes-256-gcm``) plus
-            a signing suffix (``ed25519``, ``rsa-sha256``,
-            ``rsa-pss-sha256``, or ``ecdsa-p256``) and the mandatory ``+v2``
-            marker, e.g. ``"aes-256-gcm+ecdsa-p256+v2"`` — see
+            with the account's public key.
+        algorithm: Exactly ``"base64+ml-dsa-87"`` or
+            ``"aes-256-gcm+ml-dsa-87"`` — see
             ``tamga.checkout.machine_file.VALID_ALGORITHMS``.
         includes: Always ``[]`` today, same caveat as license checkout.
         ttl: TTL in seconds, as requested. Echoed outside the signature; the

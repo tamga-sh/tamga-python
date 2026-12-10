@@ -74,7 +74,7 @@ from tamga.models.machine import (
 )
 from tamga.models.policy import Entitlement, PolicyResource
 from tamga.models.release import ReleaseResource
-from tamga.models.signing_key import ACTIVE_STATUS, ED25519_ALGORITHM, SigningKey
+from tamga.models.signing_key import ACTIVE_STATUS, ML_DSA_87_ALGORITHM, SigningKey
 from tamga.models.validation import ValidationCode, ValidationMeta, ValidationResult
 from tamga.proof import ProofResult
 from tamga.response_signing import (
@@ -492,7 +492,7 @@ def _parse_signing_key_resource(data: dict[str, Any]) -> SigningKey:
     return SigningKey(
         kid=str(data["id"]),
         public_key=str(attributes.get("publicKey", "")),
-        algorithm=str(attributes.get("algorithm", ED25519_ALGORITHM)),
+        algorithm=str(attributes.get("algorithm", ML_DSA_87_ALGORITHM)),
         status=str(attributes.get("status", ACTIVE_STATUS)),
         created=_parse_datetime(attributes.get("created")),
         retired=_parse_datetime(attributes.get("retired")),
@@ -1003,12 +1003,9 @@ def _request_with_retry(
         nonce = ""
         if signing is not None:
             nonce = signing.next_nonce()
-            # `identity`: the digest must cover the bytes the server signed, and an
-            # intermediary that re-compresses would hand us a different body.
             attempt_headers = {
                 **request_headers,
                 accept_header_name(): accept_header_value(nonce),
-                "Accept-Encoding": "identity",
             }
         response = _send(
             http,
@@ -1021,7 +1018,9 @@ def _request_with_retry(
         )
         if response.status_code != 429 or not retryable or attempt >= config.max_retries:
             if signing is not None:
-                verify_response(response, signing, nonce, body)
+                # The verified inner body replaces the envelope, so every caller
+                # parses exactly what the signature covered and nothing else.
+                return verify_response(response, signing, nonce, body)
             return response
         time.sleep(_retry_delay(attempt, parse_retry_after(response)))
         attempt += 1
@@ -2314,7 +2313,8 @@ class MachinesClient:
 
         Note:
             Same ``as_bytes`` switch as ``LicensesClient.check_out``. Machine-file
-            ``alg`` values carry the mandatory ``+v2`` marker like license
+            ``alg`` is ``base64+ml-dsa-87`` or
+            ``aes-256-gcm+ml-dsa-87``, as for license
             files — verify them with ``tamga.checkout.machine_file.MachineFile``
             (or ``tamga.checkout.verify_license_and_machine``), passing the
             license's own ``scheme``.
@@ -2381,15 +2381,15 @@ class MachinesClient:
     ) -> Any:
         """``POST /machines/{id}/actions/generate-offline-proof``.
 
-        Returns a ``tamga.proof.ProofResult`` carrying two proofs:
-        ``proof_v2`` (Ed25519, time- and licence-bound — verify it with
-        ``tamga.proof.verify_offline_proof_v2``; ``None`` from a server that
-        predates it) and the legacy ``raw`` v1x0 proof, signed RSA-2048 PKCS#1
-        v1.5 / SHA-256 regardless of the license's ``scheme``, which has no time
-        or licence binding and is deprecated. Send a fresh random ``dataset``
-        nonce per request and pass it to the v2 verifier. The server refuses a
-        proof for a suspended licence (``422 LICENSE_SUSPENDED``) and for an
-        expired one under ``REVOKE_ACCESS`` (``422 LICENSE_EXPIRED``).
+        Returns a ``tamga.proof.ProofResult`` holding the ``v3.`` proof
+        (``meta.proof``): ML-DSA-87, time- and licence-bound, always
+        signed with the account key. Verify it with ``ProofResult.verify`` or
+        ``tamga.proof.verify_offline_proof_v3``. Send a fresh random ``dataset``
+        nonce per request; it is verified against the signed ``dataset``. The
+        server refuses a proof for a suspended licence
+        (``422 LICENSE_SUSPENDED``) and for an expired one under
+        ``REVOKE_ACCESS`` (``422 LICENSE_EXPIRED``). Servers older than API 0.6.0
+        issue ``v1x0``/``v2`` proofs, which this SDK no longer accepts.
 
         Warning:
             **Always ``403`` under license-key auth**, same role gate as
@@ -2416,7 +2416,6 @@ class MachinesClient:
             machine_id=machine.id,
             fingerprint=machine.fingerprint,
             dataset=dataset or {},
-            proof_v2=meta.get("proof_v2"),
         )
 
     def _json_headers(self) -> dict[str, str]:
@@ -2912,16 +2911,13 @@ class AccountsClient:
             compiled into your application.
 
         Note:
-            **An empty list marks a pre-patch server.** Before the API patch
-            ``account_signing_keys`` was written only by ``rotate_ed25519``, so an
-            account that had never rotated had no rows and this returned ``[]``;
-            the patched server publishes every account's key from creation and
-            backfills existing accounts at startup.
+            **An empty list marks a server older than API 0.6.0.** Every account
+            publishes its active ML-DSA-87 key from creation, so a current server
+            never answers ``[]``.
 
         Returns:
-            The published keys. ``algorithm`` is ``"ed25519"`` on every row
-            today: the table's ``CHECK`` also admits ``rsa2048`` and
-            ``ecdsa_p256``, but nothing writes them.
+            The published keys. ``algorithm`` is ``"ml_dsa_87"`` on every row
+            and ``public_key`` is the base64 of the 2614-byte SPKI DER.
 
         Raises:
             tamga.errors.ForbiddenError: If the credential lacks

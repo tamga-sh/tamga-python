@@ -2,7 +2,7 @@
 
 Each test here drives a real input to a refusal (or an accepted boundary); none exists to touch a
 line. The shared happy paths and vectors live in ``test_offline_hardening``,
-``test_offline_proof_v2`` and ``test_response_signing``.
+``test_offline_proof_v3`` and ``test_response_signing``.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from uuid import UUID
 import httpx
 import pytest
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from tamga.checkout import LicenseVerifyOptions, SigningKeySet
 from tamga.checkout.license_file import parse_rfc3339_to_unix
@@ -28,9 +27,10 @@ from tamga.errors import (
 )
 from tamga.models.license import LicenseResource, LicenseScope
 from tamga.models.validation import ValidationCode
-from tamga.proof import MAX_AGE_UNLIMITED, verify_offline_proof_v2
+from tamga.proof import MAX_AGE_UNLIMITED, verify_offline_proof_v3
 from tamga.response_signing import ResponseSigning, request_digest
 from tamga.transport import LicenseAuth
+from tests.ml_dsa_support import MlDsaPrivate, generate_ml_dsa, load_ml_dsa
 from tests.test_offline_hardening import (
     NOW,
     PRODUCT,
@@ -38,25 +38,25 @@ from tests.test_offline_hardening import (
     _verify_lic,
 )
 
-VECTOR_DIR = Path(__file__).parent / "fixtures" / "hardening"
+VECTOR_DIR = Path(__file__).parent / "fixtures" / "ml_dsa"
 SIG_VECTORS = json.loads((VECTOR_DIR / "response-signature.json").read_text())
-PROOF_VECTORS = json.loads((VECTOR_DIR / "offline-proof-v2.json").read_text())
-VECTOR_PRIVATE = ed25519.Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
+PROOF_VECTORS = json.loads((VECTOR_DIR / "offline-proof-v3.json").read_text())
+VECTOR_PRIVATE = load_ml_dsa(SIG_VECTORS["private_key_pkcs8_b64"])
 KEY_SET = SigningKeySet.from_public_keys([SIG_VECTORS["public_key_b64"]])
 ACCOUNT = "01936f3e-0000-7000-8000-00000000a001"
 BASE = f"/v1/accounts/{ACCOUNT}"
 
 
 @pytest.fixture
-def private() -> ed25519.Ed25519PrivateKey:
-    return ed25519.Ed25519PrivateKey.generate()
+def private() -> MlDsaPrivate:
+    return generate_ml_dsa()[0]
 
 
 # ----------------------------------------------------------------------------- licence file
 
 
 def test_a_malformed_expected_product_id_is_a_clear_value_error(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(ValueError, match="expected_product_id is not a UUID"):
         _verify_lic(
@@ -85,14 +85,14 @@ def test_rfc3339_rejects_what_is_not_a_timestamp(bad: str) -> None:
 
 
 def test_a_non_boolean_suspended_flag_is_a_payload_error(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(ValueError, match="suspended"):
         _verify_lic(private, _license_payload(attributes={"suspended": "false"}))
 
 
 def test_a_non_list_entitlements_field_is_a_payload_error(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(ValueError, match="entitlements"):
         _verify_lic(
@@ -122,7 +122,7 @@ def test_every_max_property_reads_its_signed_attribute() -> None:
 
 
 def test_a_license_file_is_not_verifiable_with_a_malformed_policy_option(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(ValueError, match="expected_policy_ids"):
         _verify_lic(
@@ -130,7 +130,7 @@ def test_a_license_file_is_not_verifiable_with_a_malformed_policy_option(
         )
 
 
-# ----------------------------------------------------------------------------- proof v2
+# ----------------------------------------------------------------------------- proof v3
 
 
 def _proof_parts() -> tuple[str, dict[str, Any]]:
@@ -140,8 +140,10 @@ def _proof_parts() -> tuple[str, dict[str, Any]]:
 
 def _sign_proof(payload_bytes: bytes) -> str:
     segment = base64.urlsafe_b64encode(payload_bytes).rstrip(b"=").decode()
-    sig = base64.urlsafe_b64encode(VECTOR_PRIVATE.sign(segment.encode())).rstrip(b"=").decode()
-    return f"v2.{segment}.{sig}"
+    sig = (
+        base64.urlsafe_b64encode(VECTOR_PRIVATE.sign_proof(segment.encode())).rstrip(b"=").decode()
+    )
+    return f"v3.{segment}.{sig}"
 
 
 def _verify_proof(proof: str, **overrides: Any) -> Any:
@@ -154,7 +156,7 @@ def _verify_proof(proof: str, **overrides: Any) -> Any:
         "now": 1764460800,
     }
     kwargs.update(overrides)
-    return verify_offline_proof_v2(
+    return verify_offline_proof_v3(
         proof, SigningKeySet.from_public_keys([PROOF_VECTORS["public_key_b64"]]), **kwargs
     )
 
@@ -175,8 +177,8 @@ def test_an_undecodable_payload_from_an_unknown_signer_is_a_signature_failure() 
     head, sig = proof.rsplit(".", 1)
 
     with pytest.raises(InvalidSignature):
-        verify_offline_proof_v2(
-            "v2.A." + sig,
+        verify_offline_proof_v3(
+            "v3.A." + sig,
             other,
             account_id=UUID(int=1),
             machine_id=UUID(int=2),
@@ -184,7 +186,7 @@ def test_an_undecodable_payload_from_an_unknown_signer_is_a_signature_failure() 
             max_age=MAX_AGE_UNLIMITED,
             now=0,
         )
-    assert head.startswith("v2.")
+    assert head.startswith("v3.")
 
 
 def test_a_signed_payload_that_is_not_json_is_malformed() -> None:
@@ -236,7 +238,7 @@ def _signed_reply(body: bytes, *, status: int = 200) -> httpx.Response:
     nonce = case["request"]["headers"]["Tamga-Accept-Signature"].split('nonce="')[1].rstrip('"')
     params = (
         '("@status" "content-digest" "@method";req "@path";req "content-digest";req)'
-        f';created=1764460800;keyid="{SIG_VECTORS["kid"]}";alg="ed25519";nonce="{nonce}"'
+        f';created=1764460800;keyid="{SIG_VECTORS["kid"]}";alg="ml-dsa-87";nonce="{nonce}"'
     )
     base = "\n".join(
         [
@@ -248,17 +250,18 @@ def _signed_reply(body: bytes, *, status: int = 200) -> httpx.Response:
             f'"@signature-params": {params}',
         ]
     )
-    return httpx.Response(
-        status,
-        content=body,
-        headers={
-            "Content-Digest": digest,
-            "Signature-Input": "sig1=" + params,
-            "Signature": "sig1=:"
-            + base64.b64encode(VECTOR_PRIVATE.sign(base.encode())).decode()
-            + ":",
-        },
-    )
+    signature = base64.b64encode(VECTOR_PRIVATE.sign_response(base.encode())).decode()
+    envelope = {
+        "meta": {
+            "signed": {
+                "body": base64.b64encode(body).decode(),
+                "content_digest": digest,
+                "signature_input": "sig1=" + params,
+                "signature": "sig1=:" + signature + ":",
+            }
+        }
+    }
+    return httpx.Response(status, content=json.dumps(envelope).encode())
 
 
 def _validate_with(body: bytes) -> Any:

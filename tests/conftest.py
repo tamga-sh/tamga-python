@@ -13,9 +13,9 @@ from typing import Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from tamga.client import TamgaClient, TamgaConfig
+from tests.ml_dsa_support import MlDsaPrivate, MlDsaPublic, generate_ml_dsa
 
 
 @pytest.fixture
@@ -42,24 +42,9 @@ def mock_http_client(
 
 
 @pytest.fixture
-def ed25519_keypair() -> tuple[ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey]:
-    """A throwaway Ed25519 keypair for license-checkout signature tests."""
-    private_key = ed25519.Ed25519PrivateKey.generate()
-    return private_key, private_key.public_key()
-
-
-@pytest.fixture
-def rsa_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
-    """A throwaway RSA-2048 keypair for machine-checkout and offline-proof tests."""
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    return private_key, private_key.public_key()
-
-
-@pytest.fixture
-def ecdsa_keypair() -> tuple[ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey]:
-    """A throwaway ECDSA P-256 keypair for machine-checkout signature tests."""
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    return private_key, private_key.public_key()
+def ml_dsa_keypair() -> tuple[MlDsaPrivate, MlDsaPublic]:
+    """A throwaway ML-DSA-87 keypair; signatures are 4627 bytes, the key is SPKI DER."""
+    return generate_ml_dsa()
 
 
 @pytest.fixture

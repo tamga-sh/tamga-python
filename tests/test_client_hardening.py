@@ -26,6 +26,7 @@ from tamga.errors import (
 from tamga.models.license import LicenseResource, LicenseScope
 from tamga.models.validation import ValidationCode
 from tamga.transport import BasicAuth, BearerAuth, LicenseAuth, QueryParamAuth
+from tests.ml_dsa_support import generate_ml_dsa
 
 ACCOUNT = "018f2f3a-0000-7000-8000-000000000001"
 BASE = f"/v1/accounts/{ACCOUNT}"
@@ -700,7 +701,7 @@ def _signing_client(handler: Handler) -> TamgaClient:
     from tamga.checkout.key_set import SigningKeySet
     from tamga.response_signing import ResponseSigning
 
-    key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+    key_set = SigningKeySet.from_public_keys([generate_ml_dsa()[1].spki_b64()])
     return _client(
         handler,
         default_auth=LicenseAuth("KEY"),
@@ -768,7 +769,7 @@ def test_activation_rolls_back_when_the_validation_reply_cannot_be_trusted(failu
 
     config: dict[str, Any] = {}
     if failure == "signature":
-        key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+        key_set = SigningKeySet.from_public_keys([generate_ml_dsa()[1].spki_b64()])
         config["response_signing"] = ResponseSigning(key_set=key_set, require=True)
     client = _client(handler, **config)
 
@@ -850,12 +851,12 @@ def test_a_rejected_validate_key_body_surfaces_as_body_invalid_on_the_wire() -> 
 @pytest.mark.parametrize("require", [False, True])
 def test_signing_key_missing_surfaces_even_when_signing_is_not_required(require: bool) -> None:
     # The server never answers unsigned when a signature was asked for and the account has no
-    # Ed25519 key: it is a 422, and it must not become a silent downgrade to an unsigned verdict.
+    # ML-DSA-87 key: it is a 422, and it must not become a silent downgrade to an unsigned verdict.
     from tamga.checkout.key_set import SigningKeySet
     from tamga.errors import SigningKeyMissingError
     from tamga.response_signing import ResponseSigning
 
-    key_set = SigningKeySet.from_public_keys(["ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="])
+    key_set = SigningKeySet.from_public_keys([generate_ml_dsa()[1].spki_b64()])
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
