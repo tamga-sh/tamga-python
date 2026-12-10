@@ -50,6 +50,15 @@ AES-256-GCM, HKDF-SHA256, SHA-384/SHA-512) comes from the
 >   `SigningKeyNotApplicableError`, `UNBACKFILLED_ACCOUNT_KEY_ID` and the RSA/Ed25519/P-256
 >   `LicenseScheme` members are gone. Public keys passed to `verify(...)` are the 2614-byte SPKI
 >   DER, not a raw 32-byte Ed25519 key.
+> - **`UnknownSigningKeyError` is removed.** A file or proof that no key in your set verifies is now
+>   always `InvalidSignature`, whose message lists the `kid` of every key tried. The SDK used to
+>   read the file's own `kid` claim to tell a stale set from a forgery, but that claim is
+>   unauthenticated, so it no longer decides anything; replace `except UnknownSigningKeyError`
+>   with the `InvalidSignature` handler.
+> - **A crypto backend that cannot load ML-DSA-87 raises `UnsupportedBackendError`**
+>   (`tamga.crypto`, a `RuntimeError`) instead of looking like a bad signature or a missing key.
+> - **Signed validation replies never verify under a retired key.** Replies are live and always
+>   signed with the active key; files and proofs still verify under retired keys.
 
 ## Install
 
@@ -228,8 +237,9 @@ customer's application with a licence key.
   any licence.
 - Rotation is handled by shipping the new public key in a release *before* rotating, and keeping
   retired keys in the set.
-- On `UnknownSigningKeyError` a client app does **not** fetch the set again: it asks the user to
-  update the application. (Re-fetching is fine in a vendor backend.)
+- When no pinned key verifies a file, a client app does **not** fetch the set again and merge it:
+  if the vendor may have rotated, it asks the user to update the application. (Re-fetching is fine
+  in a vendor backend.)
 
 ## Auth transports
 
@@ -816,21 +826,15 @@ it is decoded, under the context `tamga/offline-proof/v3`; it must be exactly 46
 ### Surviving a signing-key rotation
 
 An account can rotate its ML-DSA-87 signing key. A `.lic` or machine file signed *before* the
-rotation is still authentic — but verified against the single current key it fails with exactly
-the error a forgery produces, and the caller cannot tell "my keys are stale" from "refuse this
-customer". Every signed file already names the key that signed it, in the `kid` claim.
-
-Verify against a **key set** instead of one key, and the two outcomes separate. The set must be
-**compiled into your build** (see [Trust anchor](#trust-anchor-keys-compiled-into-the-build)):
+rotation is still authentic, but verified against the single current key it fails. Verify against
+a **key set** that keeps the retired keys, and it verifies under the key that signed it. The set
+must be **compiled into your build** (see
+[Trust anchor](#trust-anchor-keys-compiled-into-the-build)):
 
 ```python
 from cryptography.exceptions import InvalidSignature
 
-from tamga.checkout import (
-    LicenseFile,
-    SigningKeySet,
-    UnknownSigningKeyError,
-)
+from tamga.checkout import LicenseFile, SigningKeySet
 
 # Pinned into the application at build time. Keep the old keys — that is the point.
 key_set = SigningKeySet.from_public_keys(
@@ -841,13 +845,12 @@ try:
     verified = LicenseFile.parse(certificate).verify_with_key_set(
         key_set, license_key="YOUR-LICENSE-KEY", options=OPTIONS
     )
-except UnknownSigningKeyError as exc:
-    # NOT a forgery: the file names key `exc.kid`, which this build does not hold. In an
-    # installed app, tell the user to update the application. Do NOT fetch a set at run time and
-    # merge it in. (Only a vendor-controlled backend may re-fetch.)
-    ...
-except InvalidSignature:
-    # The key it names IS in the set and the signature still fails. Forged.
+except InvalidSignature as exc:
+    # No key in the set verifies it: forged, or signed by a key this build does not hold yet.
+    # The message lists the kids that were tried. The file's own `kid` claim is unauthenticated,
+    # so the SDK never reads it to tell the two apart. In an installed app, refuse the file (and
+    # suggest an update if the vendor may have rotated); do NOT fetch a set at run time and merge
+    # it in. (Only a vendor-controlled backend may re-fetch.)
     ...
 else:
     print(verified.license.id, verified.claims.jti, verified.key.kid)
@@ -911,7 +914,8 @@ hex. So a caller holding a public key never needs to be told its id;
   `{"meta":{"signed":{"body","content_digest","signature_input","signature"}}}`, signed with
   ML-DSA-87 under the context `tamga/validation-response/v1` over an RFC 9421 subset with a
   SHA-512 `content_digest` of the inner body. The SDK parses the envelope strictly, verifies it
-  against the key its `keyid` names (and no other), and returns the decoded inner body; it never
+  against the key its `keyid` names (and no other, and never a retired key: replies are live and
+  always signed with the active key), and returns the decoded inner body; it never
   falls back to an unsigned body. With `require=True` a 2xx reply that is not an envelope is
   refused too. Only 2xx replies are checked.
 - **Signatures cover `enc`'s base64 string, not its decoded bytes.** Both file types sign

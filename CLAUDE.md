@@ -253,16 +253,15 @@ individually; see `.github/workflows/ci.yml` for the exact order
   base64 string with SHA-256; both mistakes yield a plausible-looking wrong id.) Pinned by the
   server vectors in `tests/fixtures/ml_dsa/` and by `tests/test_signing_key_ids.py`, which also
   computes the wrong answers (base64 text, SHA-256) so the assertion that they differ is not
-  vacuous. There is no "empty key" kid any more: a claim the set cannot match, `""` included, is
-  an `UnknownSigningKeyError`.
-- **Key-set selection verifies first and reads the `kid` last — do not invert it.** The claim
-  lives *inside* the signed (and possibly encrypted) payload, so resolving by `kid` first would
-  mean parsing attacker-supplied bytes before anything vouched for them, breaking the ordering
-  rule `checkout/machine_file.py`'s module docstring states. `_resolve_signing_key` tries every
-  candidate key against the signature, and reads the `kid` only once all have failed — purely to
-  choose between `UnknownSigningKeyError` ("your set is stale") and `InvalidSignature` ("forged").
-  The happy path never touches the payload unverified, and there is a test that fails if it ever
-  does. ⚠️ `tamga-rust` resolves by `kid` first instead. Both reach the same verdict on every
+  vacuous. There is no "empty key" kid any more.
+- **Key-set selection verifies first and never reads an unverified `kid` — do not invert it.**
+  The claim lives *inside* the signed (and possibly encrypted) payload, so resolving by `kid`
+  first would mean parsing attacker-supplied bytes before anything vouched for them, breaking the
+  ordering rule `checkout/machine_file.py`'s module docstring states. `_resolve_signing_key` tries
+  every candidate key against the signature; when all fail it raises `InvalidSignature` listing
+  the set's own kids, without decoding the payload (an unauthenticated claim must not pick the
+  verdict, so there is no "unknown key" error any more). Tests fail if the payload is decoded on
+  either path. ⚠️ `tamga-rust` resolves by `kid` first instead. Both reach the same verdict on every
   file, but do not "align" this one to that one: this ordering is the one that holds this SDK's
   own stated invariant, and it additionally tolerates a server that mislabelled a key (selection
   matches the published `kid` **or** the locally computed one, and `SigningKeySet.inconsistent_keys`
@@ -374,7 +373,7 @@ individually; see `.github/workflows/ci.yml` for the exact order
   `test_machine_file_full_attributes.py` and `test_offline_hardening.py`.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never
   merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
-  tooling. Do not reintroduce "fetch the set again on `UnknownSigningKeyError`" advice for client
+  tooling. Do not reintroduce "fetch the set again when a file fails" advice for client
   apps (README, docstrings and `tests/test_trust_anchor_docs.py` pin the wording).
 - **`exp` has no server default.** `meta.exp = min(now+ttl, licence.expiry)`; with neither it is
   absent and the file never expires on purpose (perpetual on-prem licences). Do not describe a
@@ -399,6 +398,7 @@ individually; see `.github/workflows/ci.yml` for the exact order
   and no `Accept-Encoding: identity` is sent — the digest covers the decoded inner `body`.
   `verify_response` parses it strictly (duplicate keys anywhere, extra/missing members,
   non-string values and non-canonical base64 are refused), verifies against the `keyid` key only
+  (refused when that key is retired; files and proofs still accept retired keys)
   under `tamga/validation-response/v1`, and returns a rebuilt `httpx.Response` carrying the inner
   body — never the envelope, never an unsigned fallback. `require` applies to 2xx only; a non-2xx
   reply is returned untouched. The nonce factory is injectable (`ResponseSigning.nonce_factory`)

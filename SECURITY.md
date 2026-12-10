@@ -146,8 +146,8 @@ property rather than an authentication one.
 signature>`. Older proof formats (`v1x0`, `v2.`) are not accepted and have no fallback. The
 signature (exactly 4627 bytes, context `tamga/offline-proof/v3`) covers the ASCII bytes of the middle base64url segment, so it is
 verified over that segment *before* it is decoded or parsed as JSON; the key is chosen from the
-key set by signature, and the unverified `kid` claim is only read afterwards to tell an
-`UnknownSigningKeyError` ("refresh your keys") from an `InvalidSignature` ("forged"). The SDK no
+key set by signature. A proof no key verifies is an `InvalidSignature` listing the kids tried, and
+its payload is never decoded: the unverified `kid` claim does not choose the error. The SDK no
 longer rebuilds the signed bytes itself (the old `build_proof_payload` is gone), so there is no
 byte-exact JSON serialisation to drift out of step with the server.
 
@@ -181,7 +181,9 @@ The signature base is the RFC 9421 subset the API documents, with the response d
 recomputed over the decoded inner body and the request digest recomputed from the bytes this SDK
 sent (never read from the reply). The signature is verified only against the key named by
 `keyid` under the context `tamga/validation-response/v1`; an unknown `keyid` is a failure, not a
-reason to try other keys. The caller receives the decoded inner body, never the envelope. A
+reason to try other keys. A `keyid` naming a retired key is a failure too: a reply is live and is
+always signed with the active key, while licence files, machine files and offline proofs still
+verify under retired keys because they may predate a rotation. The caller receives the decoded inner body, never the envelope. A
 signed reply that fails any check raises `ResponseSignatureInvalidError`, and a 2xx reply that is
 not an envelope raises `ResponseSignatureMissingError` when `require=True`. There is no fallback to
 an unsigned body, and no signature headers are read.
