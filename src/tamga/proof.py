@@ -199,14 +199,14 @@ def verify_offline_proof_v3(
     payload_segment, signature = _split_proof_v3(proof)
 
     # Signature first, over the segment's ASCII bytes: nothing is decoded or parsed
-    # until it is authenticated. The payload's own `kid` is read only after every
-    # key failed, to tell a stale key set from a forgery (see key_set.py).
+    # until it is authenticated, and a proof no key verifies is a signature failure
+    # without its payload ever being read (see key_set.py).
     message = payload_segment.encode("ascii")
 
     def verify(public_key: bytes) -> bool:
         return ml_dsa_verify(public_key, message, signature, context=OFFLINE_PROOF_CONTEXT)
 
-    key, _ = _resolve_signing_key(key_set, verify, lambda: _unverified_proof_kid(payload_segment))
+    key, _ = _resolve_signing_key(key_set, verify)
 
     payload = _object(_parse_json(_b64url_decode(payload_segment, "payload")), "payload")
     if payload.get("v") != 3 or isinstance(payload.get("v"), bool):
@@ -271,16 +271,6 @@ def _parse_json(raw: bytes) -> object:
         return json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError("malformed proof: payload is not valid JSON") from exc
-
-
-def _unverified_proof_kid(payload_segment: str) -> str | None:
-    """Read the claimed ``kid`` after every key has failed; ``None`` if unreadable."""
-    try:
-        payload = json.loads(_b64url_decode(payload_segment, "payload"))
-    except (ValueError, RecursionError):
-        return None
-    kid = payload.get("kid") if isinstance(payload, dict) else None
-    return kid if isinstance(kid, str) else None
 
 
 @dataclass(frozen=True)

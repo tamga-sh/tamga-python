@@ -76,7 +76,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.exceptions import InvalidSignature
 
 from tamga.checkout._envelope import b64decode_strict, parse_certificate_envelope
 from tamga.checkout.errors import (
@@ -399,13 +399,11 @@ class MachineFile:
                 ``None`` or ``ML_DSA_87_SIGN``.
             tamga.checkout.key_set.NoUsableSigningKeyError: If the set holds no
                 usable ML-DSA-87 key.
-            tamga.checkout.key_set.UnknownSigningKeyError: If the file names a key
-                the set does not hold. **Not a forgery** — update the
-                application so its compiled-in key set holds the new key (a
-                vendor backend may re-fetch; an installed app must not merge
-                fetched keys).
-            cryptography.exceptions.InvalidSignature: If the key the file names is
-                in the set and the signature still fails.
+            cryptography.exceptions.InvalidSignature: If no key in the set
+                verifies the signature. The message lists the ``kid`` of every
+                key tried; the file's unauthenticated ``kid`` claim is never
+                read to choose the error (a vendor backend may re-fetch keys; an
+                installed app must not merge fetched keys).
             MachineFileExpired: If the file is authentic but its signed ``exp``
                 has passed.
             ValueError: Exactly as :meth:`verify_with_claims`.
@@ -424,7 +422,6 @@ class MachineFile:
             lambda public_key: ml_dsa_verify(
                 public_key, message_bytes, self.sig, context=MACHINE_FILE_CONTEXT
             ),
-            lambda: self._unverified_kid(license_key, fingerprint),
         )
         machine, claims = self._verify(
             public_key_bytes, scheme, license_key, fingerprint, now, options
@@ -534,11 +531,8 @@ class MachineFile:
     ) -> bytes:
         """Decode (and if encrypted, AES-256-GCM-open) an ``enc``.
 
-        Split out of :meth:`_verify` so :meth:`_unverified_kid` runs the exact
-        same steps rather than a second, drifting copy. It authenticates nothing
-        by itself beyond AES-GCM's tag — the ordering rule is the caller's:
-        :meth:`_verify` calls it only after the signature has passed, and
-        :meth:`_unverified_kid` only once every key in a set has failed.
+        It authenticates nothing by itself beyond AES-GCM's tag, so it is called
+        only after the signature has passed.
 
         Exact prefix match against the closed ``alg`` vocabulary (security-review
         hardening, finding M-1) — no bare substring check, and never a branch on
@@ -547,30 +541,6 @@ class MachineFile:
         if enc_prefix == _ENC_PREFIX_ENCRYPTED:
             return self._decrypt(license_key, fingerprint)
         return b64decode_strict(self.enc, "payload", file_kind="machine file")
-
-    def _unverified_kid(self, license_key: str | None, fingerprint: str | None) -> str | None:
-        """Read the ``kid`` claim **without** verifying the signature.
-
-        Only ever called by :meth:`verify_with_key_set`, and only once every key
-        in the set has failed — see ``tamga.checkout.key_set``'s module docstring
-        for why that ordering is the safe one. The value chooses between two
-        error labels and is used for nothing else.
-
-        Returns:
-            The claimed ``kid``, or ``None`` if the payload cannot be reached or
-            carries no readable claims — treated by the caller as an ordinary
-            signature failure.
-        """
-        try:
-            enc_prefix = _validate_alg(self.alg)
-            plaintext = self._decode_payload(enc_prefix, license_key, fingerprint)
-            return _parse_claims(json.loads(plaintext), file_kind="machine file").kid
-        # ValueError covers malformed alg/payload and the missing-key paths, plus
-        # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
-        # payload that will not decrypt. Not a bare `except`: anything else here
-        # is a bug worth surfacing rather than an unreadable `kid`.
-        except (ValueError, InvalidTag, RecursionError):
-            return None
 
     def _decrypt(self, license_key: str | None, fingerprint: str | None) -> bytes:
         """Split, decode and AES-256-GCM-open an already-authenticated ``enc``.

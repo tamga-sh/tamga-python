@@ -49,7 +49,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.exceptions import InvalidSignature
 
 from tamga.checkout._envelope import b64decode_strict, parse_certificate_envelope
 from tamga.checkout.errors import (
@@ -340,15 +340,11 @@ class LicenseFile:
         **The reason to prefer this.** An account can rotate its signing
         key, and a file signed before the rotation is still authentic — but
         against the single current key it fails with exactly the error a forgery
-        produces, and the caller cannot tell "my keys are stale" from "refuse
-        this customer". Given the set of keys the account has held, this returns
-        the file *and* the key it verified under, and a file naming a key the set
-        does not hold raises
-        :class:`tamga.checkout.key_set.UnknownSigningKeyError` rather than
-        ``InvalidSignature``.
-
-        This applies to every ``.lic`` file without qualification: the ``kid`` a
-        file carries always names the key that signed it.
+        produces. Given the set of keys the account has held, this returns the
+        file *and* the key it verified under. A file no key in the set verifies
+        is an ``InvalidSignature`` whose message lists the ``kid`` of every key
+        tried; the file's own ``kid`` claim is unauthenticated until a key
+        verifies, so it is never read to pick the error.
 
         Everything else is identical to :meth:`verify_with_claims`, which does
         the actual work once a key is chosen: the signature must pass, the
@@ -377,14 +373,12 @@ class LicenseFile:
         Raises:
             tamga.checkout.key_set.NoUsableSigningKeyError: If the set holds no
                 usable ML-DSA-87 key.
-            tamga.checkout.key_set.UnknownSigningKeyError: If the file names a
-                key the set does not hold. **Not a forgery** — update the
-                application so its compiled-in key set holds the new key. Do not
-                fetch a set at runtime and merge it in; only a vendor backend
-                may re-fetch.
-            cryptography.exceptions.InvalidSignature: If the key the file names
-                *is* in the set and the signature still fails. This one really
-                does mean forged or corrupt.
+            cryptography.exceptions.InvalidSignature: If no key in the set
+                verifies the signature: the file is forged or corrupt, or was
+                signed by a key this build does not hold. Compare the kids in
+                the message with the account's published keys; do not fetch a
+                set at runtime and merge it in (only a vendor backend may
+                re-fetch).
             LicenseFileExpired: If the file is authentic but its signed ``exp``
                 claim has passed.
             ValueError: Exactly as :meth:`verify_with_claims` — every error above
@@ -400,7 +394,6 @@ class LicenseFile:
             lambda public_key: ml_dsa_verify(
                 public_key, message_bytes, self.sig, context=LICENSE_FILE_CONTEXT
             ),
-            lambda: self._unverified_kid(license_key),
         )
         license, claims = self._verify(public_key_bytes, license_key, now, options)
         return VerifiedLicenseFile(license=license, claims=claims, key=key)
@@ -492,13 +485,8 @@ class LicenseFile:
     def _decode_payload(self, license_key: str | None) -> bytes:
         """Base64-decode ``enc`` and, if the file is encrypted, AES-256-GCM-open it.
 
-        Split out of :meth:`_verify` so :meth:`_unverified_kid` runs the exact
-        same steps rather than a second, drifting copy of them. It performs no
-        authentication of its own beyond AES-GCM's tag, so **every caller is
-        responsible for the ordering rule**: :meth:`_verify` calls it only after
-        the signature has passed, and :meth:`_unverified_kid` only after
-        every key in a set has already failed and the result can no longer be
-        turned into a resource.
+        It performs no authentication of its own beyond AES-GCM's tag, so it is
+        called only after the signature has passed.
 
         Raises:
             ValueError: If the payload is not valid base64, or the file is
@@ -530,33 +518,6 @@ class LicenseFile:
         ciphertext_and_tag = payload_bytes[_NONCE_LENGTH:]
         key = derive_license_file_key(license_key)
         return aes_gcm_decrypt(key, nonce, ciphertext_and_tag)
-
-    def _unverified_kid(self, license_key: str | None) -> str | None:
-        """Read the ``kid`` claim **without** verifying the signature.
-
-        Only ever called by :meth:`verify_with_key_set`, and only once every key
-        in the set has already failed — at which point the file is known not to
-        be authentic under anything the caller trusts, and this value chooses
-        between two error labels and is used for nothing else. Nothing is parsed
-        out of the payload beyond it and no resource is built from it. See
-        ``tamga.checkout.key_set``'s module docstring for why the ordering is
-        this way round.
-
-        Returns:
-            The claimed ``kid``, or ``None`` if the payload cannot be reached or
-            carries no readable claims at all — which the caller treats as an
-            ordinary signature failure.
-        """
-        try:
-            return _parse_claims(json.loads(self._decode_payload(license_key))).kid
-        # RecursionError: the payload is unauthenticated here and json.loads recurses on
-        # nesting; ValueError covers the malformed-payload/missing-license-key paths and
-        # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
-        # payload that will not decrypt. Deliberately not a bare `except`: an
-        # unexpected exception here is a bug worth surfacing, not a `kid` that
-        # happens to be unreadable.
-        except (ValueError, InvalidTag, RecursionError):
-            return None
 
     def is_expired(self, as_of: datetime | None = None) -> bool:
         """Check the unsigned ``expiry`` metadata field.

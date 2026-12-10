@@ -34,7 +34,6 @@ from tamga.checkout.key_set import (
     NoUsableSigningKeyError,
     SigningKeyError,
     SigningKeySet,
-    UnknownSigningKeyError,
 )
 from tamga.checkout.license_file import LicenseFile, LicenseFileExpired, VerifiedLicenseFile
 from tamga.checkout.machine_file import MachineFile, MachineFileExpired, VerifiedMachineFile
@@ -71,7 +70,6 @@ __all__ = [
     "SigningKey",
     "SigningKeyError",
     "SigningKeySet",
-    "UnknownSigningKeyError",
     "VerifiedLicenseFile",
     "VerifiedMachineFile",
     "key_id",
