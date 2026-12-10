@@ -73,15 +73,14 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 import httpx
 
+from tamga._strict_json import DuplicateKeyError, loads_strict
 from tamga.checkout.key_set import SigningKeySet
 from tamga.checkout.license_file import parse_rfc3339_to_unix
 from tamga.crypto.ml_dsa import SIGNATURE_LENGTH, VALIDATION_RESPONSE_CONTEXT
@@ -196,26 +195,19 @@ def request_digest(body: bytes) -> str:
     return "sha-512=:" + base64.b64encode(hashlib.sha512(body).digest()).decode("ascii") + ":"
 
 
-class _DuplicateKey(ValueError):
-    pass
-
-
-def _reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise _DuplicateKey(key)
-        result[key] = value
-    return result
-
-
 def _load_strict(content: bytes) -> object:
-    """Parse JSON, refusing duplicated keys at every level. ``None`` if unparsable."""
+    """Parse JSON strictly (see ``tamga._strict_json``). ``None`` if unparsable.
+
+    A duplicated key is not "unparsable": it raises ``DuplicateKeyError``, which
+    each caller turns into its own verdict.
+    """
     try:
-        return json.loads(content, object_pairs_hook=_reject_duplicates)
-    except _DuplicateKey:
+        return loads_strict(content)
+    except DuplicateKeyError:
         raise
-    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+    # ValueError also covers JSONDecodeError, UnicodeDecodeError and the int
+    # string-conversion limit a number with thousands of digits trips.
+    except (ValueError, RecursionError):
         return None
 
 
@@ -293,7 +285,7 @@ def verify_response(
 
     try:
         wire = _load_strict(response.content)
-    except _DuplicateKey:
+    except DuplicateKeyError:
         raise _invalid(response, "envelope shape") from None
 
     if not _is_envelope_shaped(wire):
@@ -362,7 +354,7 @@ def verify_response(
     # 7. The signed `created` is close to the signed `ts`.
     try:
         body = _load_strict(inner)
-    except _DuplicateKey:
+    except DuplicateKeyError:
         body = None
     ts = _body_timestamp(body)
     if ts is None:

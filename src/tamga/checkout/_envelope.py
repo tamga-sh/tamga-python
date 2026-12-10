@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
+
+from tamga._strict_json import DuplicateKeyError, loads_strict
 
 #: Sanity guard against an absurd/corrupted certificate body -- real
 #: license/machine files are a few KB at most. Generous enough not to
@@ -34,8 +35,9 @@ def parse_certificate_envelope(
         already base64-decoded to raw bytes.
 
     Raises:
-        ValueError: On malformed PEM markers, invalid base64, invalid JSON,
-            or a body missing one of the required ``{enc, sig, alg}`` keys.
+        ValueError: On malformed PEM markers, invalid base64, invalid or
+            non-strict JSON (a repeated key, ``NaN``/``Infinity``), or a body
+            missing one of the required ``{enc, sig, alg}`` keys.
     """
     stripped = certificate.strip()
     if len(stripped) > _MAX_CERTIFICATE_LENGTH:
@@ -64,8 +66,10 @@ def parse_certificate_envelope(
         raise ValueError("malformed certificate: PEM body is not valid base64") from exc
 
     try:
-        cert = json.loads(cert_json_bytes)
-    except json.JSONDecodeError as exc:
+        cert = loads_strict(cert_json_bytes)
+    except DuplicateKeyError as exc:
+        raise ValueError("malformed certificate: PEM body repeats a JSON key") from exc
+    except (ValueError, RecursionError) as exc:
         raise ValueError("malformed certificate: PEM body is not valid JSON") from exc
 
     if not isinstance(cert, dict) or not all(k in cert for k in ("enc", "sig", "alg")):
