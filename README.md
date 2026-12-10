@@ -57,8 +57,10 @@ AES-256-GCM, HKDF-SHA256, SHA-384/SHA-512) comes from the
 >   with the `InvalidSignature` handler.
 > - **A crypto backend that cannot load ML-DSA-87 raises `UnsupportedBackendError`**
 >   (`tamga.crypto`, a `RuntimeError`) instead of looking like a bad signature or a missing key.
-> - **Signed validation replies never verify under a retired key.** Replies are live and always
->   signed with the active key; files and proofs still verify under retired keys.
+> - **Signed validation replies verify only under a live key:** `status` exactly `"active"` and no
+>   `retired` value (`SigningKey.is_live`). A retired key, or a fetched key with an unknown or
+>   missing status, never verifies a reply; files and proofs still accept every key in the set.
+>   Keys pinned with `SigningKeySet.from_public_keys` are live.
 
 ## Install
 
@@ -914,8 +916,8 @@ hex. So a caller holding a public key never needs to be told its id;
   `{"meta":{"signed":{"body","content_digest","signature_input","signature"}}}`, signed with
   ML-DSA-87 under the context `tamga/validation-response/v1` over an RFC 9421 subset with a
   SHA-512 `content_digest` of the inner body. The SDK parses the envelope strictly, verifies it
-  against the key its `keyid` names (and no other, and never a retired key: replies are live and
-  always signed with the active key), and returns the decoded inner body; it never
+  against the key its `keyid` names (and no other, and only if that key is live: status exactly
+  `"active"` and no `retired` value), and returns the decoded inner body; it never
   falls back to an unsigned body. With `require=True` a 2xx reply that is not an envelope is
   refused too. Only 2xx replies are checked.
 - **Signatures cover `enc`'s base64 string, not its decoded bytes.** Both file types sign

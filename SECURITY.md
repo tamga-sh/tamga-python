@@ -181,9 +181,11 @@ The signature base is the RFC 9421 subset the API documents, with the response d
 recomputed over the decoded inner body and the request digest recomputed from the bytes this SDK
 sent (never read from the reply). The signature is verified only against the key named by
 `keyid` under the context `tamga/validation-response/v1`; an unknown `keyid` is a failure, not a
-reason to try other keys. A `keyid` naming a retired key is a failure too: a reply is live and is
-always signed with the active key, while licence files, machine files and offline proofs still
-verify under retired keys because they may predate a rotation. The caller receives the decoded inner body, never the envelope. A
+reason to try other keys. A `keyid` naming a key that is not live is a failure too. Liveness is an
+allowlist (`SigningKey.is_live`): `status` exactly `"active"` and no `retired` value, so an unknown,
+missing or differently cased status is not live. A reply is always signed with the active key,
+while licence files, machine files and offline proofs still verify under every key in the set
+because they may predate a rotation. The caller receives the decoded inner body, never the envelope. A
 signed reply that fails any check raises `ResponseSignatureInvalidError`, and a 2xx reply that is
 not an envelope raises `ResponseSignatureMissingError` when `require=True`. There is no fallback to
 an unsigned body, and no signature headers are read.

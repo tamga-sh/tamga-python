@@ -172,6 +172,20 @@ class SigningKey:
         """
         return self.status.lower() == RETIRED_STATUS
 
+    @property
+    def is_live(self) -> bool:
+        """Whether this key may verify a **live** signature: a signed validation reply.
+
+        An allowlist, not the negation of :attr:`is_retired`: ``status`` must be
+        exactly ``"active"`` and ``retired`` unset. An unknown, missing or
+        differently cased status is not live, so a status the server adds later
+        never widens what a reply may be signed with. Licence files, machine
+        files and offline proofs ignore this and accept every key in the set.
+        A key pinned with :meth:`ml_dsa_87` is live unless it was given
+        ``status=RETIRED_STATUS``.
+        """
+        return self.status == ACTIVE_STATUS and self.retired is None
+
 
 def _decode_public_key(public_key: str) -> bytes | None:
     """Decode a published key to its SPKI DER, or ``None`` if it is not an ML-DSA-87 SPKI.

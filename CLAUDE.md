@@ -398,7 +398,8 @@ individually; see `.github/workflows/ci.yml` for the exact order
   and no `Accept-Encoding: identity` is sent — the digest covers the decoded inner `body`.
   `verify_response` parses it strictly (duplicate keys anywhere, extra/missing members,
   non-string values and non-canonical base64 are refused), verifies against the `keyid` key only
-  (refused when that key is retired; files and proofs still accept retired keys)
+  (refused unless `SigningKey.is_live`: status exactly `"active"`, no `retired` value, an
+  allowlist; files and proofs still accept every key)
   under `tamga/validation-response/v1`, and returns a rebuilt `httpx.Response` carrying the inner
   body — never the envelope, never an unsigned fallback. `require` applies to 2xx only; a non-2xx
   reply is returned untouched. The nonce factory is injectable (`ResponseSigning.nonce_factory`)

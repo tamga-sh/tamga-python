@@ -54,9 +54,10 @@ nor the inner body is ever returned:
 6. ``signature`` is ``sig1=:<base64>:`` of exactly 4627 bytes and verifies under
    **the key whose ``kid`` equals ``keyid`` only** — never every key in the set,
    which would let a verdict signed with a retired or leaked key pass forever —
-   and that key is not retired: a reply is live and always signed with the
-   active key (retired keys still verify files and proofs, which may predate a
-   rotation);
+   and that key is live (``SigningKey.is_live``: status exactly ``"active"``
+   and no ``retired`` value; anything else, an unknown status included, is
+   refused): a reply is always signed with the active key (retired keys still
+   verify files and proofs, which may predate a rotation);
 7. ``|created - ts| <= 60`` s where ``ts`` is ``meta.ts``, or the top-level
    ``ts`` of quick-validate's flat reply. The local clock is never used.
 
@@ -349,13 +350,13 @@ def verify_response(
         raise _invalid(response, "signature length")
     # A reply is live, so it is always signed with the active key. Retired keys
     # stay valid for licence files, machine files and offline proofs, which may
-    # predate a rotation, but never for a reply.
+    # predate a rotation, but never for a reply. An allowlist: see `is_live`.
     key = signing.key_set.find(key_id)
     public_key = key.public_key_bytes if key is not None and key.is_ml_dsa_87 else None
     if key is None or public_key is None:
         raise _invalid(response, "unknown keyid")
-    if key.is_retired:
-        raise _invalid(response, "keyid names a retired key")
+    if not key.is_live:
+        raise _invalid(response, "keyid names a key that is not active (retired or unknown status)")
     if not ml_dsa_verify(public_key, message, signature_bytes, context=VALIDATION_RESPONSE_CONTEXT):
         raise _invalid(response, "signature")
 

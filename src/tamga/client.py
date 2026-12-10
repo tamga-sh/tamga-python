@@ -74,7 +74,7 @@ from tamga.models.machine import (
 )
 from tamga.models.policy import Entitlement, PolicyResource
 from tamga.models.release import ReleaseResource
-from tamga.models.signing_key import ACTIVE_STATUS, ML_DSA_87_ALGORITHM, SigningKey
+from tamga.models.signing_key import ML_DSA_87_ALGORITHM, SigningKey
 from tamga.models.validation import ValidationCode, ValidationMeta, ValidationResult
 from tamga.proof import ProofResult
 from tamga.response_signing import (
@@ -489,11 +489,13 @@ def _parse_signing_key_resource(data: dict[str, Any]) -> SigningKey:
     never selected — see ``SigningKeySet.usable_keys``.
     """
     attributes = data.get("attributes") or {}
+    # A missing or non-string status stays non-live: only an explicit "active" is.
+    status = attributes.get("status")
     return SigningKey(
         kid=str(data["id"]),
         public_key=str(attributes.get("publicKey", "")),
         algorithm=str(attributes.get("algorithm", ML_DSA_87_ALGORITHM)),
-        status=str(attributes.get("status", ACTIVE_STATUS)),
+        status=status if isinstance(status, str) else "",
         created=_parse_datetime(attributes.get("created")),
         retired=_parse_datetime(attributes.get("retired")),
     )
