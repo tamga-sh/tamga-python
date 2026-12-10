@@ -8,10 +8,48 @@
 Official Python SDK for Tamga. Integrate license activation, offline verification, and machine
 management into your Python applications.
 
-Pure Python — no Rust extension, no native build step. Every cryptographic primitive (Ed25519,
-RSA-PKCS1/PSS, ECDSA-P256, AES-256-GCM, HKDF-SHA256) comes from the
-[`cryptography`](https://cryptography.io/) package; HTTP transport is
+Pure Python — no Rust extension, no native build step. Every cryptographic primitive (ML-DSA-87,
+AES-256-GCM, HKDF-SHA256, SHA-384/SHA-512) comes from the
+[`cryptography`](https://cryptography.io/) package (48.0.0 or later); HTTP transport is
 [`httpx`](https://www.python-httpx.org/).
+
+> **Upgrading to the ML-DSA-87 release (needs Tamga API 0.6.0 or later).** Tamga API 0.6.0 signs
+> everything with **ML-DSA-87** (FIPS 204) and dropped Ed25519, ECDSA P-256/P-384 and RSA with no
+> transition period. This SDK version verifies only ML-DSA-87, so against an older server every
+> signed artifact is refused and there is no fallback:
+>
+> - **Raise `cryptography` to 48.0.0 or later.** It is the first release whose wheels can load an
+>   ML-DSA-87 key; the SDK now requires `cryptography>=48` (it required `>=42`). Python 3.10+ is
+>   unchanged.
+> - **Embed the account's new ML-DSA-87 public key.** Read it from `GET .../signing-keys`
+>   (`client.accounts.signing_key_set()`, `algorithm: "ml_dsa_87"`, or the account's
+>   `mlDsa87PublicKey` attribute) and compile it into your build; it is a 2614-byte
+>   SubjectPublicKeyInfo, standard base64. Old Ed25519/RSA/P-256 keys no longer verify anything.
+> - **Files and proofs issued before 0.6.0 no longer verify.** That covers every `.lic` and machine
+>   file whose `alg` is not `base64+ml-dsa-87` or `aes-256-gcm+ml-dsa-87`, and every `v1x0` or
+>   `v2.` offline proof. Check out fresh files and generate fresh proofs.
+> - **Each format is signed under its own context string** (`tamga/license-file/v1`,
+>   `tamga/machine-file/v1`, `tamga/offline-proof/v3`, `tamga/validation-response/v1`). The SDK
+>   picks it from the API you call, so nothing changes for a caller of `LicenseFile`,
+>   `MachineFile`, `verify_offline_proof_v3` or `ResponseSigning`; a direct caller of
+>   `tamga.crypto.ml_dsa_verify` must pass `context=`.
+> - **Signed validation replies travel in the body.** With `ResponseSigning` the server answers a
+>   2xx with a `{"meta":{"signed":{...}}}` envelope instead of `Signature`/`Signature-Input`
+>   headers. The SDK verifies it and hands you the decoded inner body, so the parsed result is the
+>   same; a proxy that rewrote the envelope now causes a signature failure.
+> - **Policy `scheme` is `ML_DSA_87_SIGN` or null (null means the same).** Anything else is a
+>   `422 SCHEME_NOT_SUPPORTED` from the server; reading a policy never raises on a scheme string
+>   this SDK does not know.
+> - **Renamed or removed API:** `verify_offline_proof_v2` / `VerifiedProofV2` are now
+>   `verify_offline_proof_v3` / `VerifiedProofV3`; `ProofResult` carries `raw` (the `v3.` string)
+>   and `verify(key_set, ...)`, with no `proof_v2` and no v1x0 `signature`; `SigningKey.ed25519` /
+>   `is_ed25519` are `SigningKey.ml_dsa_87` / `is_ml_dsa_87`; `ED25519_ALGORITHM` /
+>   `ED25519_PUBLIC_KEY_LENGTH` are `ML_DSA_87_ALGORITHM` / `ML_DSA_87_PUBLIC_KEY_LENGTH`;
+>   `tamga.crypto.ed25519_verify`, `verify_p256`, `verify_pkcs1v15` and `verify_pss` are replaced
+>   by `ml_dsa_verify`; `build_proof_payload`, `SigningKeyNotPublishedError`,
+>   `SigningKeyNotApplicableError`, `UNBACKFILLED_ACCOUNT_KEY_ID` and the RSA/Ed25519/P-256
+>   `LicenseScheme` members are gone. Public keys passed to `verify(...)` are the 2614-byte SPKI
+>   DER, not a raw 32-byte Ed25519 key.
 
 ## Install
 
@@ -100,7 +138,7 @@ and a validation answered by anything on the network path says whatever it likes
    / `entitlements` from your request and forward the server's VALID for the unscoped call.
 5. **Gate features on the signed `entitlements` list or signed `metadata`**, never on
    entitlements found under `included`, which are unsigned.
-6. **Use offline proofs v2** with a fresh random nonce in `dataset` and a `max_age`.
+6. **Use offline proofs (`v3.`)** with a fresh random nonce in `dataset` and a `max_age`.
 
 ```python
 import secrets
@@ -114,13 +152,13 @@ from tamga.checkout import (
     SigningKeySet,
     verify_license_and_machine,
 )
-from tamga.proof import verify_offline_proof_v2
+from tamga.proof import verify_offline_proof_v3
 from tamga.response_signing import ResponseSigning
 from tamga.transport import LicenseAuth
 
 # 1. Compiled into the build. Keep retired keys; ship a new key in a release BEFORE rotating.
 KEY_SET = SigningKeySet.from_public_keys(
-    ["CURRENT+ACCOUNT+PUBLIC+KEY+BASE64=", "PREVIOUS+ACCOUNT+PUBLIC+KEY+BASE64="]
+    ["CURRENT+ACCOUNT+ML+DSA+87+SPKI+BASE64=", "PREVIOUS+ACCOUNT+ML+DSA+87+SPKI+BASE64="]
 )
 PRODUCT_ID = UUID("018f2f3a-0000-7000-8000-0000000000d1")  # YOUR product
 
@@ -163,10 +201,8 @@ def check_proof(client: TamgaClient, machine_id: UUID, account_id: UUID, fingerp
     """6. Challenge with a nonce, then accept only a fresh proof that echoes it."""
     nonce = {"nonce": secrets.token_urlsafe(24)}
     proof = client.machines.generate_offline_proof(machine_id, nonce)
-    if proof.proof_v2 is None:
-        raise RuntimeError("the server predates proof v2; refusing to fall back to the v1x0 proof")
-    return verify_offline_proof_v2(
-        proof.proof_v2,
+    return verify_offline_proof_v3(
+        proof.raw,
         KEY_SET,
         account_id=account_id,
         machine_id=machine_id,
@@ -652,11 +688,14 @@ the building blocks it uses.
 > key in readable base64.
 
 ```python
+import base64
+
 from tamga.checkout import LicenseFile, LicenseVerifyOptions
 from tamga.checkout.license_file import LicenseFileExpired
 
-# The account's raw 32-byte Ed25519 public key, embedded in your application.
-ACCOUNT_PUBLIC_KEY = b"...32 bytes..."
+# The account's ML-DSA-87 public key (the 2614-byte SubjectPublicKeyInfo DER, i.e. the
+# base64-decoded `mlDsa87PublicKey`), embedded in your application.
+ACCOUNT_PUBLIC_KEY = base64.b64decode("ACCOUNT+ML+DSA+87+SPKI+BASE64=")
 OPTIONS = LicenseVerifyOptions(expected_product_id=PRODUCT_ID, require_encrypted=True)
 
 with TamgaClient(config) as client:
@@ -711,17 +750,16 @@ expose the licence or claims. The verified `LicenseResource` has typed `product_
 `group_id`, `environment_id`, `max_*` and `entitlements`, and `.raw` — the whole signed payload —
 so a field added to it later is never lost.
 
-> ⚠️ **Compatibility break: license files must be format v2.** `alg` must be
-> `base64+ed25519+v2` or `aes-256-gcm+ed25519+v2`; every v1-issued `.lic` file is rejected with a
-> `ValueError` and **there is no fallback path**
-> (`src/tamga/checkout/license_file.py::LicenseFile.parse`). If you hold v1 files, re-check them
-> out against a v2 server. In v1 the requested `ttl`/`expiry` lived only in the JSON:API envelope
-> *around* the certificate, so a 24-hour trial file stayed cryptographically valid forever;
-> accepting both formats would hand that behavior back.
+> ⚠️ **`alg` is a closed set.** It must be exactly `base64+ml-dsa-87` or
+> `aes-256-gcm+ml-dsa-87`; every other value — including each form older servers issued — is
+> rejected with a `ValueError` and **there is no fallback
+> path** (`src/tamga/checkout/license_file.py::LicenseFile.parse`). `alg` sits outside the signature,
+> so it is matched exactly *before* any verification and never used to choose an algorithm.
 
-Machine files use the same `{enc, sig, alg}` envelope but dispatch signature verification on the
-license's own `scheme` (`ED25519_SIGN`, `RSA_2048_PKCS1_SIGN`, `RSA_2048_PKCS1_PSS_SIGN`,
-`ECDSA_P256_SIGN`) via `src/tamga/checkout/machine_file.py::MachineFile.verify`.
+Machine files use the same `{enc, sig, alg}` envelope and the same single signing scheme.
+`MachineFile.verify` still takes the license's own `scheme` for call-site compatibility, but only to
+check it: `None` or `ML_DSA_87_SIGN` is accepted and anything else raises
+`SchemeNotSupportedError` (`src/tamga/checkout/machine_file.py::MachineFile.verify`).
 
 ```python
 from tamga.checkout import MachineFile
@@ -732,7 +770,7 @@ machine_file = MachineFile.parse(certificate)
 try:
     machine, claims = machine_file.verify_with_claims(
         ACCOUNT_PUBLIC_KEY,
-        LicenseScheme.ED25519_SIGN,  # from the license, never from the file's own `alg`
+        LicenseScheme.ML_DSA_87_SIGN,  # the license's own `scheme` (or None); only checked
         license_key="YOUR-LICENSE-KEY",  # encrypted files
         fingerprint=THIS_MACHINE_FINGERPRINT,  # decrypts an encrypted file; compared on a plain one
     )
@@ -741,11 +779,10 @@ except MachineFileExpired as exc:
 print(machine.heartbeat_status, claims.jti, claims.kid)
 ```
 
-Machine files are format v2 as well:
+Machine files:
 
-- **`alg` carries the mandatory `+v2` suffix** — `base64+ed25519+v2`,
-  `aes-256-gcm+rsa-pss-sha256+v2`, and the six other combinations of encoding prefix and signing
-  suffix. A file without it is rejected with no fallback, for the same reason a v1 `.lic` is.
+- **`alg` is the same closed set** — `base64+ml-dsa-87` or
+  `aes-256-gcm+ml-dsa-87`. Anything else is rejected at `parse` time with no fallback.
 - **A fingerprint you pass is always compared** with the signed one, plain file or encrypted
   (`FingerprintMismatch`). A plain `.mach` otherwise copies to any number of machines.
   `MachineVerifyOptions` adds `require_encrypted`, `require_expiry`, `expected_license_id` and
@@ -767,17 +804,18 @@ Machine files are format v2 as well:
 
 ### Offline proofs
 
-`generate_offline_proof` returns a `ProofResult` with `proof_v2` (Ed25519, bound to a time, the
-licence and its product, and to a verifier-chosen `dataset` nonce) next to the legacy v1x0 proof.
-Verify `proof_v2` with `tamga.proof.verify_offline_proof_v2` — see the checklist above; `max_age`
-is required (pass `MAX_AGE_UNLIMITED` to say so explicitly). `ProofResult.verify` (v1x0) is
-**deprecated**: it has no time and no licence or product binding, so one proof verifies forever.
-Use a fresh random `dataset` per request — a static one such as `{"checked_at": "startup"}` makes
-every proof replayable.
+`generate_offline_proof` returns a `ProofResult` whose `raw` is a `v3.<payload>.<signature>` proof
+(ML-DSA-87, bound to a time, the licence and its product, and to a verifier-chosen
+`dataset` nonce). Verify it with `ProofResult.verify(key_set, max_age=...)` or
+`tamga.proof.verify_offline_proof_v3` — see the checklist above; `max_age` is required (pass
+`MAX_AGE_UNLIMITED` to say so explicitly). The signature is checked over the payload segment before
+it is decoded, under the context `tamga/offline-proof/v3`; it must be exactly 4627 bytes, and the
+`v1x0` and `v2.` proofs of older servers are not accepted. Use a fresh random `dataset` per request — a static one such as
+`{"checked_at": "startup"}` makes every proof replayable.
 
 ### Surviving a signing-key rotation
 
-An account can rotate its Ed25519 signing key. A `.lic` or machine file signed *before* the
+An account can rotate its ML-DSA-87 signing key. A `.lic` or machine file signed *before* the
 rotation is still authentic — but verified against the single current key it fails with exactly
 the error a forgery produces, and the caller cannot tell "my keys are stale" from "refuse this
 customer". Every signed file already names the key that signed it, in the `kid` claim.
@@ -792,23 +830,17 @@ from tamga.checkout import (
     LicenseFile,
     SigningKeySet,
     UnknownSigningKeyError,
-    SigningKeyNotPublishedError,
 )
 
 # Pinned into the application at build time. Keep the old keys — that is the point.
 key_set = SigningKeySet.from_public_keys(
-    ["CURRENT+ACCOUNT+PUBLIC+KEY+BASE64=", "PREVIOUS+ACCOUNT+PUBLIC+KEY+BASE64="]
+    ["CURRENT+ACCOUNT+ML+DSA+87+SPKI+BASE64=", "PREVIOUS+ACCOUNT+ML+DSA+87+SPKI+BASE64="]
 )
 
 try:
     verified = LicenseFile.parse(certificate).verify_with_key_set(
         key_set, license_key="YOUR-LICENSE-KEY", options=OPTIONS
     )
-except SigningKeyNotPublishedError:
-    # Narrower, so it goes first: the signing account has no published key at
-    # all, so no key set can ever verify this file. A server-side fix, and
-    # refetching the key set will not help.
-    ...
 except UnknownSigningKeyError as exc:
     # NOT a forgery: the file names key `exc.kid`, which this build does not hold. In an
     # installed app, tell the user to update the application. Do NOT fetch a set at run time and
@@ -825,14 +857,8 @@ else:
         ...
 ```
 
-`MachineFile.verify_with_key_set(key_set, scheme, ...)` is the machine-file counterpart, with one
-caveat: **Ed25519-signed machine files only.** A machine file's signing key is chosen by the
-license's `scheme`, while its `kid` claim is computed from the account's Ed25519 key whatever the
-scheme — so for an RSA- or ECDSA-signed file the claim names a key that had no part in the
-signature, and the endpoint publishes Ed25519 keys only in any case. Those raise
-`SigningKeyNotApplicableError`; verify them with `MachineFile.verify(public_key, scheme, ...)` and
-the account's own key for that algorithm. Nothing is lost — rotation only ever rotates the Ed25519
-key, so no other scheme has a rotation to survive.
+`MachineFile.verify_with_key_set(key_set, ...)` is the machine-file counterpart; a machine file
+names the same account key by the same `kid`.
 
 Three things worth knowing about `client.accounts.list_signing_keys()` / `signing_key_set()`:
 
@@ -841,17 +867,16 @@ Three things worth knowing about `client.accounts.list_signing_keys()` / `signin
   merging keys at run time hands the trust anchor to whoever answers the request — a rogue host, a
   TLS-intercepting proxy, an edited config — so installed apps pin their keys at build time. The
   fetch methods exist for **vendor backends and build tooling** (to produce the pinned list).
-- **An empty result marks a pre-patch server.** Since the API patch every account publishes its
-  active key from creation and existing accounts were backfilled at startup; before it, the key
-  table was written only by a rotation. Files stamped with `key_id("")` come from that era and are
-  cured by a fresh checkout, not by refetching the key set.
+- **An empty result means a server older than 0.6.0.** Since API 0.6.0 every account publishes its
+  active ML-DSA-87 key from creation. Rows whose `algorithm` is not `"ml_dsa_87"` are never used for
+  verification.
 - **Retired keys are included on purpose.** That is the whole feature: a client holding a file
   signed months ago needs the key that signed it.
 
-A key's id is a pure function of the key — `key_id(public_key)` is the first eight *bytes* of
-`SHA-256` over the published **base64 string** (not the decoded key bytes), lowercase hex. So a
-caller holding a public key never needs to be told its id; `SigningKey.ed25519(public_key)` derives
-it.
+A key's id is a pure function of the key — `key_id(spki_der)` is the first eight *bytes* of
+`SHA-384` over the key's **SPKI DER bytes** (the base64-decoded `publicKey`, not its text), lowercase
+hex. So a caller holding a public key never needs to be told its id;
+`SigningKey.ml_dsa_87(public_key)` derives it.
 
 
 ## Security notes
@@ -863,8 +888,8 @@ it.
   (`src/tamga/crypto/hkdf.py::derive_machine_file_key`), so a machine file only decrypts on the
   machine it was issued for. The former zero-pad/truncate license-file transform was **removed,
   not deprecated** — the module that implemented it no longer exists.
-- **The file's signed `exp` and the licence's own `expiry` are two different checks.** Format v2
-  moves `iat`/`exp`/`jti`/`kid` inside the signed bytes, and
+- **The file's signed `exp` and the licence's own `expiry` are two different checks.** The signed
+  payload carries `iat`/`exp`/`jti`/`kid` inside the signed bytes, and
   `src/tamga/checkout/license_file.py::LicenseFile.verify` rejects a file past its `exp` with
   `LicenseFileExpired` using a deliberately small 60-second clock-skew tolerance
   (`CLOCK_SKEW_TOLERANCE_SECONDS`). That is the *file's* lifetime: the server caps it at the
@@ -881,17 +906,30 @@ it.
   credentials stripped (query-param auth puts the credential in the URL; prefer a header
   transport). Redaction is display-only: `resource.attributes["key"]` still holds the key.
 - **Validation replies can be signed and checked.** `TamgaConfig.response_signing` asks the three
-  validation endpoints to sign their reply (RFC 9421 subset, Ed25519) and refuses any that does
-  not verify; with `require=True` an unsigned reply is refused too. Only 2xx replies are checked.
-  The digest covers the bytes on the wire, so signed requests send `Accept-Encoding: identity`.
+  validation endpoints to sign their reply (`Tamga-Accept-Signature: algorithm="ml-dsa-87";
+  nonce="…"`). A signed 2xx reply is a body envelope,
+  `{"meta":{"signed":{"body","content_digest","signature_input","signature"}}}`, signed with
+  ML-DSA-87 under the context `tamga/validation-response/v1` over an RFC 9421 subset with a
+  SHA-512 `content_digest` of the inner body. The SDK parses the envelope strictly, verifies it
+  against the key its `keyid` names (and no other), and returns the decoded inner body; it never
+  falls back to an unsigned body. With `require=True` a 2xx reply that is not an envelope is
+  refused too. Only 2xx replies are checked.
 - **Signatures cover `enc`'s base64 string, not its decoded bytes.** Both file types sign
   `enc.encode("ascii")` (`src/tamga/checkout/license_file.py::LicenseFile.verify`). It is the
   easiest thing to get backwards when reimplementing verification.
-- **`scheme` must come from an authenticated response.** Feed
-  `MachineFile.verify(..., scheme=...)` from the license's own `scheme` field, never from the
-  certificate's own `alg` string — `alg` sits in the unsigned outer envelope and is not covered
-  by the signature (`src/tamga/checkout/machine_file.py`, module docstring). `RSA_2048_JWT_RS256`
-  is rejected up front with `SchemeNotSupportedError`, never falling through to another verifier.
+- **`alg` is never trusted to pick an algorithm.** It sits in the unsigned outer envelope, so it is
+  matched exactly against the two ML-DSA-87 values before anything is verified, and there is only one
+  verifier to fall through to. If you pass `MachineFile.verify(..., scheme=...)`, take it from the
+  license's own `scheme` field; anything other than `ML_DSA_87_SIGN` (or null) is rejected up front
+  with `SchemeNotSupportedError` (`src/tamga/checkout/machine_file.py`, module docstring).
+- **Public keys and signatures are parsed strictly.** The key must be a 2614-byte ML-DSA-87
+  SubjectPublicKeyInfo (the fixed 22-byte prefix plus the 2592-byte raw key; any other key type is
+  refused), and a signature must be exactly 4627 bytes (`src/tamga/crypto/ml_dsa.py`).
+- **Each format has its own signing context, chosen by the API you call.** Licence files verify
+  under `tamga/license-file/v1`, machine files under `tamga/machine-file/v1`, offline proofs under
+  `tamga/offline-proof/v3` and signed replies under `tamga/validation-response/v1`. The
+  certificate's `BEGIN` label is outside the signature, so it is only checked against the class
+  you used, never used to pick the context: a machine file handed to `LicenseFile` is refused.
 - **HTTP 429 is live and handled.** `src/tamga/client.py::_request_with_retry` retries while the
   server answers `429`. `src/tamga/client.py::_retry_delay` prefers the server's `Retry-After`
   but caps it at 60s, otherwise using jittered exponential backoff so a fleet does not reconverge
@@ -923,7 +961,7 @@ it.
   account-scoped credential in your threat model, not a license-scoped one. Reported upstream.
 - **Verification failures stay uniform inside a step.** A wrong key, a malformed key, and a
   tampered message all collapse to one `InvalidSignature`
-  (`src/tamga/crypto/ed25519.py::verify`). The steps themselves remain distinguishable on
+  (`src/tamga/crypto/ml_dsa.py::verify`). The steps themselves remain distinguishable on
   purpose: `InvalidSignature` (not authentic), `InvalidTag` (authentic but decryption failed),
   `LicenseFileExpired` (authentic but expired), `ValueError` (malformed input that never reached
   a cryptographic operation).

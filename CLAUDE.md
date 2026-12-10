@@ -24,7 +24,7 @@ the specific findings, since they aren't otherwise surfaced anywhere outside com
 ## Architecture
 
 Pure Python, no Rust extension, no native build step. `hatchling` build backend, src-layout.
-`cryptography` (pyca) supplies every crypto primitive (Ed25519, RSA-PKCS1/PSS, ECDSA-P256,
+`cryptography` (pyca) supplies every crypto primitive (ML-DSA-87,
 AES-256-GCM, HKDF); `httpx` supplies the HTTP transport.
 
 ```
@@ -35,8 +35,8 @@ src/tamga/
 │                         #   components/processes/entitlements/policies/releases/
 │                         #   artifacts) + all endpoint methods + the two heartbeat schedulers
 ├── transport.py          # httpx wiring, 5 auth transports, header handling, URL builders
-├── proof.py               # offline proof v1x0 (deprecated) + verify_offline_proof_v2
-├── response_signing.py     # signed validation replies (RFC 9421 subset, Ed25519)
+├── proof.py               # offline proof v3. only: verify_offline_proof_v3 + ProofResult
+├── response_signing.py     # signed validation replies (RFC 9421 subset, ML-DSA-87)
 ├── fingerprint/
 │   ├── components.py       # machine_fingerprint: canonicalise caller-chosen components (pure)
 │   └── hardware/           # detect(): one hardware source, namespaced hash (tamga-hw-v1)
@@ -54,18 +54,16 @@ src/tamga/
 │   ├── policy.py         # PolicyResource + policy-derived enums, Entitlement
 │   ├── release.py        # ReleaseResource (auto-update check)
 │   ├── artifact.py       # ArtifactResource — a release's downloadable payload
-│   ├── signing_key.py    # SigningKey — one published Ed25519 key, current or retired
+│   ├── signing_key.py    # SigningKey — one published ML-DSA-87 key, current or retired
 │   └── health.py         # HealthStatus — NOT a JSON:API resource, see below
 ├── crypto/
-│   ├── ed25519.py         # Ed25519 verify + `key_id` (the `kid` a signed offline file names)
-│   ├── rsa.py              # RSA-PKCS1v15 + RSA-PSS verify (machine checkout, offline proof)
-│   ├── ecdsa.py            # ECDSA-P256 verify (machine checkout)
+│   ├── ml_dsa.py           # ML-DSA-87 verify (strict SPKI, 4627-byte sig, context strings) + `key_id`
 │   ├── aes_gcm.py          # AES-256-GCM decrypt (both checkout flows)
 │   └── hkdf.py              # HKDF-SHA256 key derivation (license file AND machine file)
 └── checkout/
     ├── key_set.py         # SigningKeySet + kid selection (survives a signing-key rotation)
-    ├── license_file.py    # .lic parse + verify pipeline (format v2, enforces signed exp)
-    ├── machine_file.py    # machine-file parse + multi-scheme verify pipeline
+    ├── license_file.py    # .lic parse + verify pipeline (ML-DSA-87 only, enforces signed exp)
+    ├── machine_file.py    # machine-file parse + verify pipeline (ML-DSA-87 only)
     ├── options.py         # LicenseVerifyOptions / MachineVerifyOptions
     ├── errors.py          # OfflineVerificationError family (stable .code each)
     └── pair.py            # verify_license_and_machine — the recommended entry point
@@ -108,7 +106,7 @@ individually; see `.github/workflows/ci.yml` for the exact order
 
 ### This SDK's own crypto traps
 
-- **Signing-message trap (license checkout).** The Ed25519 signature in a `.lic` file covers
+- **Signing-message trap (license checkout).** The ML-DSA-87 signature in a `.lic` file covers
   `enc`'s **base64 string bytes** (`enc.encode("ascii")`), not `base64.b64decode(enc)`. Getting
   this backwards makes every signature fail to verify even with the correct key and data. See
   `checkout/license_file.py`'s module docstring and the dedicated regression test that covers it.
@@ -118,24 +116,47 @@ individually; see `.github/workflows/ci.yml` for the exact order
   zero-pad/truncate license-file transform and the `crypto/naive_key.py` module that implemented
   it are **removed, not deprecated** — do not reintroduce either, and treat any doc or comment
   still describing a "naive"/non-KDF license-file key as stale.
-- **Format v2 only — for BOTH file types.** License checkout: `alg` must be
-  `base64+ed25519+v2` or `aes-256-gcm+ed25519+v2`. Machine checkout: `alg` must be
-  `{base64|aes-256-gcm}+{ed25519|ecdsa-p256|rsa-sha256|rsa-pss-sha256}+v2` — eight values, and
-  the `+v2` marker is mandatory there too. Both `parse`s reject anything else and both `verify`s
-  enforce the signed `meta.exp` claim through the *same* `_enforce_expiry` and the *same*
-  `CLOCK_SKEW_TOLERANCE_SECONDS` (60s); do not define a second constant, or the two file types
-  silently drift to different grace periods. Machine-file expiry raises `MachineFileExpired`,
-  a subclass of `LicenseFileExpired` so one `except` covers both. There is deliberately no v1
-  fallback — accepting a v1 file would restore the bug v2 exists to close (the requested TTL
-  lived outside the signature, so a trial file was valid forever). `exp` itself is optional: a
-  checkout made without a `ttl` produces a file with no `exp` that never expires, and an absent
-  claim is not an error.
-- **`alg` parsing: split at the FIRST `+` and the LAST `+`.** The encoding prefix
-  (`aes-256-gcm`) and two of the four signing suffixes (`rsa-pss-sha256`, `ecdsa-p256`) contain
-  hyphens, and both bracket a `+v2` marker, so a fixed index or a `split_once`-then-compare gets
-  it wrong. **The signing suffix cannot identify the scheme**: the server emits `rsa-sha256` for
-  both `RSA_2048_PKCS1_SIGN` and `RSA_2048_JWT_RS256`. `scheme` comes from the license via an
-  authenticated response and is authoritative; `alg` is only ever cross-checked against it.
+- **One signature algorithm: ML-DSA-87 (FIPS 204, pure, hedged), and nothing else (Tamga API
+  0.6.0+).** It replaced an unreleased ECDSA P-384 draft; Ed25519, ECDSA P-256/P-384 and every RSA
+  scheme were removed outright, with no transition period and no fallback;
+  `tests/test_ml_dsa_vectors.py` and the `alg` tests pin that an old value is a verification
+  error. License checkout: `alg` must be exactly `base64+ml-dsa-87` or
+  `aes-256-gcm+ml-dsa-87`, and so must machine checkout's. Both `parse`s reject anything
+  else *before* verifying (and `verify` re-checks, so a directly constructed file cannot be read as
+  "plain"), and both `verify`s enforce the signed `meta.exp` claim through the *same*
+  `_enforce_expiry` and the *same* `CLOCK_SKEW_TOLERANCE_SECONDS` (60s); do not define a second
+  constant, or the two file types silently drift to different grace periods. Machine-file expiry
+  raises `MachineFileExpired`, a subclass of `LicenseFileExpired` so one `except` covers both.
+  `exp` itself is optional: a checkout made without a `ttl` produces a file with no `exp` that
+  never expires, and an absent claim is not an error.
+- **`alg` is matched exactly, never parsed.** It sits in the unsigned envelope, so the only safe
+  treatment is membership in the closed two-value set (`VALID_ALGORITHMS`); the encoding prefix
+  (`base64` vs `aes-256-gcm`) is read from the matched value, not from a split. The `scheme` a
+  caller passes to `MachineFile.verify*` is only *checked* (`None` or `ML_DSA_87_SIGN` passes,
+  anything else is `SchemeNotSupportedError`); it never selects a verifier. Reading a policy never
+  raises on a scheme string it does not know (`LicenseScheme._missing_` keeps it as an `UNKNOWN`
+  pseudo-member) — `LicenseScheme(raw)` used to raise `ValueError` for any new value.
+- **ML-DSA-87 key and signature encodings are strict.** The public key is the 2614-byte SPKI DER:
+  `crypto/ml_dsa.py::load_public_key` checks the length and the fixed 22-byte prefix
+  (`SPKI_PREFIX`) and hands the 2592-byte remainder to `MLDSA87PublicKey.from_public_bytes`; the
+  signature is exactly 4627 bytes. ML-DSA hashes internally, so pass the raw signed bytes, never a
+  digest. Signing is randomised (hedged): the vendored vectors are verify-only and a test must
+  never compare a regenerated signature. `cryptography>=48` is the floor — 48.0.0 is the first
+  release whose OpenSSL wheels load ML-DSA keys (47.0.0 had the module only on AWS-LC/BoringSSL
+  builds and its wheels raise `UnsupportedAlgorithm`, which `load_public_key` maps to a
+  `ValueError` naming the floor).
+- **Every signature carries a FIPS 204 context string, and the API called picks it — never the
+  input.** `LICENSE_FILE_CONTEXT` (`tamga/license-file/v1`), `MACHINE_FILE_CONTEXT`
+  (`tamga/machine-file/v1`), `OFFLINE_PROOF_CONTEXT` (`tamga/offline-proof/v3`) and
+  `VALIDATION_RESPONSE_CONTEXT` (`tamga/validation-response/v1`) in `crypto/ml_dsa.py`. Each
+  verifier hardwires its own: `LicenseFile` → licence, `MachineFile` → machine, `proof.py` →
+  proof, `response_signing.py` → response. The certificate's `BEGIN` label is outside the signed
+  bytes and attacker-controlled, so `parse` only *requires* it to match the class; never map
+  label → context, or a genuine machine file would verify in a licence-file call. The context is
+  passed as `verify(sig, data, context)`, which the library encodes per FIPS 204
+  (`0x00 ‖ len(ctx) ‖ ctx ‖ M`); never emulate it by prepending the string to the message.
+  `ml_dsa.verify` raises `ValueError` for any context outside the four (a programming error, not
+  a forged-signature verdict). `alg` is not covered by the context either, so it stays pinned.
 - **An encrypted machine file's `enc` is `"<nonce_b64>.<cipher_b64>"`.** Two *separately*
   base64'd halves joined by a literal `.`; the ciphertext half already includes the 16-byte GCM
   tag. A `.lic` file is the other layout — one `base64(nonce ‖ ciphertext ‖ tag)` blob — so the
@@ -146,14 +167,15 @@ individually; see `.github/workflows/ci.yml` for the exact order
   whole number of 4-char blocks — so the single-blob decode happened to produce the same bytes.
   Decode each half strictly (`validate=True`) and check its length. Order is load-bearing:
   verify the signature, *then* split, *then* decode, *then* decrypt.
-- **Byte-exact serialization (offline proof).** The RSA signature over an offline-proof payload
-  covers `{"account":{...},"machine":{...},"dataset":...}` serialized in exactly that key order.
-  Field *presence* matching isn't enough — reordering the same fields into valid-but-different JSON
-  must produce a different signed message. Build via an explicitly ordered structure +
-  `json.dumps(..., separators=(",", ":"))`, never rely on incidental dict-ordering.
-- **`RSA_2048_JWT_RS256` is rejected, not unsupported-and-ignored.** Machine-checkout scheme
-  dispatch must raise `SchemeNotSupportedError` for this scheme explicitly — don't let it fall
-  through to a different verifier, and don't silently skip verification.
+- **Offline proofs are `v3.` only, and the signature covers the base64url *segment*.** The
+  signature (exactly 4627 bytes, context `tamga/offline-proof/v3`) is over the ASCII bytes of the
+  middle segment as transmitted, so verify it before decoding or parsing anything. `v1x0` and `v2.`
+  are refused
+  with no fallback; the SDK no longer rebuilds signed bytes, so there is no serialisation-order
+  trap left.
+- **`ML_DSA_87_SIGN` is the only licence scheme.** A null scheme means the same; `SchemeNotSupportedError`
+  (`422 SCHEME_NOT_SUPPORTED`) is raised for everything else, ahead of any parsing or crypto.
+  Do not let an old scheme fall through to another verifier — there is none.
 - **`MachineOverLimitError` inherits `ValueError` on purpose — never remove that base.**
   `activate_machine`'s two rejection paths originally raised a bare `ValueError`. Narrowing them
   to a typed error would have been breaking, so the exception subclasses `TamgaError` **and**
@@ -225,36 +247,14 @@ individually; see `.github/workflows/ci.yml` for the exact order
   runtime keeps working — verified, along with the fact that typos like `max_machiens` are still
   caught. Do not "fix" the conditional into an unconditional definition, and do not add a
   `# type: ignore` to make it visible.
-- **A `kid` hashes the base64 STRING, never the 32 decoded key bytes.** `key_id`
-  (`crypto/ed25519.py`) mirrors the server's `shared/crypto/license_file.rs:70-77`: the first
-  **eight bytes** of `SHA-256` over the public key's published base64 text, lowercase hex —
-  sixteen characters, not eight. The server takes a `&str` and calls `.as_bytes()` on it, so
-  decoding first gives a plausible-looking but wrong id. Same shape of trap as the signature
-  covering `enc`'s base64 string. Pinned from **both** directions by
-  `tests/fixtures/signing_keys/signing-key-ids.json`, which carries a negative vector
-  (`905f28def18eaac0` correct, `630dcd2966c43366` if you decode first) — a test asserting only the
-  positive does not catch it. The server-regenerated fixtures in
-  `tests/fixtures/machine_files/manifest.json` add real evidence on what the server's `kid` names:
-  `check_out_machine.rs:127` derives it from `account.ed25519_public_key` **unconditionally**, so
-  the Ed25519 group's `kid` reproduces from its own `public_key_b64` (a known-answer pair for the
-  hash rule), while the RSA/ECDSA groups' `kid` names that account's Ed25519 key — **not** the
-  signing key in the manifest (DER / a 65-byte point) — and each scheme group is its own generated
-  account (four groups, four `kid`s, one per account). Do not turn this into a `kid`-to-key lookup
-  for non-Ed25519 files: it would report an authentic RSA file as forged.
-  `test_key_id_reproduces_every_machine_file_fixture_kid` and
-  `test_each_machine_file_fixture_scheme_group_is_one_account_with_one_kid` pin it.
-- **`key_id("") == "e3b0c44298fc1c14"` is a real, reachable condition, not a curiosity.** Both
-  checkout handlers build the claim as
-  `key_id(account.ed25519_public_key.as_deref().unwrap_or_default())` (`check_out_license.rs:95`,
-  `check_out_machine.rs:127`), so an account whose column was never populated signs every file
-  with that one id. It surfaces as `SigningKeyNotPublishedError`, a subclass of
-  `UnknownSigningKeyError`, because the remedy differs: refetching the key set cannot help and
-  somebody has to rotate the account's key server-side (which backfills the column). Do not fold
-  it back into the generic unknown-key error.
-  That rotation was the pre-patch remedy: a patched server publishes from creation, backfills at
-  startup and answers `422 SIGNING_KEY_MISSING` (`SigningKeyMissingError`) instead of signing with
-  nothing, so the id now dates a file — a fresh checkout cures it — rather than diagnosing a live
-  account.
+- **A `kid` is SHA-384 over the SPKI DER *bytes*, not the base64 text.** `key_id`
+  (`crypto/ml_dsa.py`) takes the decoded 2614-byte SPKI and returns the first **eight bytes** of its
+  SHA-384, lowercase hex — sixteen characters, not eight. (The old rule hashed the published
+  base64 string with SHA-256; both mistakes yield a plausible-looking wrong id.) Pinned by the
+  server vectors in `tests/fixtures/ml_dsa/` and by `tests/test_signing_key_ids.py`, which also
+  computes the wrong answers (base64 text, SHA-256) so the assertion that they differ is not
+  vacuous. There is no "empty key" kid any more: a claim the set cannot match, `""` included, is
+  an `UnknownSigningKeyError`.
 - **Key-set selection verifies first and reads the `kid` last — do not invert it.** The claim
   lives *inside* the signed (and possibly encrypted) payload, so resolving by `kid` first would
   mean parsing attacker-supplied bytes before anything vouched for them, breaking the ordering
@@ -267,15 +267,6 @@ individually; see `.github/workflows/ci.yml` for the exact order
   own stated invariant, and it additionally tolerates a server that mislabelled a key (selection
   matches the published `kid` **or** the locally computed one, and `SigningKeySet.inconsistent_keys`
   reports the disagreement).
-- **A machine file's `kid` is Ed25519-only, whatever signed the file.**
-  `check_out_machine.rs:86-99` picks the signing key by the license's `scheme`, while `:125-129`
-  computes the `kid` from `account.ed25519_public_key` unconditionally — so for an RSA- or
-  ECDSA-signed machine file the claim names a key that had no part in the signature, and
-  `/signing-keys` publishes Ed25519 keys only anyway (`signing_keys.rs` hardcodes `'ed25519'` in
-  both of its inserts). `MachineFile.verify_with_key_set` therefore raises
-  `SigningKeyNotApplicableError` for any recognized non-Ed25519 scheme, and `RSA_2048_JWT_RS256`
-  still raises `SchemeNotSupportedError` ahead of it — rejected, never reclassified. `.lic` files
-  are unaffected: always Ed25519-signed, so their `kid` always names their signing key.
 - **Every new key-set failure is a `ValueError` subclass, and `InvalidSignature` still means
   forged.** `SigningKeyError(ValueError)` is the base, so a caller written as the documented
   `except (ValueError, LicenseFileExpired):` keeps catching every rejection — the same contract
@@ -375,12 +366,11 @@ individually; see `.github/workflows/ci.yml` for the exact order
   defaults to **on**.
 - **Machine ids are required everywhere.** `license_id` and `policy_id` must be present on every
   verified `.mach` at every entry point; absent is a payload error. The server has signed them
-  since 2026-09-06, so older cached files are refused (re-check-out). The 12 fixtures in
-  `tests/fixtures/machine_files/` are the **server-regenerated** set (2026-12-01, carrying the ids,
-  `heartbeat_status` NOT_STARTED); each is evaluated at its own signed `iat` (2026-12-01T00:00:00Z),
-  never the wall clock, and the manifest's `machine_id`/`license_id`/`policy_id` are asserted.
-  Copy a regenerated set over as a whole; never add a locally generated file there. Tests built
-  with our own signer for the full attribute set and the required-ids cases are in
+  since 2026-09-06, so older cached files are refused (re-check-out). The server's own ML-DSA-87
+  machine-file vector lives in `tests/fixtures/ml_dsa/ml_dsa_vectors.json` (its signed
+  attributes carry no `policy_id`, so a full `verify` ends at the payload check *after* the
+  signature passed; `tests/test_ml_dsa_vectors.py` asserts exactly that). Tests built with our own signer
+  for the full attribute set and the required-ids cases are in
   `test_machine_file_full_attributes.py` and `test_offline_hardening.py`.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never
   merge keys from `accounts.signing_key_set()` — that method is for vendor backends and build
@@ -398,15 +388,23 @@ individually; see `.github/workflows/ci.yml` for the exact order
   2xx reply whose `product_id`/`policy_id` is absent *or* different is flipped. Quick-validate is
   a flat reply with no licence data, so it cannot be asserted: a pinned or scoped client must use
   `validate_by_id`.
-- **Signed validation replies (A5, v2)** are requested and verified in `_request_with_retry`
+- **Signed validation replies (A5, ML-DSA-87)** are requested and verified in `_request_with_retry`
   only. The request body is serialised once there (`_encode_json_body`), those bytes are both
   sent and hashed, and a body means the 5-component form with the extra
   `"content-digest";req` base line (recomputed from the sent bytes, never read from the reply);
   no body means the 4-component form; the wrong form is `RESPONSE_SIGNATURE_INVALID`.
-  `Accept-Encoding: identity` keeps the response digest over the signed bytes. `require`
-  applies to 2xx only; a non-2xx reply that carries signature headers is still verified. The
-  nonce factory is injectable (`ResponseSigning.nonce_factory`) for the 11 vectors in
-  `tests/fixtures/hardening/` (version 2, byte-identical to the contract copy).
+  The signed 2xx reply is a **body envelope**,
+  `{"meta":{"signed":{"body","content_digest","signature_input","signature"}}}` (API D6: ~6.2 KB
+  of base64 would overflow a proxy's response-header buffer), so no signature headers are read
+  and no `Accept-Encoding: identity` is sent — the digest covers the decoded inner `body`.
+  `verify_response` parses it strictly (duplicate keys anywhere, extra/missing members,
+  non-string values and non-canonical base64 are refused), verifies against the `keyid` key only
+  under `tamga/validation-response/v1`, and returns a rebuilt `httpx.Response` carrying the inner
+  body — never the envelope, never an unsigned fallback. `require` applies to 2xx only; a non-2xx
+  reply is returned untouched. The nonce factory is injectable (`ResponseSigning.nonce_factory`)
+  for the 11 vectors in `tests/fixtures/ml_dsa/response-signature.json` (version 4,
+  byte-identical to the API's copy). `alg` is `ml-dsa-87`, `content_digest` is `sha-512`, the
+  signature is 4627 bytes.
 - **Secrets never print.** Auth dataclasses are `repr=False` with a redacting `__repr__`;
   `LicenseResource.__repr__` redacts `attributes["key"]`; `LicenseFile.enc`/`MachineFile.enc` are
   `repr=False` (a plain `.lic` `enc` is base64 of the key). Transport errors are re-raised
@@ -563,9 +561,8 @@ wrong — these replace it.
   does hold. The embedded client doing offline verification is exactly the one that gets `403`, so
   `SigningKeySet.from_public_keys` (pin keys at build time) is the documented answer, not a
   fallback.
-  Separately, an empty `{"data": []}` marks a **pre-patch** server: before the API patch
-  `account_signing_keys` was written only by `rotate_ed25519`, while the patched API publishes
-  every account's key from creation and backfills existing accounts at startup.
+  Separately, an empty `{"data": []}` marks a server older than 0.6.0: the API now publishes every
+  account's ML-DSA-87 key from creation, with `algorithm: "ml_dsa_87"`.
   Retired keys **are** returned, newest first; that is the whole point of the route.
 - **The signing-key resource `id` IS the `kid`, and `publicKey` is its one camelCase attribute.**
   `accounts/serializer.rs:119-123` sets `id: k.kid` with a comment saying exactly that, which is
@@ -744,8 +741,8 @@ wrong — these replace it.
 
 - Coverage gate: `--cov-fail-under=80`, enforced in CI via `pytest --cov=tamga --cov-fail-under=80`.
   Run the same command locally before opening a PR.
-- Fixtures live in `tests/conftest.py` (mock-transport HTTP client, throwaway Ed25519/RSA/ECDSA
-  keypairs) and `tests/fixtures/` (sample `.lic`/machine-file certificates, canned JSON:API error
+- Fixtures live in `tests/conftest.py` (mock-transport HTTP client, throwaway ML-DSA-87
+  keypairs from `tests/ml_dsa_support.py`, whose signers take an explicit `context`) and `tests/fixtures/` (sample `.lic`/machine-file certificates, canned JSON:API error
   bodies) — reuse these rather than hand-rolling new keypairs or HTTP mocks per test file.
   `httpx.MockTransport` is a hard requirement for HTTP tests; do not spin up a real server or mock
   at the `requests` level.
@@ -759,14 +756,16 @@ wrong — these replace it.
   `productId`. The test passed; `check_for_upgrade` raised `KeyError` against every real response.
   Its keys are derived mechanically from the Rust struct, and the file records that provenance.
   This is the same rule as the next bullet, on the response-shape axis rather than the crypto one.
-- **Never prove a wire format with a fixture this SDK generated.** `tests/fixtures/machine_files/`
-  holds certificates produced by the *server's* `encode_machine_file`, indexed by a
-  `manifest.json` that `tests/test_machine_file_fixtures.py` iterates — add a fixture by dropping
-  the file and its manifest entry in, not by editing tests. Machine-file verification was broken
-  in all eight SDKs for two years precisely because every repo round-tripped through its own
-  encoder, so CI stayed green while nothing the server emitted could be opened. Self-signed
-  certificates remain fine for *post-authentication* robustness tests (see
-  `tests/test_checkout_hardening.py`) — a different question from "does the wire format match".
+- **Never prove a wire format with a fixture this SDK generated.** `tests/fixtures/ml_dsa/` holds
+  the licence-file, machine-file, offline-proof and signed-response vectors copied byte for byte
+  from the API repository (see its `PROVENANCE.md`, API 0.6.0); `test_ml_dsa_vectors.py` (including the `wrong_context` set),
+  `test_offline_proof_v3.py` and `test_response_signing.py` iterate them. Refresh by re-copying
+  the whole set, never by editing a vector. Machine-file verification was broken in all eight SDKs
+  for two years precisely because every repo round-tripped through its own encoder, so CI stayed
+  green while nothing the server emitted could be opened. Self-signed certificates remain fine
+  for *post-authentication* robustness tests (see `tests/test_checkout_hardening.py`) — a
+  different question from "does the wire format match". The vectors are **verify-only** because
+  ML-DSA signing is randomised: never assert that a regenerated signature equals a committed one.
 - **The fingerprint vectors are third-party and shared across all eight SDKs.**
   `tests/fixtures/fingerprint/fingerprint.json` was generated by an independent SHA-256
   implementation, not by any SDK — the same rule as the machine-file and signing-key fixtures.
@@ -776,22 +775,18 @@ wrong — these replace it.
   matter each have a *pair* of vectors and an extra test asserting the relationship between them
   (`two_sorted` == `two_unsorted`, `whitespace_trimmed` == `single`, `case_preserved` != `single`),
   because iterating alone would still pass if two vectors drifted to the same stored digest.
-- **The signing-key vectors are third-party on purpose.**
-  `tests/fixtures/signing_keys/signing-key-ids.json` was generated by an independent SHA-256
-  implementation and confirmed against `tamga-rust`'s committed vector — not by this SDK, the same
-  rule as `tests/fixtures/machine_files/`. Its `negative` entry pins the wrong answer as well as
-  the right one; keep both assertions, because the positive alone does not catch a decode-first
-  implementation. One provenance string in the upstream copy had the generating machine's `id(1)`
-  output shell-substituted into it and was repaired on the way in; no vector value was touched.
+- **The signing-key `kid` known answers are independent.** `tests/test_signing_key_ids.py` checks
+  `key_id` against the server vectors and against digests computed with `hashlib` in the test
+  itself, and asserts that the two wrong rules (SHA-384 of the base64 text, SHA-256 of the DER)
+  give different ids, so the positive assertion alone cannot pass by accident.
 - Golden-byte/known-answer tests matter more than structural-equality tests for the crypto paths —
-  e.g. the offline-proof payload test must assert an exact expected byte string, and the HKDF
+  e.g. the vendored ML-DSA-87 vectors must verify, and the HKDF
   derivation test must assert an exact 32-byte key for a fixed input, not just "produces 32 bytes".
 
 ## Critical Dependency Notes
 
 - **`cryptography` (pyca) is the sole crypto dependency.** It wraps OpenSSL/BoringSSL under the
-  hood and covers all four algorithm families this SDK needs (Ed25519, RSA, ECDSA, AES-GCM) plus
-  HKDF. Do not add `pynacl`, `pycryptodome`, or any other crypto library as an alternate/backup for
+  hood and covers every primitive this SDK needs (ML-DSA-87, AES-GCM) plus HKDF. Do not add `pynacl`, `pycryptodome`, or any other crypto library as an alternate/backup for
   something `cryptography` already covers — that doubles the audit surface for no benefit.
 - **`httpx`, not `requests`.** Async-capable, has first-class `MockTransport` support for tests,
   and is what `transport.py` and `tests/conftest.py` are built around. Don't introduce `requests`
@@ -818,6 +813,10 @@ vocabulary); offline proof had 1 HIGH finding fixed (`build_proof_payload` was m
 non-ASCII field value). All three fixes are live in the current code; this note exists so the review
 trail is discoverable without archaeology through commit history.
 
+**ML-DSA-87 migration (API 0.6.0).** Every verification path was rewritten around one primitive
+(`crypto/ml_dsa.py`), with a per-format FIPS 204 context string. It needs its own mandatory `security-reviewer` pass before release; the history
+below predates it and does not cover it.
+
 **Second machine-checkout pass (machine-file v2, PR #25).** Re-reviewed after the v2/`+v2`,
 dot-separated-`enc` and `meta.exp` work. No CRITICAL and no bypass: verification order, `alg`
 handling (never selects a primitive), expiry enforcement, AES-GCM parameters and the 1 MiB
@@ -825,9 +824,8 @@ envelope cap all held under adversarial probing, and two suspected defects carri
 sibling SDKs were **disproven here** — `cryptography`'s `load_der_public_key` accepts the server's
 PKCS#1 `RSAPublicKey` DER as well as SPKI (both encodings really are reachable: `extract_public_key`
 emits PKCS#1, `key_material.rs` stores SPKI on the account), and `ec.ECDSA(hashes.SHA256())` hashes
-the message itself, so this SDK must pass raw `enc` bytes and **not** `SHA-256(enc)`. Both are now
-pinned by tests in `tests/test_crypto_rsa.py`/`tests/test_crypto_ecdsa.py` so a port of the sibling
-fixes fails loudly here instead of breaking verification. One HIGH was fixed: `data["id"]`,
+the message itself, so this SDK must pass raw `enc` bytes and **not** `SHA-256(enc)`. (Historical: the RSA and P-256 paths and their tests were removed with the ML-DSA-87 migration.
+The "pass raw bytes, never a digest" point still holds for ML-DSA-87.) One HIGH was fixed: `data["id"]`,
 `data["type"]` and a non-object `attributes`/`relationships` leaked `KeyError`/`TypeError`/
 `AttributeError` past the documented `Raises: ValueError` on both `verify()`s — the license path
 had no `isinstance(data, dict)` guard at all. Two LOWs were fixed: `LicenseFile.verify_with_claims`
