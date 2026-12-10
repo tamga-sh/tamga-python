@@ -174,7 +174,11 @@ class SigningKey:
 
 
 def _decode_public_key(public_key: str) -> bytes | None:
-    """Decode a published key to its SPKI DER, or ``None`` if it is not an ML-DSA-87 SPKI."""
+    """Decode a published key to its SPKI DER, or ``None`` if it is not an ML-DSA-87 SPKI.
+
+    ``UnsupportedBackendError`` is not caught: a backend that cannot load any
+    ML-DSA-87 key would otherwise make every key look unusable.
+    """
     try:
         decoded = base64.b64decode(public_key, validate=True)
         load_public_key(decoded)

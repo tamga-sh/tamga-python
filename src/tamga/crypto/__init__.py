@@ -21,6 +21,7 @@ from tamga.crypto.ml_dsa import (
     MACHINE_FILE_CONTEXT,
     OFFLINE_PROOF_CONTEXT,
     VALIDATION_RESPONSE_CONTEXT,
+    UnsupportedBackendError,
     key_id,
 )
 from tamga.crypto.ml_dsa import verify as ml_dsa_verify
@@ -30,6 +31,7 @@ __all__ = [
     "MACHINE_FILE_CONTEXT",
     "OFFLINE_PROOF_CONTEXT",
     "VALIDATION_RESPONSE_CONTEXT",
+    "UnsupportedBackendError",
     "aes_gcm_decrypt",
     "derive_license_file_key",
     "derive_machine_file_key",

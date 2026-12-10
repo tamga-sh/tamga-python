@@ -64,6 +64,16 @@ KEY_ID_LENGTH: int = 16
 """A ``kid`` is eight bytes of digest, as sixteen lower-case hex characters."""
 
 
+class UnsupportedBackendError(RuntimeError):
+    """The installed ``cryptography`` build cannot load ML-DSA-87 keys.
+
+    A ``RuntimeError``, not a ``ValueError``, on purpose: the verify paths fold
+    every ``ValueError`` into "not a valid signature" or "not a usable key", and
+    an unusable crypto backend is neither. It is an installation problem that
+    must reach the operator as itself.
+    """
+
+
 def load_public_key(spki_der: bytes) -> MLDSA87PublicKey:
     """Load an ML-DSA-87 public key from its SubjectPublicKeyInfo DER.
 
@@ -74,15 +84,16 @@ def load_public_key(spki_der: bytes) -> MLDSA87PublicKey:
         The key.
 
     Raises:
-        ValueError: If the bytes are not a 2614-byte ML-DSA-87 SPKI, or the
-            installed ``cryptography`` cannot load ML-DSA-87 keys.
+        ValueError: If the bytes are not a 2614-byte ML-DSA-87 SPKI.
+        UnsupportedBackendError: If the installed ``cryptography`` cannot load
+            ML-DSA-87 keys at all.
     """
     if len(spki_der) != SPKI_LENGTH or not spki_der.startswith(SPKI_PREFIX):
         raise ValueError(f"expected a {SPKI_LENGTH}-byte ML-DSA-87 SubjectPublicKeyInfo DER")
     try:
         return MLDSA87PublicKey.from_public_bytes(spki_der[len(SPKI_PREFIX) :])
     except UnsupportedAlgorithm as exc:
-        raise ValueError(
+        raise UnsupportedBackendError(
             "the installed cryptography build cannot verify ML-DSA-87 (cryptography >= 48 "
             "with its bundled OpenSSL, or a build against OpenSSL >= 3.5 or AWS-LC, is required)"
         ) from exc
@@ -109,6 +120,9 @@ def verify(public_key_spki_der: bytes, message: bytes, signature: bytes, *, cont
         ValueError: If ``context`` is not one of :data:`CONTEXTS`. That is a
             programming error, not a property of the signed data, so it is not
             folded into ``False``.
+        UnsupportedBackendError: If the installed ``cryptography`` cannot load
+            ML-DSA-87 keys. Never folded into ``False``, which would make every
+            genuine signature look forged.
     """
     if context not in CONTEXTS:
         raise ValueError("unknown ML-DSA-87 context string")
