@@ -10,11 +10,9 @@ independent of the server's aws-lc), and none was produced by this SDK:
 | `offline-proof-v3.json` | `tests/fixtures/offline-proof-v3.json` | `bc4e729ff7d765f89aa4aea0811d02b5a98c178f9ca26f7ab606257a2eb86f41` |
 | `response-signature.json` | `tests/fixtures/response-signature.json` | `8cb30147a697fa7066aa45790d377c8386fdb2405ea1eff9a43c03c3820bfcb2` |
 
-Source: branch `feat/p384-signing-migration` (API version **0.6.0**) at commit `ac015d9` **plus
-that branch's uncommitted working-tree changes of 2026-12-10**, which regenerate all three files
-and add `wrong_context.validation_responses` to `ml_dsa_vectors.json`. The hashes above are of
-those working-tree files, not of the files in `ac015d9`; once the API commits them, check the
-hashes again against the committed copies and re-copy if they differ. The
+Source commit: `3551a92` on branch `feat/p384-signing-migration` (API version **0.6.0**); the
+hashes above are those of the files in that commit. It supersedes `ac015d9` and adds the
+`wrong_context.offline_proofs` and `wrong_context.validation_responses` sections. The
 generator is `tests/fixtures/generate_ml_dsa_vectors.py` in the same repository; the wire
 contract they pin is `docs/sdk.md` ("Cryptography policy" with its context-string table, 2a, 4,
 6, 7 and 18).
