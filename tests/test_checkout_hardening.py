@@ -707,3 +707,50 @@ def test_envelope_still_accepts_a_normal_sized_certificate(ml_dsa_keypair) -> No
     enc, sig_bytes, alg = parse_certificate_envelope(cert, PEM_HEADER, PEM_FOOTER)
     assert alg == ALG_PLAIN
     assert isinstance(sig_bytes, bytes)
+
+
+def _pem(body_json: str, header: str = PEM_HEADER, footer: str = PEM_FOOTER) -> str:
+    body = base64.b64encode(body_json.encode("utf-8")).decode("ascii")
+    return f"{header}\n{body}\n{footer}"
+
+
+_GOOD_MEMBERS = '"enc":"e30=","sig":"AAAA","alg":"base64+ml-dsa-87"'
+
+
+@pytest.mark.parametrize(
+    "body_json",
+    [
+        # Two readers could disagree on which `alg` (or `sig`) counts.
+        '{"enc":"e30=","sig":"AAAA","alg":"base64+ml-dsa-87","alg":"base64+ed25519"}',
+        '{"enc":"e30=","sig":"AAAA","sig":"BBBB","alg":"base64+ml-dsa-87"}',
+        "{" + _GOOD_MEMBERS + ',"x":{"k":1,"k":2}}',
+    ],
+    ids=["alg", "sig", "nested"],
+)
+def test_envelope_rejects_a_repeated_json_key(body_json: str) -> None:
+    with pytest.raises(ValueError, match="repeats a JSON key"):
+        parse_certificate_envelope(_pem(body_json), PEM_HEADER, PEM_FOOTER)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_envelope_rejects_non_standard_json_constants(constant: str) -> None:
+    body_json = "{" + _GOOD_MEMBERS + ',"x":' + constant + "}"
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        parse_certificate_envelope(_pem(body_json), PEM_HEADER, PEM_FOOTER)
+
+
+def test_envelope_turns_a_huge_number_into_its_own_value_error() -> None:
+    body_json = "{" + _GOOD_MEMBERS + ',"x":' + "1" * 5000 + "}"
+
+    with pytest.raises(ValueError, match="malformed certificate: PEM body is not valid JSON"):
+        parse_certificate_envelope(_pem(body_json), PEM_HEADER, PEM_FOOTER)
+
+
+def test_both_file_types_parse_their_envelope_strictly() -> None:
+    duplicated = '{"enc":"e30=","sig":"AAAA","alg":"base64+ml-dsa-87","alg":"base64+ml-dsa-87"}'
+
+    with pytest.raises(ValueError, match="repeats a JSON key"):
+        LicenseFile.parse(_pem(duplicated))
+    with pytest.raises(ValueError, match="repeats a JSON key"):
+        MachineFile.parse(_pem(duplicated, MACHINE_PEM_HEADER, MACHINE_PEM_FOOTER))

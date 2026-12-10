@@ -27,6 +27,7 @@ from tamga.errors import (
     ResponseSignatureMissingError,
 )
 from tamga.models.license import LicenseScope
+from tamga.models.signing_key import ACTIVE_STATUS, RETIRED_STATUS, SigningKey
 from tamga.models.validation import ValidationCode
 from tamga.response_signing import ResponseSigning, new_nonce, request_digest
 from tamga.transport import LicenseAuth
@@ -349,19 +350,27 @@ def test_only_the_key_named_by_keyid_is_tried() -> None:
     assert "(signature)" in caught.value.detail
 
 
+#: `signature_input` mutations the form check alone must refuse.
+FORM_MUTATIONS = {
+    "alg_ed25519": lambda v: v.replace('alg="ml-dsa-87"', 'alg="ed25519"'),
+    "alg_p384": lambda v: v.replace('alg="ml-dsa-87"', 'alg="ecdsa-p384-sha384"'),
+    "component_dropped": lambda v: v.replace('"@status" ', ""),
+    "extra_parameter": lambda v: v + ";extra=1",
+    "label_sig2": lambda v: v.replace("sig1=", "sig2="),
+    "keyid_not_hex": lambda v: v.replace('keyid="b3ff80b967190625"', 'keyid="XYZ"'),
+    "created_negative": lambda v: v.replace("created=1764460800", "created=-1"),
+    # A non-ASCII digit: `\d` would accept it (and `int()` would read it), `[0-9]` must not.
+    "created_arabic_indic_digit": lambda v: v.replace("created=1764460800", "created=176446080٠"),
+    # `re.match` would accept a trailing newline or suffix; `re.fullmatch` must not.
+    "trailing_newline": lambda v: v + "\n",
+    "trailing_junk": lambda v: v + "x",
+}
+
+
 @pytest.mark.parametrize(
     ("member", "mutate"),
     [
-        ("signature_input", lambda v: v.replace('alg="ml-dsa-87"', 'alg="ed25519"')),
-        ("signature_input", lambda v: v.replace('alg="ml-dsa-87"', 'alg="ecdsa-p384-sha384"')),
-        ("signature_input", lambda v: v.replace('"@status" ', "")),
-        ("signature_input", lambda v: v + ";extra=1"),
-        ("signature_input", lambda v: v.replace("sig1=", "sig2=")),
-        ("signature_input", lambda v: v.replace('keyid="b3ff80b967190625"', 'keyid="XYZ"')),
-        ("signature_input", lambda v: v.replace("created=1764460800", "created=-1")),
-        # A non-ASCII digit: `\d` would accept it, `[0-9]` must not.
-        ("signature_input", lambda v: v.replace("created=1764460800", "created=176446080٠")),
-        ("signature_input", lambda v: v + "\n"),
+        *(("signature_input", mutate) for mutate in FORM_MUTATIONS.values()),
         ("signature", lambda v: v.replace("sig1=:", "sig2=:")),
         ("signature", lambda v: v[:-6] + ":"),
         ("signature", lambda v: v[:-1]),
@@ -377,8 +386,130 @@ def test_the_envelope_members_are_matched_strictly(member: str, mutate: Any) -> 
     case = CASES["valid_validate_key_with_body"]
     mutated = _with_signed(case, **{member: mutate(_signed(case)[member])})
 
-    with pytest.raises(ResponseSignatureInvalidError):
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
         _send_vector_request(mutated, [], require=False)
+
+    if member == "signature_input":
+        assert STEP_TEXT["form"] in caught.value.detail
+
+
+def _resigned(
+    case: dict[str, Any],
+    *,
+    inner: bytes | None = None,
+    signature_input: str | None = None,
+) -> dict[str, Any]:
+    """The case with its body and/or ``signature_input`` replaced and genuinely re-signed.
+
+    The signature base is rebuilt the way the server builds it, so the only thing
+    that can refuse the result is a check on what was replaced.
+    """
+    signed = _signed(case)
+    lines = case["signature_base"].split("\n")
+    changes: dict[str, str] = {}
+    if inner is not None:
+        digest = request_digest(inner)
+        lines[1] = f'"content-digest": {digest}'
+        changes["body"] = base64.b64encode(inner).decode()
+        changes["content_digest"] = digest
+    if signature_input is not None:
+        lines[-1] = f'"@signature-params": {signature_input[len("sig1=") :]}'
+        changes["signature_input"] = signature_input
+    else:
+        assert lines[-1] == f'"@signature-params": {signed["signature_input"][len("sig1=") :]}'
+    signature = PRIVATE.sign_response("\n".join(lines).encode())
+    changes["signature"] = "sig1=:" + base64.b64encode(signature).decode() + ":"
+    return _with_signed(case, **changes)
+
+
+@pytest.mark.parametrize("mutate", list(FORM_MUTATIONS.values()), ids=list(FORM_MUTATIONS))
+def test_a_genuinely_signed_off_form_signature_input_is_refused_by_the_form_check(
+    mutate: Any,
+) -> None:
+    """Re-signed over the mutated parameters, so nonce, digest and signature all pass.
+
+    Loosening the form check (`fullmatch` to `match`, `[0-9]` to `\\d`) lets one of
+    these through, which is what this test is for.
+    """
+    case = CASES["valid_validate_key_with_body"]
+    mutated = _resigned(case, signature_input=mutate(_signed(case)["signature_input"]))
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(mutated, [])
+
+    assert STEP_TEXT["form"] in caught.value.detail
+
+
+def test_the_resigning_helper_alone_does_not_refuse_a_reply() -> None:
+    """Without this, the form test above would pass on a helper that breaks every reply."""
+    case = CASES["valid_validate_key_with_body"]
+    resigned = _resigned(case, signature_input=_signed(case)["signature_input"])
+
+    assert _send_vector_request(resigned, []).content == case["response"]["body"].encode()
+
+
+def test_a_reply_signed_by_a_retired_key_is_refused() -> None:
+    """A reply is live and always signed with the active key; a retired one never verifies it."""
+    case = CASES["valid_validate_key_with_body"]
+    retired = SigningKeySet(
+        [
+            SigningKey(
+                kid=VECTORS["kid"], public_key=VECTORS["public_key_b64"], status=RETIRED_STATUS
+            )
+        ]
+    )
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(case, [], key_set=retired)
+
+    assert "retired" in caught.value.detail
+
+
+def test_the_same_key_marked_active_verifies_the_reply() -> None:
+    case = CASES["valid_validate_key_with_body"]
+    active = SigningKeySet(
+        [SigningKey(kid=VECTORS["kid"], public_key=VECTORS["public_key_b64"], status=ACTIVE_STATUS)]
+    )
+
+    assert _send_vector_request(case, [], key_set=active).content == (
+        case["response"]["body"].encode()
+    )
+
+
+#: An integer past Python's string-conversion limit makes `json.loads` raise a bare ValueError.
+HUGE_NUMBER = "1" * 5000
+
+
+@pytest.mark.parametrize("require", [True, False])
+def test_an_unparsable_huge_number_wire_body_is_not_a_crash(require: bool) -> None:
+    case = _envelope_case('{"meta":{"valid":true,"n":' + HUGE_NUMBER + "}}")
+
+    if require:
+        with pytest.raises(ResponseSignatureMissingError):
+            _send_vector_request(case, [])
+    else:
+        # An unparsable body is not an envelope; with `require` off it is passed through
+        # unverified, exactly as any other unsigned reply.
+        response = _send_vector_request(case, [], require=False)
+        assert response.content == case["response"]["envelope"].encode()
+
+
+def test_a_signed_inner_body_with_a_huge_number_is_refused_not_raised() -> None:
+    case = CASES["valid_validate_key_with_body"]
+    inner = b'{"data":null,"meta":{"ts":"2025-11-30T00:00:00Z","n":' + HUGE_NUMBER.encode() + b"}}"
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(_resigned(case, inner=inner), [])
+
+    assert "no timestamp" in caught.value.detail
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_a_non_standard_constant_in_the_wire_body_is_not_an_envelope(constant: str) -> None:
+    envelope = '{"meta":{"signed":' + _good_signed_json() + '},"x":' + constant + "}"
+
+    with pytest.raises(ResponseSignatureMissingError):
+        _send_vector_request(_envelope_case(envelope), [])
 
 
 def _envelope_case(envelope: str) -> dict[str, Any]:
