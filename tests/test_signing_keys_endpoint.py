@@ -201,3 +201,45 @@ def test_a_fetched_key_set_verifies_a_file_signed_before_the_rotation(
 
     assert verified.key.is_retired
     assert verified.key.kid == body["data"][1]["id"]
+
+
+def test_only_the_active_fetched_key_is_live(make_client: MakeClient) -> None:
+    with make_client(_responder(FIXTURE)) as client:
+        keys = client.accounts.list_signing_keys()
+
+    assert [key.is_live for key in keys] == [True, False, False]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"status": None}, id="status_null"),
+        pytest.param({"status": "Active"}, id="status_cased"),
+        pytest.param({"status": "ACTIVE"}, id="status_upper"),
+        pytest.param({"status": "revoked"}, id="status_unknown"),
+        pytest.param({"status": ""}, id="status_empty"),
+        pytest.param({"status": 1}, id="status_not_a_string"),
+        pytest.param({"retired": "2026-09-01T00:00:00Z"}, id="active_with_retired_value"),
+    ],
+)
+def test_a_fetched_key_is_live_only_when_exactly_active_and_unretired(
+    make_client: MakeClient, change: dict[str, Any]
+) -> None:
+    body = json.loads(json.dumps(FIXTURE))
+    body["data"][0]["attributes"].update(change)
+
+    with make_client(_responder(body)) as client:
+        keys = client.accounts.list_signing_keys()
+
+    assert not keys[0].is_live
+
+
+def test_a_fetched_key_without_a_status_is_not_live(make_client: MakeClient) -> None:
+    body = json.loads(json.dumps(FIXTURE))
+    del body["data"][0]["attributes"]["status"]
+
+    with make_client(_responder(body)) as client:
+        keys = client.accounts.list_signing_keys()
+
+    assert keys[0].status == ""
+    assert not keys[0].is_live

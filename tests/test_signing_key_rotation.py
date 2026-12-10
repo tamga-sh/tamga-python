@@ -166,6 +166,21 @@ class TestLicenseFileKeySetVerification:
         assert verified.key.kid == rotated_account["active_kid"]
         assert not verified.key.is_retired
 
+    @pytest.mark.parametrize("status", ["revoked", "", "Active"])
+    def test_a_file_verifies_under_a_key_that_is_not_live(
+        self, rotated_account: dict[str, Any], status: str
+    ) -> None:
+        """Liveness gates signed replies only; files accept every key in the set."""
+        key_set = SigningKeySet(
+            [SigningKey(kid="any", public_key=rotated_account["retired_public"], status=status)]
+        )
+        file = _plain_lic(
+            rotated_account["retired_private"], _payload(rotated_account["retired_kid"])
+        )
+
+        assert not key_set.keys[0].is_live
+        assert file.verify_with_key_set(key_set).key.kid == "any"
+
     def test_a_key_the_set_does_not_hold_is_a_signature_failure_naming_the_set(
         self, rotated_account: dict[str, Any]
     ) -> None:

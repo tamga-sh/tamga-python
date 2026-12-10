@@ -12,6 +12,7 @@ import base64
 import gzip
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -463,6 +464,50 @@ def test_a_reply_signed_by_a_retired_key_is_refused() -> None:
         _send_vector_request(case, [], key_set=retired)
 
     assert "retired" in caught.value.detail
+
+
+@pytest.mark.parametrize(
+    ("status", "retired"),
+    [
+        pytest.param("Active", None, id="status_cased"),
+        pytest.param("revoked", None, id="status_unknown"),
+        pytest.param("", None, id="status_missing"),
+        pytest.param(
+            ACTIVE_STATUS,
+            datetime(2026, 9, 1, tzinfo=timezone.utc),
+            id="active_with_retired_value",
+        ),
+    ],
+)
+def test_a_reply_signed_by_a_key_that_is_not_live_is_refused(
+    status: str, retired: datetime | None
+) -> None:
+    """Liveness is an allowlist: only status exactly "active" with no `retired` value."""
+    case = CASES["valid_validate_key_with_body"]
+    key_set = SigningKeySet(
+        [
+            SigningKey(
+                kid=VECTORS["kid"],
+                public_key=VECTORS["public_key_b64"],
+                status=status,
+                retired=retired,
+            )
+        ]
+    )
+
+    with pytest.raises(ResponseSignatureInvalidError) as caught:
+        _send_vector_request(case, [], key_set=key_set)
+
+    assert "not active" in caught.value.detail
+
+
+def test_a_pinned_public_key_is_live() -> None:
+    case = CASES["valid_validate_key_with_body"]
+    pinned = SigningKeySet.from_public_keys([VECTORS["public_key_b64"]])
+
+    assert _send_vector_request(case, [], key_set=pinned).content == (
+        case["response"]["body"].encode()
+    )
 
 
 def test_the_same_key_marked_active_verifies_the_reply() -> None:
