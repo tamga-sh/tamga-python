@@ -8,8 +8,8 @@ that directory's README for why that distinction is the entire point of this mod
 machine-file verification was broken here for two years while a green suite of round-trip tests
 encoded certificates using the same wrong assumptions it then decoded them with.
 
-Unlike the API's conformance vector (``ml_dsa_vectors.json``, whose payload has no
-``policy_id``), these files carry the full attribute set, so they verify end to end. The tests
+Beside the API's conformance vector (``ml_dsa_vectors.json``), these files add encrypted and
+expired variants from the server's real checkout encoder, all verified end to end. The tests
 iterate ``manifest.json`` rather than naming fixtures. ML-DSA signing is randomised: they verify,
 never compare signature bytes.
 """

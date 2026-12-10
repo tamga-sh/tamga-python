@@ -11,9 +11,8 @@ whole (three files and `manifest.json`): every run makes a fresh account key.
 That rule is the whole point of the directory. Offline machine-file verification was broken in
 every Tamga SDK for two years while CI stayed green, because each repo tested against a
 certificate it had encoded itself. These fixtures can only be read, so they answer whether the
-SDK can open what the server actually emits. The API's own conformance vector
-(`../ml_dsa/ml_dsa_vectors.json`) carries no `policy_id`, so only these files exercise a full,
-end-to-end verify of a server-made machine file.
+SDK can open what the server actually emits. Beside the API's plain conformance vector
+(`../ml_dsa/ml_dsa_vectors.json`), they add the encrypted and expired variants.
 
 ML-DSA-87 signing is randomised (hedged), so the files are **verify-only**: regenerating them
 changes every `sig`, and no test compares signature bytes.

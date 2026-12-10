@@ -24,7 +24,7 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 
 from tamga.checkout.key_set import SigningKeySet, UnknownSigningKeyError
 from tamga.checkout.license_file import ALG_ENCRYPTED, ALG_PLAIN, LicenseFile
-from tamga.checkout.machine_file import MachineFile
+from tamga.checkout.machine_file import MachineFile, MachineFileExpired
 from tamga.crypto.ml_dsa import (
     LICENSE_FILE_CONTEXT,
     MACHINE_FILE_CONTEXT,
@@ -36,6 +36,7 @@ from tamga.crypto.ml_dsa import (
 )
 from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 from tamga.errors import ResponseSignatureInvalidError, SchemeNotSupportedError
+from tamga.models.machine import HeartbeatStatus
 from tamga.models.policy import LicenseScheme
 from tamga.proof import verify_offline_proof_v3
 from tamga.response_signing import ResponseSigning, verify_response
@@ -61,10 +62,7 @@ LICENSE_CASES = {
 }
 MACHINE_CERT: str = VECTORS["machine_file"]["certificate"]
 WRONG = VECTORS["wrong_context"]
-#: The machine vector's signed attributes carry no `policy_id`, which this SDK requires (it is
-#: how a machine file is paired with its licence), so a verify that has passed the signature
-#: stops at that payload check.
-MACHINE_PAYLOAD_ERROR = r"malformed machine file: payload's 'data.attributes.policy_id'"
+MACHINE_PAYLOAD: dict[str, Any] = json.loads(VECTORS["machine_file"]["payload_json"])
 
 
 def test_the_vectors_are_the_ml_dsa_87_set_this_suite_was_written_for() -> None:
@@ -217,17 +215,57 @@ def test_the_machine_file_vector_has_the_ml_dsa_alg_and_verifies_under_its_conte
     assert base64.b64decode(parsed.enc).decode() == VECTORS["machine_file"]["payload_json"]
 
 
-def test_the_machine_file_vector_passes_the_signature_and_stops_at_the_payload_check() -> None:
-    with pytest.raises(ValueError, match=MACHINE_PAYLOAD_ERROR):
-        MachineFile.parse(MACHINE_CERT).verify(KEY, now=NOW)
+def test_the_machine_file_vector_verifies_end_to_end() -> None:
+    expected = MACHINE_PAYLOAD["data"]
+    attributes = expected["attributes"]
+
+    machine, claims = MachineFile.parse(MACHINE_CERT).verify_with_claims(KEY, now=NOW)
+
+    assert str(machine.id) == expected["id"]
+    assert str(machine.license_id) == attributes["license_id"]
+    assert str(machine.policy_id) == attributes["policy_id"]
+    assert machine.fingerprint == attributes["fingerprint"]
+    assert machine.hostname == attributes["hostname"]
+    assert machine.platform == attributes["platform"]
+    assert machine.owner_id is None
+    assert machine.group_id is None
+    assert machine.environment_id is None
+    assert machine.heartbeat_status is HeartbeatStatus.NOT_STARTED
+    assert machine.raw == MACHINE_PAYLOAD
+    assert "account_id" not in attributes
+    assert claims.kid == KID
+    assert claims.iat == MACHINE_PAYLOAD["meta"]["iat"]
+    assert claims.exp == MACHINE_PAYLOAD["meta"]["exp"]
+    assert claims.jti == MACHINE_PAYLOAD["meta"]["jti"]
 
 
 @pytest.mark.parametrize("scheme", [None, LicenseScheme.ML_DSA_87_SIGN])
-def test_the_machine_file_vector_accepts_a_null_or_ml_dsa_scheme(
+def test_the_machine_file_vector_verifies_against_a_key_set_with_a_null_or_ml_dsa_scheme(
     scheme: LicenseScheme | None,
 ) -> None:
-    with pytest.raises(ValueError, match=MACHINE_PAYLOAD_ERROR):
-        MachineFile.parse(MACHINE_CERT).verify(KEY, scheme, now=NOW)
+    key_set = SigningKeySet.from_public_keys([OTHER_KEY_B64, KEY_B64])
+
+    verified = MachineFile.parse(MACHINE_CERT).verify_with_key_set(key_set, scheme, now=NOW)
+
+    assert verified.key.kid == KID
+    assert str(verified.machine.policy_id) == MACHINE_PAYLOAD["data"]["attributes"]["policy_id"]
+    assert verified.raw_payload == MACHINE_PAYLOAD
+
+
+def test_the_machine_file_vector_against_a_set_without_its_key_is_an_unknown_key() -> None:
+    stale = SigningKeySet.from_public_keys([OTHER_KEY_B64])
+
+    with pytest.raises(UnknownSigningKeyError) as caught:
+        MachineFile.parse(MACHINE_CERT).verify_with_key_set(stale, now=NOW)
+    assert caught.value.kid == KID
+
+
+def test_the_machine_file_vector_expires_at_its_signed_exp() -> None:
+    exp = MACHINE_PAYLOAD["meta"]["exp"]
+
+    MachineFile.parse(MACHINE_CERT).verify(KEY, now=exp + 1)
+    with pytest.raises(MachineFileExpired):
+        MachineFile.parse(MACHINE_CERT).verify(KEY, now=exp + 61)
 
 
 @pytest.mark.parametrize(

@@ -367,9 +367,9 @@ individually; see `.github/workflows/ci.yml` for the exact order
 - **Machine ids are required everywhere.** `license_id` and `policy_id` must be present on every
   verified `.mach` at every entry point; absent is a payload error. The server has signed them
   since 2026-09-06, so older cached files are refused (re-check-out). The server's own ML-DSA-87
-  machine-file vector lives in `tests/fixtures/ml_dsa/ml_dsa_vectors.json` (its signed
-  attributes carry no `policy_id`, so a full `verify` ends at the payload check *after* the
-  signature passed; `tests/test_ml_dsa_vectors.py` asserts exactly that). Tests built with our own signer
+  machine-file vector lives in `tests/fixtures/ml_dsa/ml_dsa_vectors.json` and carries every
+  attribute the server serializes (no `account_id`, which the resource never has), so
+  `tests/test_ml_dsa_vectors.py` verifies it end to end. Tests built with our own signer
   for the full attribute set and the required-ids cases are in
   `test_machine_file_full_attributes.py` and `test_offline_hardening.py`.
 - **Trust anchor.** Installed apps verify only against keys compiled into the build and never

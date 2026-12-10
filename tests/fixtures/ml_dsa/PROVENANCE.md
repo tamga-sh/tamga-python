@@ -6,13 +6,15 @@ independent of the server's aws-lc), and none was produced by this SDK:
 
 | File here | Source in the API repo (`tamga-api`) | SHA-256 |
 |---|---|---|
-| `ml_dsa_vectors.json` | `tests/fixtures/ml_dsa_vectors.json` | `b4b46b4d206e23ad61e15ef79c1b1b604f83b3051cc119125e5777a20149ea36` |
-| `offline-proof-v3.json` | `tests/fixtures/offline-proof-v3.json` | `bc4e729ff7d765f89aa4aea0811d02b5a98c178f9ca26f7ab606257a2eb86f41` |
-| `response-signature.json` | `tests/fixtures/response-signature.json` | `8cb30147a697fa7066aa45790d377c8386fdb2405ea1eff9a43c03c3820bfcb2` |
+| `ml_dsa_vectors.json` | `tests/fixtures/ml_dsa_vectors.json` | `fd7c5a1e0ff9ea1d7cfc10beb2cd0f889ac24fc47f2c726fb175facce26cbb83` |
+| `offline-proof-v3.json` | `tests/fixtures/offline-proof-v3.json` | `03d97459cabaa3675f162d70a728503fb27d05a0848d9e51fcda1e1229c3b690` |
+| `response-signature.json` | `tests/fixtures/response-signature.json` | `25ad8d2570d81a893da4dafe5f101af51febc96fd1a1703fa19c029f10580ca3` |
 
-Source commit: `3551a92` on branch `feat/p384-signing-migration` (API version **0.6.0**); the
-hashes above are those of the files in that commit. It supersedes `ac015d9` and adds the
-`wrong_context.offline_proofs` and `wrong_context.validation_responses` sections. The
+Source commit: `908f22c` on branch `feat/p384-signing-migration` (API version **0.6.0**); the
+hashes above are those of the files in that commit. It supersedes `3551a92` and `ac015d9`: the
+licence and machine file vectors carry every attribute the server's resource serializes (the
+machine vector has `policy_id` and verifies end to end) and no `account_id`, and `wrong_context`
+has its `offline_proofs` and `validation_responses` sections. The
 generator is `tests/fixtures/generate_ml_dsa_vectors.py` in the same repository; the wire
 contract they pin is `docs/sdk.md` ("Cryptography policy" with its context-string table, 2a, 4,
 6, 7 and 18).
