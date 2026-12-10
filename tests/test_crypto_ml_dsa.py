@@ -26,6 +26,7 @@ from tamga.crypto.ml_dsa import (
     SPKI_LENGTH,
     SPKI_PREFIX,
     VALIDATION_RESPONSE_CONTEXT,
+    UnsupportedBackendError,
     key_id,
     load_public_key,
     verify,
@@ -187,16 +188,46 @@ def test_key_id_is_sha384_of_the_spki_der_truncated_to_eight_bytes() -> None:
     assert key_id(spki[len(SPKI_PREFIX) :]) != VECTORS["key"]["kid"]
 
 
-def test_an_unsupported_backend_is_reported_as_a_value_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def unsupported_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``cryptography`` build that cannot load ML-DSA-87 keys (wheels before 48.0.0)."""
     from cryptography.exceptions import UnsupportedAlgorithm
 
     def unsupported(data: bytes) -> None:
         raise UnsupportedAlgorithm("no ML-DSA here")
 
     monkeypatch.setattr(ml_dsa.MLDSA87PublicKey, "from_public_bytes", unsupported)
+
+
+@pytest.mark.usefixtures("unsupported_backend")
+def test_an_unsupported_backend_is_its_own_error_not_a_value_error() -> None:
     _, public = generate_ml_dsa()
 
-    with pytest.raises(ValueError, match="cryptography >= 48"):
+    with pytest.raises(UnsupportedBackendError, match="cryptography >= 48") as caught:
         load_public_key(public.spki_der())
+
+    # A ValueError would be folded into "bad signature" / "unusable key" by every caller.
+    assert not isinstance(caught.value, ValueError)
+
+
+@pytest.mark.usefixtures("unsupported_backend")
+def test_an_unsupported_backend_is_never_a_false_verdict() -> None:
+    private, public = generate_ml_dsa()
+    signature = private.sign(MESSAGE, context=LICENSE_FILE_CONTEXT)
+
+    with pytest.raises(UnsupportedBackendError, match="cryptography >= 48"):
+        verify(public.spki_der(), MESSAGE, signature, context=LICENSE_FILE_CONTEXT)
+
+
+@pytest.mark.usefixtures("unsupported_backend")
+def test_an_unsupported_backend_is_never_a_missing_key() -> None:
+    from tamga.checkout.key_set import SigningKeySet
+    from tamga.models.signing_key import SigningKey
+
+    public_b64 = VECTORS["key"]["public_key_spki_b64"]
+    key = SigningKey(kid=VECTORS["key"]["kid"], public_key=public_b64)
+
+    with pytest.raises(UnsupportedBackendError):
+        _ = key.public_key_bytes
+    with pytest.raises(UnsupportedBackendError):
+        _ = SigningKeySet([key]).usable_keys
