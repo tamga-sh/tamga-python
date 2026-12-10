@@ -73,6 +73,36 @@ jobs:
           # upload belongs to.
           slug: tamga-sh/tamga-python
 
+  # `cryptography>=48` is the declared floor (48.0.0 is the first release whose wheels can
+  # load ML-DSA-87 keys), but the lock resolves the newest release, so the job above never
+  # runs the floor. This one pins it on the oldest supported Python.
+  crypto-floor:
+    name: test (cryptography 48.0.0, py3.10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
+        with:
+          python-version: "3.10"
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: |
+          uv sync --all-extras --dev
+          uv pip install "cryptography==48.0.0"
+
+      - name: Confirm the floor is installed
+        run: >-
+          uv run --no-sync python -c
+          "import cryptography; assert cryptography.__version__ == '48.0.0', cryptography.__version__"
+
+      - name: pytest
+        run: uv run --no-sync pytest --cov=tamga --cov-fail-under=80
+
   smoke:
     name: smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
