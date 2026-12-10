@@ -1135,13 +1135,14 @@ def _require_reply_for_key(
 ) -> None:
     """Refuse a signed ``validate-key`` reply that is for a different licence key.
 
-    The response signature binds status, digest, method, path and nonce — **not**
-    the request body. A rogue host could therefore replay this request's nonce
-    against another valid licence's key and relay a genuinely signed ``valid`` for
-    *that* licence. When the reply embeds its key (the licence resource carries
-    ``attributes.key``), it must be the key that was asked about. A reply that
-    carries no key cannot be checked this way; closing that fully needs the
-    signature to cover the request body, which is a contract decision.
+    Defence in depth. The response signature already binds the request body:
+    a request with a body is signed in the five-component form, whose
+    ``"content-digest";req`` line is the digest of the bytes this SDK sent, so a
+    reply signed for another licence key's request fails verification. This
+    check additionally refuses a verified reply whose embedded licence
+    (``attributes.key``) is not the key that was asked about, in case the
+    server ever answers for a different licence than the body named. A reply
+    that carries no key is left to the signature.
     """
     attributes = getattr(result.license, "attributes", None)
     echoed = attributes.get("key") if isinstance(attributes, dict) else None
