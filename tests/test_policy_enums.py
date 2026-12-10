@@ -155,11 +155,29 @@ def test_policy_defaults_heartbeat_cull_strategy_and_scheme() -> None:
     assert policy.require_check_in is True
 
 
-def test_policy_parses_real_scheme_value() -> None:
+def test_policy_parses_the_ml_dsa_87_scheme() -> None:
     policy = PolicyResource.from_api(
-        {"id": str(POLICY_ID), "require_check_in": False, "scheme": "ED25519_SIGN"}
+        {"id": str(POLICY_ID), "require_check_in": False, "scheme": "ML_DSA_87_SIGN"}
     )
-    assert policy.scheme == LicenseScheme.ED25519_SIGN
+    assert policy.scheme is LicenseScheme.ML_DSA_87_SIGN
+    assert policy.scheme.is_known
+
+
+@pytest.mark.parametrize("raw", ["SOMETHING_NEW_SIGN", "ed25519_sign", "ECDSA_P384_SIGN", ""])
+def test_policy_keeps_an_unknown_scheme_instead_of_raising(raw: str) -> None:
+    policy = PolicyResource.from_api(
+        {"id": str(POLICY_ID), "require_check_in": False, "scheme": raw}
+    )
+    assert policy.scheme is not None
+    assert policy.scheme.value == raw
+    assert not policy.scheme.is_known
+    # An unknown scheme is not the same thing as a null one, which means ML_DSA_87_SIGN.
+    assert policy.scheme != LicenseScheme.ML_DSA_87_SIGN
+
+
+def test_policy_refuses_a_non_string_scheme() -> None:
+    with pytest.raises(ValueError):
+        PolicyResource.from_api({"id": str(POLICY_ID), "require_check_in": False, "scheme": 7})
 
 
 def test_expiration_strategies_include_revoke_access() -> None:

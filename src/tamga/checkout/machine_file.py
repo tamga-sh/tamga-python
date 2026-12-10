@@ -1,32 +1,35 @@
-"""Offline machine file parsing and multi-scheme verification.
+"""Offline machine file parsing and verification.
 
 Same inner ``{enc, sig, alg}`` JSON structure as license files, wrapped in
-``-----BEGIN/END MACHINE FILE-----`` markers instead. Three key differences
+``-----BEGIN/END MACHINE FILE-----`` markers instead. Two key differences
 from license checkout (``tamga.checkout.license_file``):
 
-1. The signing scheme is taken from the **license's** ``scheme`` field
-   (``ED25519_SIGN`` / ``RSA_2048_PKCS1_SIGN`` / ``RSA_2048_PKCS1_PSS_SIGN`` /
-   ``ECDSA_P256_SIGN``), not hardcoded to Ed25519. ``RSA_2048_JWT_RS256`` is
-   explicitly rejected (server returns ``422 SCHEME_NOT_SUPPORTED``) — mirror
-   that rejection client-side rather than attempting to verify it.
-2. The encryption key (when encrypted) needs both the license key and the
+1. The encryption key (when encrypted) needs both the license key and the
    target machine's fingerprint, so a machine file only decrypts on the
    machine it was issued for. Both file types derive their key with
    HKDF-SHA256 (``tamga.crypto.hkdf``); they differ only in salt and
    ``info`` — here the ``info`` is the fingerprint.
-3. An **encrypted** machine file's ``enc`` is ``"<nonce_b64>.<cipher_b64>"``:
+2. An **encrypted** machine file's ``enc`` is ``"<nonce_b64>.<cipher_b64>"``:
    two *separately* base64-encoded halves joined by a literal ``.``, not one
    base64 blob of ``nonce ‖ ciphertext ‖ tag``. License files use the single
    blob; machine files do not, so the two decryptors are not interchangeable.
    See the "wire format" note below.
 
-**Format v2.** Machine-file ``alg`` values carry the same mandatory ``+v2``
-suffix license files do — ``base64+ed25519+v2``, ``aes-256-gcm+ecdsa-p256+v2``
-and so on — and a file whose ``alg`` lacks it is rejected with no fallback
-path. v1 machine files predate the signed ``meta`` claims, so their requested
-``ttl`` lived only in the JSON:API envelope *around* the certificate and a
-short-lived file stayed cryptographically valid forever. The signed
-``iat``/``exp``/``jti``/``kid`` claims are now inside the signature, and
+**One signature scheme.** Machine files are signed exactly like licence files:
+pure ML-DSA-87 (4627 bytes) with the account's active key, but under their own
+context string ``tamga/machine-file/v1``. The context is fixed by the caller's
+choice of :class:`MachineFile`, never read from the file: the ``BEGIN`` label is
+unsigned, so it is only required to read ``MACHINE FILE``, and a genuine licence
+file fails here both on its label and on its signature. ``alg`` is
+``base64+ml-dsa-87`` or
+``aes-256-gcm+ml-dsa-87``. There is no per-licence signing scheme any
+more (the licence's ``scheme`` is ``ML_DSA_87_SIGN`` or null, which means the
+same), so the ``scheme`` argument of :meth:`MachineFile.verify` is only checked,
+never used to pick a verifier. Every other ``alg`` — the ``ed25519``, ``rsa-*``,
+``ecdsa-*`` and ``+v2`` values older servers issued — is refused with no
+fallback.
+
+The signed ``iat``/``exp``/``jti``/``kid`` claims are inside the signature, and
 :meth:`MachineFile.verify` **enforces** ``exp`` exactly as
 ``tamga.checkout.license_file`` does — same
 ``CLOCK_SKEW_TOLERANCE_SECONDS``, same trusted-timestamp escape hatch, and an
@@ -36,13 +39,10 @@ expiry surfaces as :class:`MachineFileExpired`, a subclass of
 file with no ``exp`` that genuinely never expires, so an absent claim is not
 an error.
 
-**Key rotation, and why it stops at Ed25519 here.**
-:meth:`MachineFile.verify_with_key_set` is the key-set counterpart to
-:meth:`MachineFile.verify`, but only for ``ED25519_SIGN``. The server picks a
-machine file's signing key by the license's ``scheme`` while computing its
-``kid`` claim from ``account.ed25519_public_key`` whatever the scheme, so an
-RSA- or ECDSA-signed file names a key that had no part in its signature — and
-only Ed25519 keys are ever published or rotated. See ``tamga.checkout.key_set``.
+**Key rotation.** :meth:`MachineFile.verify_with_key_set` is the key-set
+counterpart to :meth:`MachineFile.verify`; the file's ``kid`` names the account's
+signing key, so a file signed before a rotation still verifies. See
+``tamga.checkout.key_set``.
 
 ⚠️ **Wire format of an encrypted ``enc``** (server:
 ``src/shared/crypto/machine_file.rs`` -> ``FieldEncryption::encrypt``): the
@@ -64,22 +64,9 @@ forge a new valid certificate this way (they still can't produce a valid
 correctly-signed certificate into one that fails to decrypt/parse purely by
 corrupting ``alg``. ``MachineFile.parse`` therefore validates ``alg``
 against the closed ``VALID_ALGORITHMS`` set (mirroring
-``tamga.checkout.license_file.LicenseFile``'s stricter check) so a
+``tamga.checkout.license_file.LicenseFile``'s check) so a
 corrupted value fails fast with a clear ``ValueError`` rather than an opaque
 ``InvalidTag``/JSON-parse exception from deeper in ``verify()``.
-
-⚠️ **``scheme`` must come from a trusted source** (security-review note):
-``MachineFile.verify``'s ``scheme`` parameter must be sourced from the
-license's own ``scheme`` field via an authenticated API response —
-never from this certificate's own unauthenticated ``alg`` string or any
-other untrusted input. Feeding an attacker-influenced ``scheme`` value in
-could force verification down a mismatched key-family path (the dispatch
-table itself is a closed, safe mapping — see ``_VERIFIERS`` — but only if
-``scheme`` itself is trustworthy). ``alg``'s signing suffix cannot stand in
-for it even in principle: the server emits the identical ``rsa-sha256``
-suffix for both ``RSA_2048_PKCS1_SIGN`` and ``RSA_2048_JWT_RS256``, so the
-suffix does not identify a scheme. It is only ever cross-checked *against*
-the caller-supplied ``scheme`` — never used to select a verifier.
 """
 
 from __future__ import annotations
@@ -89,7 +76,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.exceptions import InvalidSignature
 
 from tamga.checkout._envelope import b64decode_strict, parse_certificate_envelope
 from tamga.checkout.errors import (
@@ -99,11 +86,7 @@ from tamga.checkout.errors import (
     LicenseMismatch,
     PolicyMismatch,
 )
-from tamga.checkout.key_set import (
-    SigningKeyNotApplicableError,
-    SigningKeySet,
-    _resolve_signing_key,
-)
+from tamga.checkout.key_set import SigningKeySet, _resolve_signing_key
 from tamga.checkout.license_file import (
     LicenseFileClaims,
     LicenseFileExpired,
@@ -117,10 +100,9 @@ from tamga.checkout.license_file import (
 )
 from tamga.checkout.options import MachineVerifyOptions, normalize_uuids
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
-from tamga.crypto.ecdsa import verify_p256
-from tamga.crypto.ed25519 import verify as ed25519_verify
 from tamga.crypto.hkdf import derive_machine_file_key
-from tamga.crypto.rsa import verify_pkcs1v15, verify_pss
+from tamga.crypto.ml_dsa import MACHINE_FILE_CONTEXT
+from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 from tamga.errors import SchemeNotSupportedError
 from tamga.models.machine import (
     HeartbeatStatus,
@@ -133,53 +115,40 @@ from tamga.models.signing_key import SigningKey
 PEM_HEADER: str = "-----BEGIN MACHINE FILE-----"
 PEM_FOOTER: str = "-----END MACHINE FILE-----"
 
-REJECTED_SCHEMES: frozenset[LicenseScheme] = frozenset({LicenseScheme.RSA_2048_JWT_RS256})
-"""Schemes the server itself rejects for machine checkout (422 SCHEME_NOT_SUPPORTED)."""
-
 _NONCE_LENGTH = 12
 _GCM_TAG_LENGTH = 16
 
 _ENC_PREFIX_PLAIN = "base64"
 _ENC_PREFIX_ENCRYPTED = "aes-256-gcm"
 _ENC_SEPARATOR = "."
-_ALG_V2_MARKER = "v2"
+ALG_PLAIN: str = f"{_ENC_PREFIX_PLAIN}+ml-dsa-87"
+ALG_ENCRYPTED: str = f"{_ENC_PREFIX_ENCRYPTED}+ml-dsa-87"
 
-#: Server-side scheme -> ``alg`` signing-suffix mapping. **Not invertible**:
-#: the server maps `RSA_2048_JWT_RS256` to the same `rsa-sha256` suffix as
-#: `RSA_2048_PKCS1_SIGN`, which is precisely why a file's own `alg` can never
-#: identify its scheme and the caller must supply one.
-_SCHEME_TO_ALG_SUFFIX: dict[LicenseScheme, str] = {
-    LicenseScheme.ED25519_SIGN: "ed25519",
-    LicenseScheme.RSA_2048_PKCS1_SIGN: "rsa-sha256",
-    LicenseScheme.RSA_2048_PKCS1_PSS_SIGN: "rsa-pss-sha256",
-    LicenseScheme.ECDSA_P256_SIGN: "ecdsa-p256",
-}
+#: The only two `alg` values the server produces for a machine file. Validated
+#: against this closed set at parse time (security-review finding M-1: `alg` is not
+#: covered by the signature, so a corrupted value must fail fast with a clear error
+#: instead of an opaque crypto exception), and never matched by substring.
+VALID_ALGORITHMS: frozenset[str] = frozenset({ALG_PLAIN, ALG_ENCRYPTED})
 
-_SIGNING_SUFFIXES = frozenset(_SCHEME_TO_ALG_SUFFIX.values())
 
-#: Closed set of `alg` values the server can actually produce for a machine
-#: file (`{enc_prefix}+{signing_suffix}+v2`, matching the server's own
-#: machine-file encoder and its scheme-to-`alg`-suffix mapping).
-#: Security-review finding M-1: `MachineFile.parse` previously accepted any
-#: `alg` string and `verify()` branched on a loose `"aes-256-gcm" in self.alg`
-#: substring check — both are now validated against this closed set at parse
-#: time, mirroring `LicenseFile`'s stricter `VALID_ALGORITHMS` check, so a
-#: corrupted `alg` (which is NOT covered by the signature — see module
-#: docstring) fails fast with a clear typed error instead of an opaque crypto
-#: exception. The `+v2` marker is part of every member: the set previously
-#: omitted it, which rejected every file the server actually emits.
-VALID_ALGORITHMS: frozenset[str] = frozenset(
-    f"{prefix}+{suffix}+{_ALG_V2_MARKER}"
-    for prefix in (_ENC_PREFIX_PLAIN, _ENC_PREFIX_ENCRYPTED)
-    for suffix in _SIGNING_SUFFIXES
-)
+def _require_scheme(scheme: LicenseScheme | None) -> None:
+    """Accept only the scheme an ML-DSA-87-signing server can have: ``ML_DSA_87_SIGN`` or null.
 
-_VERIFIERS = {
-    LicenseScheme.ED25519_SIGN: ed25519_verify,
-    LicenseScheme.RSA_2048_PKCS1_SIGN: verify_pkcs1v15,
-    LicenseScheme.RSA_2048_PKCS1_PSS_SIGN: verify_pss,
-    LicenseScheme.ECDSA_P256_SIGN: verify_p256,
-}
+    Not a dispatch: there is one verifier. It stays a check because a licence
+    that reports any other scheme (an ``ED25519_SIGN`` or ``RSA_2048_*`` licence
+    from a server that predates API 0.6.0) was not signed under this SDK's scheme,
+    and quietly verifying its file with ML-DSA-87 would hide that.
+
+    Raises:
+        tamga.errors.SchemeNotSupportedError: For any other scheme.
+    """
+    if scheme is None or scheme is LicenseScheme.ML_DSA_87_SIGN:
+        return
+    raise SchemeNotSupportedError(
+        status=422,
+        code="SCHEME_NOT_SUPPORTED",
+        detail=f"scheme {scheme.value!r} is not supported; only ML_DSA_87_SIGN is",
+    )
 
 
 class MachineFileExpired(LicenseFileExpired):
@@ -199,41 +168,28 @@ class MachineFileExpired(LicenseFileExpired):
         super().__init__(exp, file_kind="machine file", claims=claims)
 
 
-def _validate_alg(alg: str) -> tuple[str, str]:
-    """Validate a machine-file ``alg`` and split it into its parts.
-
-    The encoding prefix is everything before the **first** ``+`` and the
-    ``v2`` marker is everything after the **last** one; whatever sits between
-    them is the signing suffix. Splitting any other way mis-reads the two
-    hyphenated encoding prefixes and suffixes the server emits
-    (``aes-256-gcm``, ``rsa-pss-sha256``, ``ecdsa-p256``).
+def _validate_alg(alg: str) -> str:
+    """Validate a machine-file ``alg`` and return its encoding prefix.
 
     Args:
         alg: The raw ``alg`` string from the certificate's outer envelope.
 
     Returns:
-        ``(encoding_prefix, signing_suffix)``, both known-good members of the
-        closed ``VALID_ALGORITHMS`` vocabulary.
+        ``"base64"`` or ``"aes-256-gcm"``.
 
     Raises:
-        ValueError: If ``alg`` lacks the mandatory ``+v2`` marker (a pre-v2
-            file, refused with no fallback) or is outside
-            ``VALID_ALGORITHMS``.
+        ValueError: If ``alg`` is not exactly one of ``VALID_ALGORITHMS``. That
+            includes every ``ed25519``, ``rsa-*``, ``ecdsa-*`` and ``+v2``
+            value an older server issued: those files stopped verifying with
+            API 0.6.0 and have to be checked out again.
     """
-    prefix, first_sep, remainder = alg.partition("+")
-    suffix, last_sep, marker = remainder.rpartition("+")
-    if not first_sep or not last_sep or marker != _ALG_V2_MARKER:
-        raise ValueError(
-            f"unsupported machine file algorithm: {alg!r} — missing the mandatory "
-            f"'+{_ALG_V2_MARKER}' marker (this looks like a pre-v2 file, which is "
-            "refused because its expiry was never covered by the signature)"
-        )
     if alg not in VALID_ALGORITHMS:
         raise ValueError(
             f"unsupported machine file algorithm: {alg!r} "
-            f"(expected one of {sorted(VALID_ALGORITHMS)})"
+            f"(expected one of {sorted(VALID_ALGORITHMS)}; files issued by a server "
+            "older than API 0.6.0 no longer verify and must be checked out again)"
         )
-    return prefix, suffix
+    return alg.partition("+")[0]
 
 
 @dataclass(frozen=True)
@@ -270,8 +226,7 @@ class MachineFile:
             ``tamga.checkout.license_file``). Base64 for a plain file;
             ``"<nonce_b64>.<cipher_b64>"`` for an encrypted one.
         sig: The base64-decoded raw signature bytes.
-        alg: Algorithm string, e.g. ``"base64+ed25519+v2"`` or an
-            RSA/ECDSA-flavored equivalent. Always carries the ``+v2`` marker.
+        alg: ``"base64+ml-dsa-87"`` or ``"aes-256-gcm+ml-dsa-87"``.
     """
 
     enc: str = field(repr=False)
@@ -294,12 +249,9 @@ class MachineFile:
 
         Raises:
             ValueError: On malformed markers, invalid base64/JSON, or an
-                ``alg`` value outside ``VALID_ALGORITHMS`` — including one
-                missing the mandatory ``+v2`` marker (security-review
+                ``alg`` value outside ``VALID_ALGORITHMS`` (security-review
                 hardening — see module docstring's "``alg`` is not covered
-                by the signature" note). At verify time, an
-                unrecognized/rejected ``scheme`` instead raises
-                ``tamga.errors.SchemeNotSupportedError``.
+                by the signature" note).
         """
         enc, sig_bytes, alg = parse_certificate_envelope(certificate, PEM_HEADER, PEM_FOOTER)
         _validate_alg(alg)
@@ -308,7 +260,7 @@ class MachineFile:
     def verify(
         self,
         public_key: bytes,
-        scheme: LicenseScheme,
+        scheme: LicenseScheme | None = None,
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
@@ -317,14 +269,11 @@ class MachineFile:
     ) -> MachineResource:
         """Run the full verification pipeline and return the embedded machine.
 
-        Dispatches signature verification by ``scheme``:
-        ``ED25519_SIGN`` -> ``tamga.crypto.ed25519.verify``;
-        ``RSA_2048_PKCS1_SIGN`` -> ``tamga.crypto.rsa.verify_pkcs1v15``;
-        ``RSA_2048_PKCS1_PSS_SIGN`` -> ``tamga.crypto.rsa.verify_pss``;
-        ``ECDSA_P256_SIGN`` -> ``tamga.crypto.ecdsa.verify_p256``.
-        ``RSA_2048_JWT_RS256`` (and any other unrecognized scheme) must raise
-        ``SchemeNotSupportedError`` immediately rather than falling through
-        to a different verifier.
+        Verifies the ML-DSA-87 signature
+        (``tamga.crypto.ml_dsa.verify``) over ``enc``'s ASCII bytes with
+        ``public_key``. There is one scheme, so ``scheme`` selects nothing: it is
+        accepted for call-site compatibility and only checked (``None`` or
+        ``ML_DSA_87_SIGN``; anything else raises ``SchemeNotSupportedError``).
 
         If the file is encrypted, both ``license_key`` and ``fingerprint``
         are required to derive the HKDF-based decryption key.
@@ -341,10 +290,10 @@ class MachineFile:
         fresh one.
 
         Args:
-            public_key: Public key bytes/PEM matching ``scheme``'s algorithm family.
-            scheme: The license's signing scheme, driving verifier dispatch.
-                Must come from an authenticated response, never from this
-                file's own ``alg`` — see the module docstring.
+            public_key: The account's public key, SubjectPublicKeyInfo DER (the
+                decoded 2614 bytes of ``mlDsa87PublicKey`` / ``publicKey``).
+            scheme: The license's ``scheme`` from an authenticated response, or
+                ``None``. Checked, never used to pick a verifier.
             license_key: Required only if the file is encrypted.
             fingerprint: Required if the file is encrypted. When given for a plain
                 file it is compared with the signed ``attributes.fingerprint``
@@ -369,15 +318,16 @@ class MachineFile:
             signature has already passed.
 
         Raises:
-            tamga.errors.SchemeNotSupportedError: If ``scheme`` is
-                ``RSA_2048_JWT_RS256`` or otherwise unrecognized.
+            tamga.errors.SchemeNotSupportedError: If ``scheme`` is anything but
+                ``None`` or ``ML_DSA_87_SIGN``.
             cryptography.exceptions.InvalidSignature: If signature verification fails.
             cryptography.exceptions.InvalidTag: If AES-256-GCM authentication fails.
             MachineFileExpired: If the file is authentic but its signed
                 ``exp`` claim has passed (beyond the 60s skew tolerance).
-            ValueError: If ``alg`` is corrupt, the file is encrypted but no
-                ``license_key``/``fingerprint`` was supplied, or the payload
-                is malformed / missing its signed ``meta`` claims.
+            ValueError: If ``alg`` is not one of ``VALID_ALGORITHMS``, the file
+                is encrypted but no ``license_key``/``fingerprint`` was
+                supplied, or the payload is malformed / missing its signed
+                ``meta`` claims.
         """
         machine, _ = self._verify(public_key, scheme, license_key, fingerprint, now, options)
         return machine
@@ -385,7 +335,7 @@ class MachineFile:
     def verify_with_claims(
         self,
         public_key: bytes,
-        scheme: LicenseScheme,
+        scheme: LicenseScheme | None = None,
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
@@ -400,8 +350,8 @@ class MachineFile:
         ``.lic`` path returns; the server builds both from one struct.
 
         Args:
-            public_key: Public key bytes/PEM matching ``scheme``'s algorithm family.
-            scheme: The license's signing scheme, driving verifier dispatch.
+            public_key: The account's SPKI DER public key; see :meth:`verify`.
+            scheme: The license's ``scheme``, or ``None``; see :meth:`verify`.
             license_key: Required only if the file is encrypted.
             fingerprint: Required only if the file is encrypted.
             now: Current Unix timestamp; see :meth:`verify`.
@@ -417,7 +367,7 @@ class MachineFile:
     def verify_with_key_set(
         self,
         key_set: SigningKeySet,
-        scheme: LicenseScheme,
+        scheme: LicenseScheme | None = None,
         license_key: str | None = None,
         fingerprint: str | None = None,
         now: int | None = None,
@@ -426,26 +376,15 @@ class MachineFile:
     ) -> VerifiedMachineFile:
         """As :meth:`verify_with_claims`, against a key set instead of one key.
 
-        **Ed25519-signed machine files only**, and the restriction is the
-        server's rather than this SDK's. A machine file's signing key is chosen
-        by the license's ``scheme`` (``check_out_machine.rs:86-99``), but its
-        ``kid`` claim is computed from ``account.ed25519_public_key`` *whatever*
-        the scheme (``:125-129``). For an RSA- or ECDSA-signed file the claim
-        therefore names a key that had no part in the signature, and
-        ``/signing-keys`` publishes Ed25519 keys only in any case — so those
-        raise :class:`tamga.checkout.key_set.SigningKeyNotApplicableError` and
-        must go through :meth:`verify` with the account's own key for that
-        algorithm. Nothing is lost by it: ``/actions/rotate-signing-key`` rotates
-        the Ed25519 key alone, so no other scheme has a rotation to survive.
-
         Everything else matches ``LicenseFile.verify_with_key_set`` — see there
-        for what a key set is for and where one comes from.
+        for what a key set is for and where one comes from. The file's ``kid``
+        names the account key that signed it, so a file issued before a rotation
+        still verifies under the retired key.
 
         Args:
             key_set: The keys the caller trusts.
-            scheme: The license's signing scheme, from an authenticated response
-                and never from this file's own ``alg`` — the same rule
-                :meth:`verify` states, for the same reason.
+            scheme: The license's ``scheme`` from an authenticated response, or
+                ``None``; see :meth:`verify`.
             license_key: Required only if the file is encrypted.
             fingerprint: Required only if the file is encrypted.
             now: Current Unix timestamp; see :meth:`verify`.
@@ -456,37 +395,23 @@ class MachineFile:
             under.
 
         Raises:
-            tamga.errors.SchemeNotSupportedError: If ``scheme`` is
-                ``RSA_2048_JWT_RS256`` or otherwise unrecognized — rejected here
-                exactly as :meth:`verify` rejects it, never fallen through.
-            tamga.checkout.key_set.SigningKeyNotApplicableError: If ``scheme`` is
-                a recognized non-Ed25519 scheme.
+            tamga.errors.SchemeNotSupportedError: If ``scheme`` is anything but
+                ``None`` or ``ML_DSA_87_SIGN``.
             tamga.checkout.key_set.NoUsableSigningKeyError: If the set holds no
-                usable Ed25519 key.
-            tamga.checkout.key_set.SigningKeyNotPublishedError: If the file names
-                the empty key — the signing account published none at all.
-            tamga.checkout.key_set.UnknownSigningKeyError: If the file names a key
-                the set does not hold. **Not a forgery** — update the
-                application so its compiled-in key set holds the new key (a
-                vendor backend may re-fetch; an installed app must not merge
-                fetched keys).
-            cryptography.exceptions.InvalidSignature: If the key the file names is
-                in the set and the signature still fails.
+                usable ML-DSA-87 key.
+            cryptography.exceptions.InvalidSignature: If no key in the set
+                verifies the signature. The message lists the ``kid`` of every
+                key tried; the file's unauthenticated ``kid`` claim is never
+                read to choose the error (a vendor backend may re-fetch keys; an
+                installed app must not merge fetched keys).
             MachineFileExpired: If the file is authentic but its signed ``exp``
                 has passed.
             ValueError: Exactly as :meth:`verify_with_claims`.
         """
-        # Reject up front, before touching any parsing or crypto, and in the
-        # same order `_verify` does — RSA_2048_JWT_RS256 must never fall through
-        # to a different verifier or to the "wrong scheme for a key set" branch.
-        if scheme in REJECTED_SCHEMES or _VERIFIERS.get(scheme) is None:
-            raise SchemeNotSupportedError(
-                status=422,
-                code="SCHEME_NOT_SUPPORTED",
-                detail=f"scheme {scheme!r} is not supported for machine file checkout",
-            )
-        if scheme is not LicenseScheme.ED25519_SIGN:
-            raise SigningKeyNotApplicableError(scheme.value)
+        # Reject up front, before touching any parsing or crypto, in the same
+        # order `_verify` does.
+        _require_scheme(scheme)
+        _validate_alg(self.alg)
 
         # Encode once, and outside the per-key callback: a non-ASCII `enc` must
         # fail identically whatever the set holds, and `_resolve_signing_key`
@@ -494,8 +419,9 @@ class MachineFile:
         message_bytes = self.enc.encode("ascii")
         key, public_key_bytes = _resolve_signing_key(
             key_set,
-            lambda public_key: ed25519_verify(public_key, message_bytes, self.sig),
-            lambda: self._unverified_kid(license_key, fingerprint),
+            lambda public_key: ml_dsa_verify(
+                public_key, message_bytes, self.sig, context=MACHINE_FILE_CONTEXT
+            ),
         )
         machine, claims = self._verify(
             public_key_bytes, scheme, license_key, fingerprint, now, options
@@ -505,7 +431,7 @@ class MachineFile:
     def _verify(
         self,
         public_key: bytes,
-        scheme: LicenseScheme,
+        scheme: LicenseScheme | None,
         license_key: str | None,
         fingerprint: str | None,
         now: int | None,
@@ -515,36 +441,18 @@ class MachineFile:
         opts = options if options is not None else MachineVerifyOptions()
         reference = _reference_time(now)
 
-        # Reject up front, before touching any parsing/crypto — never let
-        # RSA_2048_JWT_RS256 fall through to a different verifier.
-        verifier = _VERIFIERS.get(scheme)
-        if scheme in REJECTED_SCHEMES or verifier is None:
-            raise SchemeNotSupportedError(
-                status=422,
-                code="SCHEME_NOT_SUPPORTED",
-                detail=f"scheme {scheme!r} is not supported for machine file checkout",
-            )
+        _require_scheme(scheme)
 
         # Re-validate rather than trusting `parse()` to have run: this
         # dataclass is constructible directly.
-        enc_prefix, alg_suffix = _validate_alg(self.alg)
-
-        # Cross-check only, in the safe direction: scheme -> expected suffix.
-        # Never suffix -> scheme; `rsa-sha256` maps back to two schemes, so
-        # that direction does not exist. `scheme` stays authoritative.
-        if alg_suffix != _SCHEME_TO_ALG_SUFFIX[scheme]:
-            raise ValueError(
-                f"machine file algorithm {self.alg!r} does not match the license's "
-                f"scheme {scheme.value} (expected signing suffix "
-                f"{_SCHEME_TO_ALG_SUFFIX[scheme]!r}, got {alg_suffix!r})"
-            )
+        enc_prefix = _validate_alg(self.alg)
 
         # ⚠️ Same signing-message gotcha as LicenseFile.verify: the ASCII
         # STRING bytes of `enc`, never its decoded bytes. This runs BEFORE
         # any split/decode/decrypt — nothing attacker-controlled is decoded
         # until it has been authenticated.
         message_bytes = self.enc.encode("ascii")
-        if not verifier(public_key, message_bytes, self.sig):
+        if not ml_dsa_verify(public_key, message_bytes, self.sig, context=MACHINE_FILE_CONTEXT):
             raise InvalidSignature("machine file signature verification failed")
 
         if opts.require_encrypted and enc_prefix != _ENC_PREFIX_ENCRYPTED:
@@ -623,11 +531,8 @@ class MachineFile:
     ) -> bytes:
         """Decode (and if encrypted, AES-256-GCM-open) an ``enc``.
 
-        Split out of :meth:`_verify` so :meth:`_unverified_kid` runs the exact
-        same steps rather than a second, drifting copy. It authenticates nothing
-        by itself beyond AES-GCM's tag — the ordering rule is the caller's:
-        :meth:`_verify` calls it only after the signature has passed, and
-        :meth:`_unverified_kid` only once every key in a set has failed.
+        It authenticates nothing by itself beyond AES-GCM's tag, so it is called
+        only after the signature has passed.
 
         Exact prefix match against the closed ``alg`` vocabulary (security-review
         hardening, finding M-1) — no bare substring check, and never a branch on
@@ -636,30 +541,6 @@ class MachineFile:
         if enc_prefix == _ENC_PREFIX_ENCRYPTED:
             return self._decrypt(license_key, fingerprint)
         return b64decode_strict(self.enc, "payload", file_kind="machine file")
-
-    def _unverified_kid(self, license_key: str | None, fingerprint: str | None) -> str | None:
-        """Read the ``kid`` claim **without** verifying the signature.
-
-        Only ever called by :meth:`verify_with_key_set`, and only once every key
-        in the set has failed — see ``tamga.checkout.key_set``'s module docstring
-        for why that ordering is the safe one. The value chooses between two
-        error labels and is used for nothing else.
-
-        Returns:
-            The claimed ``kid``, or ``None`` if the payload cannot be reached or
-            carries no readable claims — treated by the caller as an ordinary
-            signature failure.
-        """
-        try:
-            enc_prefix, _ = _validate_alg(self.alg)
-            plaintext = self._decode_payload(enc_prefix, license_key, fingerprint)
-            return _parse_claims(json.loads(plaintext), file_kind="machine file").kid
-        # ValueError covers malformed alg/payload and the missing-key paths, plus
-        # json.JSONDecodeError (a ValueError subclass); InvalidTag covers a
-        # payload that will not decrypt. Not a bare `except`: anything else here
-        # is a bug worth surfacing rather than an unreadable `kid`.
-        except (ValueError, InvalidTag, RecursionError):
-            return None
 
     def _decrypt(self, license_key: str | None, fingerprint: str | None) -> bytes:
         """Split, decode and AES-256-GCM-open an already-authenticated ``enc``.

@@ -44,7 +44,7 @@ def _policy_data(**attribute_overrides: object) -> dict:
         "heartbeat_resurrection_strategy": "NO_REVIVE",
         "check_in_interval": "daily",
         "require_check_in": True,
-        "scheme": "ED25519_SIGN",
+        "scheme": "ML_DSA_87_SIGN",
         "expiration_strategy": "RESTRICT_ACCESS",
         "renewal_basis": "FROM_EXPIRY",
         "authentication_strategy": "LICENSE",

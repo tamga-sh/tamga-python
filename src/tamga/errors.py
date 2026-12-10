@@ -231,23 +231,24 @@ class LicenseKeyMissingError(TamgaError):
 
 
 class SchemeNotSupportedError(TamgaError):
-    """422 ``SCHEME_NOT_SUPPORTED`` — e.g. ``RSA_2048_JWT_RS256`` rejected for machine checkout."""
+    """422 ``SCHEME_NOT_SUPPORTED`` — a policy ``scheme`` other than ``ML_DSA_87_SIGN``.
+
+    Also raised client-side when an offline verifier is handed a licence whose
+    ``scheme`` is anything else, i.e. one issued before API 0.6.0.
+    """
 
 
 class SigningKeyMissingError(TamgaError):
-    """422 ``SIGNING_KEY_MISSING`` — the account holds no signing key for this operation.
+    """422 ``SIGNING_KEY_MISSING`` — the account holds no ML-DSA-87 signing key.
 
     Also what a signed validation (``TamgaConfig.response_signing``) gets when the
-    account has no Ed25519 key: the server never answers unsigned in that case, so
+    account has no ML-DSA-87 key: the server never answers unsigned in that case, so
     this surfaces whether or not ``require`` is set — never as a silent downgrade
     to an unsigned verdict.
 
-    Raised by license and machine check-out and by offline-proof generation
-    when the account has no key of the algorithm the operation needs. The
-    server refuses rather than signing with nothing; pre-patch servers issued
-    such files anyway with ``kid = key_id("")`` — see
-    ``tamga.crypto.ed25519.UNBACKFILLED_ACCOUNT_KEY_ID``. A server-side
-    condition: retrying cannot help, an operator has to rotate a key in.
+    Raised by license and machine check-out and by offline-proof generation. The
+    server refuses rather than signing with nothing. A server-side condition:
+    retrying cannot help, an operator has to give the account a key.
     """
 
 
@@ -382,8 +383,9 @@ class ResponseSignatureInvalidError(TamgaError):
 class ResponseSignatureMissingError(TamgaError):
     """``RESPONSE_SIGNATURE_MISSING`` — signatures are required and the response carried none.
 
-    Raised client-side when ``ResponseSigning.require`` is set. An attacker who
-    can strip headers would otherwise downgrade every response to unverified.
+    Raised client-side when ``ResponseSigning.require`` is set and a 2xx reply is
+    not a signed ``meta.signed`` envelope. An attacker who can rewrite the body
+    would otherwise downgrade every response to unverified.
     """
 
 

@@ -7,8 +7,9 @@ needs the key that signed it, and without one its only options are to fail
 verification or to accept any key at all — the second of which defeats signing
 entirely (``list_signing_keys.rs``).
 
-Pair this with ``tamga.checkout.key_set.SigningKeySet`` to verify a ``.lic`` or
-machine file against the whole set rather than one embedded key.
+Pair this with ``tamga.checkout.key_set.SigningKeySet`` to verify a ``.lic``,
+machine file, offline proof or signed response against the whole set rather than
+one embedded key.
 
 ⚠️ **``publicKey`` is the one camelCase attribute here.** ``SigningKeyAttributes``
 (``accounts/serializer.rs:108-117``) is otherwise a snake_case struct —
@@ -27,17 +28,13 @@ import binascii
 from dataclasses import dataclass
 from datetime import datetime
 
-from tamga.crypto.ed25519 import key_id
+from tamga.crypto.ml_dsa import SPKI_LENGTH, key_id, load_public_key
 
-ED25519_ALGORITHM: str = "ed25519"
-"""The ``algorithm`` value the server writes for every key it publishes.
+ML_DSA_87_ALGORITHM: str = "ml_dsa_87"
+"""The ``algorithm`` value the server writes for every key it publishes (API 0.6.0+).
 
-``account_signing_keys``'s ``CHECK`` constraint also admits ``rsa2048`` and
-``ecdsa_p256``, but ``rotate_ed25519`` is the only code path that ever writes a
-row and it hardcodes ``'ed25519'`` in both of its inserts
-(``signing_keys.rs:95-99,150-154``). So the published set is Ed25519-only in
-practice — key selection filters on this value rather than assuming it, so a
-future non-Ed25519 row cannot be handed to an Ed25519 verifier.
+Key selection filters on this value rather than assuming it, so a row for any
+other algorithm is never handed to the ML-DSA-87 verifier.
 """
 
 ACTIVE_STATUS: str = "active"
@@ -46,8 +43,8 @@ ACTIVE_STATUS: str = "active"
 RETIRED_STATUS: str = "retired"
 """``status`` of a key kept for verification only."""
 
-ED25519_PUBLIC_KEY_LENGTH: int = 32
-"""Raw byte length of an Ed25519 public key, once base64-decoded."""
+ML_DSA_87_PUBLIC_KEY_LENGTH: int = SPKI_LENGTH
+"""Byte length of an ML-DSA-87 SubjectPublicKeyInfo DER, once base64-decoded."""
 
 
 @dataclass(frozen=True)
@@ -58,7 +55,7 @@ class SigningKey:
     is one source, but the route needs ``account.read``, which a license-key
     credential does not hold — so the embedded client doing offline
     verification is exactly the one that gets ``403`` from it. Pinning keys at
-    build time with :meth:`ed25519` is the supported answer; an offline
+    build time with :meth:`ml_dsa_87` is the supported answer; an offline
     verifier that only works while it has a network is not offline.
 
     Attributes:
@@ -67,12 +64,10 @@ class SigningKey:
             ``PublishedSigningKey.kid`` (``accounts/serializer.rs:119-123``:
             "The ``kid`` doubles as the resource id — it is what an offline file
             names"), so a fetched key needs no local hashing to be matched.
-        algorithm: ``"ed25519"`` on every row the server publishes today.
+        algorithm: ``"ml_dsa_87"`` on every row the server publishes.
         public_key: The public key **exactly as published** — standard base64
-            of the raw key bytes. Kept as the published string rather than
-            decoded bytes because the string is what ``kid`` hashes: re-encoding,
-            trimming or PEM-armoring it changes the hash and breaks the match.
-            Use :attr:`public_key_bytes` for the decoded form.
+            of the 2614-byte SubjectPublicKeyInfo DER. Use
+            :attr:`public_key_bytes` for the decoded form.
         status: ``"active"`` or ``"retired"``. Deliberately a ``str`` and not an
             ``Enum``: the column's ``CHECK`` admits exactly those two today, but
             a future status must not fail the decode of a whole key set (the
@@ -86,22 +81,23 @@ class SigningKey:
 
     kid: str
     public_key: str
-    algorithm: str = ED25519_ALGORITHM
+    algorithm: str = ML_DSA_87_ALGORITHM
     status: str = ACTIVE_STATUS
     created: datetime | None = None
     retired: datetime | None = None
 
     @classmethod
-    def ed25519(cls, public_key: str, *, status: str = ACTIVE_STATUS) -> SigningKey:
-        """Build an Ed25519 key record from the published public key alone.
+    def ml_dsa_87(cls, public_key: str, *, status: str = ACTIVE_STATUS) -> SigningKey:
+        """Build an ML-DSA-87 key record from the published public key alone.
 
         The intended way to pin a key into an application: a caller who has the
         public key does not also need to be told its id, because the id is a
-        pure function of the key (:func:`tamga.crypto.ed25519.key_id`).
+        pure function of the key (:func:`tamga.crypto.ml_dsa.key_id`).
 
         Args:
             public_key: The public key as the server publishes it — standard
-                base64 of the raw 32 bytes.
+                base64 of the 2614-byte SPKI DER (``mlDsa87PublicKey`` on the
+                account, ``publicKey`` on a key-set entry).
             status: Defaults to ``"active"``. Pass ``RETIRED_STATUS`` when
                 pinning a key you know has since been rotated out; nothing in
                 verification depends on it, but
@@ -110,19 +106,28 @@ class SigningKey:
                 current one.
 
         Returns:
-            The key record, with ``kid`` derived locally.
+            The key record, with ``kid`` derived locally. A ``public_key`` that
+            is not an ML-DSA-87 SPKI yields an empty ``kid`` and a ``None``
+            :attr:`public_key_bytes`; :meth:`SigningKeySet.from_public_keys`
+            is the strict path that refuses it.
         """
+        decoded = _decode_public_key(public_key)
         return cls(
-            kid=key_id(public_key),
+            kid=key_id(decoded) if decoded is not None else "",
             public_key=public_key,
-            algorithm=ED25519_ALGORITHM,
+            algorithm=ML_DSA_87_ALGORITHM,
             status=status,
         )
 
     @property
-    def computed_kid(self) -> str:
-        """This key's id as derived locally from :attr:`public_key`."""
-        return key_id(self.public_key)
+    def computed_kid(self) -> str | None:
+        """This key's id as derived locally from :attr:`public_key`.
+
+        ``None`` when the key is not a usable ML-DSA-87 SPKI, so it can never equal a
+        claimed ``kid``.
+        """
+        decoded = self.public_key_bytes
+        return key_id(decoded) if decoded is not None else None
 
     @property
     def kid_is_self_consistent(self) -> bool:
@@ -139,28 +144,23 @@ class SigningKey:
 
     @property
     def public_key_bytes(self) -> bytes | None:
-        """The decoded raw public key, or ``None`` if it is unusable for Ed25519.
+        """The decoded SPKI DER public key, or ``None`` if it is unusable.
 
-        ``None`` for anything that is not standard base64 of exactly
-        :data:`ED25519_PUBLIC_KEY_LENGTH` bytes — including the empty string an
-        unpopulated column would produce. Returning ``None`` rather than raising
-        lets a key set drop one unusable row without stranding every file the
-        account has already signed; :meth:`tamga.checkout.key_set.SigningKeySet.from_public_keys`
-        is the strict counterpart, for keys pinned by hand where a typo must
-        fail at startup.
+        ``None`` for anything that is not standard base64 of an ML-DSA-87
+        SubjectPublicKeyInfo — including the empty string an unpopulated column
+        would produce, and a key of another algorithm. Returning ``None`` rather
+        than raising lets a key set drop one unusable row without stranding every
+        file the account has already signed;
+        :meth:`tamga.checkout.key_set.SigningKeySet.from_public_keys` is the
+        strict counterpart, for keys pinned by hand where a typo must fail at
+        startup.
         """
-        try:
-            decoded = base64.b64decode(self.public_key, validate=True)
-        except (binascii.Error, ValueError):
-            return None
-        if len(decoded) != ED25519_PUBLIC_KEY_LENGTH:
-            return None
-        return decoded
+        return _decode_public_key(self.public_key)
 
     @property
-    def is_ed25519(self) -> bool:
-        """Whether this key is an Ed25519 key, compared case-insensitively."""
-        return self.algorithm.lower() == ED25519_ALGORITHM
+    def is_ml_dsa_87(self) -> bool:
+        """Whether this key is an ML-DSA-87 key, compared case-insensitively."""
+        return self.algorithm.lower() == ML_DSA_87_ALGORITHM
 
     @property
     def is_retired(self) -> bool:
@@ -171,3 +171,31 @@ class SigningKey:
         and whatever hands these out is due a fresh checkout.
         """
         return self.status.lower() == RETIRED_STATUS
+
+    @property
+    def is_live(self) -> bool:
+        """Whether this key may verify a **live** signature: a signed validation reply.
+
+        An allowlist, not the negation of :attr:`is_retired`: ``status`` must be
+        exactly ``"active"`` and ``retired`` unset. An unknown, missing or
+        differently cased status is not live, so a status the server adds later
+        never widens what a reply may be signed with. Licence files, machine
+        files and offline proofs ignore this and accept every key in the set.
+        A key pinned with :meth:`ml_dsa_87` is live unless it was given
+        ``status=RETIRED_STATUS``.
+        """
+        return self.status == ACTIVE_STATUS and self.retired is None
+
+
+def _decode_public_key(public_key: str) -> bytes | None:
+    """Decode a published key to its SPKI DER, or ``None`` if it is not an ML-DSA-87 SPKI.
+
+    ``UnsupportedBackendError`` is not caught: a backend that cannot load any
+    ML-DSA-87 key would otherwise make every key look unusable.
+    """
+    try:
+        decoded = base64.b64decode(public_key, validate=True)
+        load_public_key(decoded)
+    except (binascii.Error, ValueError):
+        return None
+    return decoded

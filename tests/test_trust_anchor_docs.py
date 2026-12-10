@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 from tamga.checkout import key_set as key_set_module
-from tamga.checkout.key_set import SigningKeySet, UnknownSigningKeyError
+from tamga.checkout.key_set import SigningKeySet
+from tamga.checkout.license_file import LicenseFile
+from tamga.checkout.machine_file import MachineFile
 from tamga.client import AccountsClient
 
 ROOT = Path(__file__).parent.parent
@@ -49,11 +51,13 @@ def test_the_fetch_methods_say_vendor_backend_only() -> None:
         assert "vendor" in text
 
 
-def test_unknown_signing_key_error_no_longer_tells_clients_to_refetch() -> None:
-    text = _normalise(UnknownSigningKeyError.__doc__ or "")
+def test_the_key_set_verify_docs_never_tell_clients_to_merge_fetched_keys() -> None:
+    licence = _normalise(LicenseFile.verify_with_key_set.__doc__ or "")
+    machine = _normalise(MachineFile.verify_with_key_set.__doc__ or "")
 
-    assert "update the application" in text
-    assert "Refetch the key set" not in text
+    assert "do not fetch a set at runtime and merge it in" in licence
+    assert "an installed app must not merge fetched keys" in machine
+    assert "Refetch the key set" not in licence + machine
 
 
 def test_the_readme_states_the_rule_and_the_checklist() -> None:

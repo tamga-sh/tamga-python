@@ -31,8 +31,8 @@ from tamga.models.policy import (
 from tamga.models.release import ReleaseResource
 from tamga.models.signing_key import (
     ACTIVE_STATUS,
-    ED25519_ALGORITHM,
-    ED25519_PUBLIC_KEY_LENGTH,
+    ML_DSA_87_ALGORITHM,
+    ML_DSA_87_PUBLIC_KEY_LENGTH,
     RETIRED_STATUS,
     SigningKey,
 )
@@ -41,9 +41,9 @@ from tamga.models.validation import ValidationCode, ValidationMeta, ValidationRe
 __all__ = [
     "ACTIVE_STATUS",
     "DEFAULT_HEARTBEAT_DURATION_SECONDS",
-    "ED25519_ALGORITHM",
-    "ED25519_PUBLIC_KEY_LENGTH",
+    "ML_DSA_87_ALGORITHM",
     "MACHINE_UNIQUENESS_STRATEGIES",
+    "ML_DSA_87_PUBLIC_KEY_LENGTH",
     "RETIRED_STATUS",
     "ArtifactResource",
     "CheckInInterval",

@@ -1,7 +1,7 @@
-"""Offline proof v2: challenge with a fresh nonce online, verify the proof later or elsewhere.
+"""Offline proof (v3.): challenge with a fresh nonce online, verify the proof later or elsewhere.
 
 `generate_offline_proof` needs a privileged token (a licence key gets 403), so it runs in your
-backend. The proof it returns is Ed25519-signed and bound to:
+backend. The proof it returns is ML-DSA-87 signed and bound to:
 
 - the time it was issued (`iat`), so `max_age` can refuse an old one;
 - the licence, its policy and its product, and the licence's `suspended` flag;
@@ -10,11 +10,11 @@ backend. The proof it returns is Ed25519-signed and bound to:
   `{"checked_at": "startup"}` makes every proof replayable.
 
 The verifier's key set is compiled into the verifying application (never fetched at run time).
-The older v1x0 proof (`proof.verify(rsa_key)`) has no time or licence binding and is deprecated.
+The older v1x0 and v2. proofs are no longer accepted; this needs Tamga API 0.6.0 or later.
 
 Run:
     TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_MACHINE_ID=... TAMGA_FINGERPRINT=... \
-        TAMGA_PRODUCT_ID=... TAMGA_TOKEN=tok-... TAMGA_ED25519_PUBLIC_KEY_B64=... \
+        TAMGA_PRODUCT_ID=... TAMGA_TOKEN=tok-... TAMGA_ML_DSA_87_PUBLIC_KEY_B64=... \
         python examples/offline_proof.py
 """
 
@@ -27,7 +27,7 @@ from uuid import UUID
 
 from tamga import TamgaClient, TamgaConfig
 from tamga.checkout import SigningKeySet
-from tamga.proof import verify_offline_proof_v2
+from tamga.proof import verify_offline_proof_v3
 from tamga.transport import BearerAuth
 
 MAX_PROOF_AGE_SECONDS = 300
@@ -41,7 +41,7 @@ def main() -> None:
     product_id = UUID(os.environ["TAMGA_PRODUCT_ID"])
 
     # Compiled into the verifying application; keep retired keys in the list.
-    key_set = SigningKeySet.from_public_keys([os.environ["TAMGA_ED25519_PUBLIC_KEY_B64"]])
+    key_set = SigningKeySet.from_public_keys([os.environ["TAMGA_ML_DSA_87_PUBLIC_KEY_B64"]])
 
     config = TamgaConfig(
         account_id=account_id, host=host, default_auth=BearerAuth(os.environ["TAMGA_TOKEN"])
@@ -50,12 +50,9 @@ def main() -> None:
         challenge = {"nonce": secrets.token_urlsafe(24)}
         proof = client.machines.generate_offline_proof(machine_id, dataset=challenge)
 
-    if proof.proof_v2 is None:
-        raise SystemExit("this server predates proof v2; refusing the unbound v1x0 proof")
-
     # Verification needs no network access.
-    verified = verify_offline_proof_v2(
-        proof.proof_v2,
+    verified = verify_offline_proof_v3(
+        proof.raw,
         key_set,
         account_id=UUID(account_id),
         machine_id=machine_id,

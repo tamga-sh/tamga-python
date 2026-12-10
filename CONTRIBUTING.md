@@ -31,7 +31,8 @@ uv run ruff format .
 
 Write the test in the same task as the implementation, not after. Fixtures live in
 `tests/conftest.py` (mock-transport HTTP client via `httpx.MockTransport`, throwaway
-Ed25519/RSA/ECDSA keypairs) — reuse these rather than hand-rolling new ones per test file.
+ML-DSA-87 keypairs via `tests/ml_dsa_support.py`) — reuse these rather than hand-rolling new ones
+per test file.
 
 Golden-byte/known-answer tests matter more than structural-equality tests for the crypto paths —
 e.g. the offline-proof payload test asserts an exact expected byte string, and the HKDF

@@ -1,54 +1,75 @@
-r"""Signed validation responses: an RFC 9421 subset, Ed25519 only (contract A5).
+r"""Signed validation responses: an RFC 9421 subset, ML-DSA-87 only (contract A5).
 
 Without this, anything between the SDK and the server — a rogue host, a
 TLS-intercepting proxy, an edited ``hosts`` file — can answer ``valid: true`` to
 every validation. With ``TamgaConfig.response_signing`` set, the three
 validation endpoints (``validate-key``, ``validate`` by id, quick-validate) are
-asked to sign their reply, and the SDK refuses any reply that does not verify.
+asked to sign their reply with ``Tamga-Accept-Signature: algorithm="ml-dsa-87";
+nonce="<nonce>"``, and the SDK refuses any reply that does not verify.
 
-**Wire form** the server emits. The reply to a request that **had a body** (POST
-``validate-key``, POST ``validate``) is the 5-component form::
+**Wire form.** A signed 2xx reply keeps its status and ``Content-Type`` but its
+body is replaced by a JSON:API document that has only ``meta``::
 
-    Content-Digest: sha-256=:<std-base64(SHA-256(response body))>:
-    Signature-Input: sig1=("@status" "content-digest" "@method";req "@path";req
-        "content-digest";req);created=<unix>;keyid="<kid>";alg="ed25519";nonce="<nonce>"
-    Signature: sig1=:<std-base64(64-byte signature)>:
+    {"meta":{"signed":{
+      "body": "<std-base64(the endpoint's original response body)>",
+      "content_digest": "sha-512=:<std-base64(SHA-512(original body))>:",
+      "signature_input": "sig1=(...);created=<unix>;keyid=\"<kid>\";alg=...;nonce=...",
+      "signature": "sig1=:<std-base64(4627-byte ML-DSA-87 signature)>:"
+    }}}
 
-(``Signature-Input`` is one line on the wire.) The reply to a request **without**
-a body (GET quick-validate) is the 4-component form: the same without the final
-``"content-digest";req``. The signature is over lines joined by ``\n`` (no
-trailing newline): ``"@status"``, ``"content-digest"``, ``"@method";req``,
-``"@path";req``, then — 5-component form only — ``"content-digest";req``, and
-finally ``"@signature-params"`` (everything after ``sig1=`` in
-``Signature-Input``).
+There are no signature headers: a 4627-byte signature is about 6.2 KB of base64,
+more than a reverse proxy's default response-header buffer. The three last values
+are the RFC 9421 ``Content-Digest``, ``Signature-Input`` and ``Signature`` field
+values. The reply to a request that **had a body** (POST ``validate-key``, POST
+``validate``) uses the 5-component form; the reply to a request **without** one
+(GET quick-validate) uses the 4-component form, which lacks the final
+``"content-digest";req``. The signature is pure ML-DSA-87 under the context string
+``tamga/validation-response/v1`` over lines joined by ``\n`` (no trailing
+newline): ``"@status"``, ``"content-digest"``, ``"@method";req``, ``"@path";req``,
+then — 5-component form only — ``"content-digest";req``, and finally
+``"@signature-params"`` (everything after ``sig1=`` in ``signature_input``).
 
 **Request-body binding.** ``"content-digest";req`` is the digest of the request
-body *exactly as sent*. It never appears in a response header and is **never
-read from the response**: the SDK serialises the body once, hashes those bytes
-and sends the same bytes, so the signature covers the request the server
-received. Without it a hostile relay could strip ``scope.fingerprint`` /
-``entitlements`` / ``user`` / ``environment`` and forward the server's signed
-VALID of the unscoped call. Request bodies are never compressed.
+body *exactly as sent*, recomputed here and never read from the reply: the SDK
+serialises the body once, hashes those bytes and sends the same bytes, so the
+signature covers the request the server received. Without it a hostile relay
+could strip ``scope.fingerprint`` / ``entitlements`` / ``user`` / ``environment``
+and forward the server's signed VALID of the unscoped call. Request bodies are
+never compressed; response compression is fine, because the signature is inside
+the (transparently decompressed) body.
 
 **Verification order** — any failure is
-:class:`~tamga.errors.ResponseSignatureInvalidError`, and the response is never
-returned: the form (5-component iff a body was sent, 4-component iff none was; a
-4-component reply to a request with a body is a downgrade and fails) and the
-strict header shape; the nonce is the one this request sent; the response body's
-digest matches; the signature base is rebuilt from the SDK's own request (method,
-path cut at its first ``/v1/``, recomputed request digest) and the signature
-verifies under the key set (the key named by ``keyid`` is tried first, then the
-others); and ``|created - ts| <= 60`` s where ``ts`` is ``meta.ts``, or the
-top-level ``ts`` of quick-validate's flat reply. The local clock is never used.
+:class:`~tamga.errors.ResponseSignatureInvalidError`, and neither the envelope
+nor the inner body is ever returned:
+
+1. the body is exactly ``{"meta":{"signed":{"body","content_digest",
+   "signature_input","signature"}}}`` (four strings, no other member at any
+   level, no duplicated key) and ``body`` is padded standard base64;
+2. ``signature_input`` fully matches the form chosen by what *we* sent
+   (5-component iff the request had a body); the other form is a downgrade;
+3. the nonce is the one this request sent;
+4. ``content_digest`` equals SHA-512 over the decoded body;
+5. the signature base is rebuilt from the SDK's own request (status received,
+   method, path cut at its first ``/v1/``, recomputed request digest);
+6. ``signature`` is ``sig1=:<base64>:`` of exactly 4627 bytes and verifies under
+   **the key whose ``kid`` equals ``keyid`` only** — never every key in the set,
+   which would let a verdict signed with a retired or leaked key pass forever —
+   and that key is live (``SigningKey.is_live``: status exactly ``"active"``
+   and no ``retired`` value; anything else, an unknown status included, is
+   refused): a reply is always signed with the active key (retired keys still
+   verify files and proofs, which may predate a rotation);
+7. ``|created - ts| <= 60`` s where ``ts`` is ``meta.ts``, or the top-level
+   ``ts`` of quick-validate's flat reply. The local clock is never used.
+
+On success the caller gets the decoded inner body, exactly what the endpoint
+would have sent unsigned.
 
 **Trust anchor.** The key set must be compiled into your build. A set fetched
 from ``/signing-keys`` at runtime defeats the point: whoever can answer your
 validation requests can answer that one too.
 
-**``require`` applies to 2xx replies only.** The server guarantees a signature
-only on 2xx replies of these three endpoints, and an error reply is not a verdict
-— it raises its own :class:`~tamga.errors.TamgaError`. A non-2xx reply that *does*
-carry signature headers is still verified.
+**Only 2xx replies are signed.** An error reply is not a verdict — it raises its
+own :class:`~tamga.errors.TamgaError` — and the server never signs one.
 """
 
 from __future__ import annotations
@@ -56,7 +77,6 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import re
 import secrets
 from collections.abc import Callable
@@ -64,20 +84,24 @@ from dataclasses import dataclass
 
 import httpx
 
+from tamga._strict_json import DuplicateKeyError, loads_strict
 from tamga.checkout.key_set import SigningKeySet
 from tamga.checkout.license_file import parse_rfc3339_to_unix
-from tamga.crypto.ed25519 import verify as ed25519_verify
+from tamga.crypto.ml_dsa import SIGNATURE_LENGTH, VALIDATION_RESPONSE_CONTEXT
+from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 from tamga.errors import ResponseSignatureInvalidError, ResponseSignatureMissingError
 
 NONCE_BYTES = 24
 """CSPRNG bytes per nonce; base64url without padding makes 32 characters."""
 
 CREATED_TOLERANCE_SECONDS = 60
-"""Largest accepted ``|created - meta.ts|``."""
+"""Largest accepted ``|created - ts|``."""
 
 _ACCEPT_HEADER = "Tamga-Accept-Signature"
+# `[0-9]`, never `\d`: Python's `\d` also matches non-ASCII digits.
 _PARAMS_TAIL = (
-    r';created=(\d{1,12});keyid="([0-9a-f]{16})";alg="ed25519";nonce="([A-Za-z0-9_-]{16,64})"'
+    r';created=([0-9]{1,12});keyid="([0-9a-f]{16})"'
+    r';alg="ml-dsa-87";nonce="([A-Za-z0-9_-]{16,64})"'
 )
 _SIGNATURE_INPUT_4 = re.compile(
     r'sig1=\("@status" "content-digest" "@method";req "@path";req\)' + _PARAMS_TAIL
@@ -86,8 +110,11 @@ _SIGNATURE_INPUT_5 = re.compile(
     r'sig1=\("@status" "content-digest" "@method";req "@path";req "content-digest";req\)'
     + _PARAMS_TAIL
 )
-_SIGNATURE = re.compile(r"sig1=:([A-Za-z0-9+/]{86}==):")
+_SIGNATURE = re.compile(r"sig1=:([A-Za-z0-9+/]+={0,2}):")
+_ENVELOPE_MEMBERS = frozenset({"body", "content_digest", "signature_input", "signature"})
 _VALIDATION_SUFFIXES = ("/actions/validate", "/actions/validate-key")
+# Recomputed by httpx from the new content; a stale value would be wrong.
+_DROPPED_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
 
 
 def new_nonce() -> str:
@@ -102,9 +129,9 @@ class ResponseSigning:
     Attributes:
         key_set: The keys a reply may be signed by — compiled into your build.
             See the module docstring on the trust anchor.
-        require: ``True`` refuses an unsigned reply
+        require: ``True`` refuses a 2xx reply that is not a signed envelope
             (:class:`~tamga.errors.ResponseSignatureMissingError`), which is what
-            defeats an attacker who simply strips the headers. ``False`` lets an
+            defeats an attacker who simply strips the signature. ``False`` lets an
             unsigned reply through unverified (a server that predates signing),
             while still refusing one that is signed *wrongly*.
         nonce_factory: Supplies each request's nonce. ``None`` uses
@@ -127,7 +154,7 @@ def is_validation_path(path: str) -> bool:
 
 def accept_header_value(nonce: str) -> str:
     """The ``Tamga-Accept-Signature`` header value for ``nonce``."""
-    return f'algorithm="ed25519"; nonce="{nonce}"'
+    return f'algorithm="ml-dsa-87"; nonce="{nonce}"'
 
 
 def accept_header_name() -> str:
@@ -168,8 +195,67 @@ def _body_timestamp(body: object) -> int | None:
 
 
 def request_digest(body: bytes) -> str:
-    """``sha-256=:<std-base64>:`` over the exact request body bytes."""
-    return "sha-256=:" + base64.b64encode(hashlib.sha256(body).digest()).decode("ascii") + ":"
+    """``sha-512=:<std-base64>:`` over the exact body bytes (the ``Content-Digest`` form)."""
+    return "sha-512=:" + base64.b64encode(hashlib.sha512(body).digest()).decode("ascii") + ":"
+
+
+def _load_strict(content: bytes) -> object:
+    """Parse JSON strictly (see ``tamga._strict_json``). ``None`` if unparsable.
+
+    A duplicated key is not "unparsable": it raises ``DuplicateKeyError``, which
+    each caller turns into its own verdict.
+    """
+    try:
+        return loads_strict(content)
+    except DuplicateKeyError:
+        raise
+    # ValueError also covers JSONDecodeError, UnicodeDecodeError and the int
+    # string-conversion limit a number with thousands of digits trips.
+    except (ValueError, RecursionError):
+        return None
+
+
+def _is_envelope_shaped(body: object) -> bool:
+    """Whether a reply claims to be a signed envelope (``meta.signed`` is present)."""
+    if not isinstance(body, dict):
+        return False
+    meta = body.get("meta")
+    return isinstance(meta, dict) and "signed" in meta
+
+
+def _open_envelope(body: object) -> tuple[bytes, str, str, str] | None:
+    """Take a strictly shaped envelope apart: ``(inner body, digest, input, signature)``."""
+    if not isinstance(body, dict) or set(body) != {"meta"}:
+        return None
+    meta = body["meta"]
+    if not isinstance(meta, dict) or set(meta) != {"signed"}:
+        return None
+    signed = meta["signed"]
+    if not isinstance(signed, dict) or set(signed) != _ENVELOPE_MEMBERS:
+        return None
+    if not all(isinstance(signed[member], str) for member in _ENVELOPE_MEMBERS):
+        return None
+    try:
+        inner = base64.b64decode(signed["body"], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return inner, signed["content_digest"], signed["signature_input"], signed["signature"]
+
+
+def _with_body(response: httpx.Response, content: bytes) -> httpx.Response:
+    """A copy of ``response`` whose body is ``content``, the verified inner body."""
+    headers = [
+        (name, value)
+        for name, value in response.headers.multi_items()
+        if name.lower() not in _DROPPED_HEADERS
+    ]
+    return httpx.Response(
+        status_code=response.status_code,
+        headers=headers,
+        content=content,
+        request=response.request,
+        extensions=response.extensions,
+    )
 
 
 def verify_response(
@@ -177,8 +263,8 @@ def verify_response(
     signing: ResponseSigning,
     nonce: str,
     request_body: bytes | None,
-) -> None:
-    """Verify a signed validation reply, or raise.
+) -> httpx.Response:
+    """Verify a signed validation reply and return it with the verified inner body.
 
     Args:
         response: The reply, with ``response.request`` set (as ``httpx`` does).
@@ -188,54 +274,56 @@ def verify_response(
             / empty when it had none. Chooses the expected form and feeds the
             ``"content-digest";req`` line; never read from the response.
 
+    Returns:
+        For a verified envelope, a response whose body is the decoded inner body
+        (what the endpoint would have sent unsigned). A non-2xx reply, and an
+        unsigned 2xx reply while ``require`` is off, are returned unchanged.
+
     Raises:
-        ResponseSignatureMissingError: No signature header at all, ``require`` is
-            set and the reply is a 2xx.
+        ResponseSignatureMissingError: A 2xx reply is not a signed envelope and
+            ``require`` is set.
         ResponseSignatureInvalidError: Any verification step failed.
     """
-    success = 200 <= response.status_code < 300
-    signature_input = response.headers.get("Signature-Input")
-    signature = response.headers.get("Signature")
-    digest = response.headers.get("Content-Digest")
+    if not 200 <= response.status_code < 300:
+        return response
 
-    if signature_input is None and signature is None and digest is None:
-        if signing.require and success:
+    try:
+        wire = _load_strict(response.content)
+    except DuplicateKeyError:
+        raise _invalid(response, "envelope shape") from None
+
+    if not _is_envelope_shaped(wire):
+        if signing.require:
             raise ResponseSignatureMissingError(
                 status=response.status_code,
                 code="RESPONSE_SIGNATURE_MISSING",
                 detail="the validation response carried no signature and signing is required",
             )
-        return
-    if signature_input is None or signature is None or digest is None:
-        raise _invalid(response, "incomplete signature headers")
+        return response
 
-    # The server never content-codes a signed reply, and the digest covers the bytes on the
-    # wire. httpx would transparently decode a gzip/deflate body, so the bytes hashed would
-    # not be the bytes signed: a coded reply cannot be authentic.
-    coding = response.headers.get("Content-Encoding")
-    if coding is not None and coding.strip().lower() not in ("", "identity"):
-        raise _invalid(response, "content-coding on a signed reply")
+    # 1. The strict envelope.
+    opened = _open_envelope(wire)
+    if opened is None:
+        raise _invalid(response, "envelope shape")
+    inner, digest, signature_input, signature = opened
 
-    # 1. Form, chosen by what we sent — never by what the reply claims.
+    # 2. Form, chosen by what we sent — never by what the reply claims.
     pattern = _SIGNATURE_INPUT_5 if request_body else _SIGNATURE_INPUT_4
     input_match = pattern.fullmatch(signature_input)
     if input_match is None:
-        raise _invalid(response, "Signature-Input form")
-    signature_match = _SIGNATURE.fullmatch(signature)
-    if signature_match is None:
-        raise _invalid(response, "Signature shape")
+        raise _invalid(response, "form")
     created = int(input_match.group(1))
     key_id = input_match.group(2)
 
-    # 2. The nonce is this request's.
+    # 3. The nonce is this request's.
     if input_match.group(3) != nonce:
         raise _invalid(response, "nonce")
 
-    # 3. The response digest covers the body we hold.
-    if digest != request_digest(response.content):
+    # 4. The digest covers the body we were handed.
+    if digest != request_digest(inner):
         raise _invalid(response, "content digest")
 
-    # 4. Rebuild the signature base from our own request data only.
+    # 5. Rebuild the signature base from our own request data only.
     path = _requested_path(response)
     if path is None:
         raise _invalid(response, "requested path")
@@ -250,33 +338,37 @@ def verify_response(
     lines.append(f'"@signature-params": {signature_input[len("sig1=") :]}')
     message = "\n".join(lines).encode("utf-8")
 
-    # 5. Signature: the key named by `keyid` first, then the rest.
+    # 6. Signature, under the key `keyid` names and no other.
+    signature_match = _SIGNATURE.fullmatch(signature)
+    if signature_match is None:
+        raise _invalid(response, "signature shape")
     try:
         signature_bytes = base64.b64decode(signature_match.group(1), validate=True)
     except (binascii.Error, ValueError):
-        raise _invalid(response, "Signature encoding") from None
-    ordered = sorted(
-        signing.key_set.usable_keys, key=lambda key: key_id not in (key.kid, key.computed_kid)
-    )
-    verified = False
-    for key in ordered:
-        public_key = key.public_key_bytes
-        if public_key is not None and ed25519_verify(public_key, message, signature_bytes):
-            verified = True
-            break
-    if not verified:
+        raise _invalid(response, "signature encoding") from None
+    if len(signature_bytes) != SIGNATURE_LENGTH:
+        raise _invalid(response, "signature length")
+    # A reply is live, so it is always signed with the active key. Retired keys
+    # stay valid for licence files, machine files and offline proofs, which may
+    # predate a rotation, but never for a reply. An allowlist: see `is_live`.
+    key = signing.key_set.find(key_id)
+    public_key = key.public_key_bytes if key is not None and key.is_ml_dsa_87 else None
+    if key is None or public_key is None:
+        raise _invalid(response, "unknown keyid")
+    if not key.is_live:
+        raise _invalid(response, "keyid names a key that is not active (retired or unknown status)")
+    if not ml_dsa_verify(public_key, message, signature_bytes, context=VALIDATION_RESPONSE_CONTEXT):
         raise _invalid(response, "signature")
 
-    # 6. The signed `created` is close to the signed `ts` (`meta.ts`, or quick-validate's
-    # top-level `ts`). An error envelope has none, so only a 2xx must carry one.
+    # 7. The signed `created` is close to the signed `ts`.
     try:
-        body = json.loads(response.content)
-    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        body = _load_strict(inner)
+    except DuplicateKeyError:
         body = None
     ts = _body_timestamp(body)
     if ts is None:
-        if success:
-            raise _invalid(response, "no timestamp in the reply")
-        return
+        raise _invalid(response, "no timestamp in the reply")
     if abs(created - ts) > CREATED_TOLERANCE_SECONDS:
         raise _invalid(response, "created is not close to ts")
+
+    return _with_body(response, inner)

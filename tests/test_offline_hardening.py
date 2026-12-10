@@ -16,7 +16,6 @@ from uuid import UUID
 
 import pytest
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from tamga.checkout import (
@@ -45,7 +44,9 @@ from tamga.checkout.license_file import PEM_HEADER as LIC_HEADER
 from tamga.checkout.machine_file import PEM_FOOTER as MACH_FOOTER
 from tamga.checkout.machine_file import PEM_HEADER as MACH_HEADER
 from tamga.crypto.hkdf import derive_license_file_key, derive_machine_file_key
+from tamga.errors import SchemeNotSupportedError
 from tamga.models.policy import LicenseScheme
+from tests.ml_dsa_support import MlDsaPrivate, generate_ml_dsa
 
 NOW = 1_800_000_000
 LICENSE_ID = "018f2f3a-0000-7000-8000-0000000000b1"
@@ -69,7 +70,7 @@ def _license_payload(
     attrs: dict[str, Any] = {
         "key": LICENSE_KEY,
         "status": "ACTIVE",
-        "scheme": "ED25519_SIGN",
+        "scheme": "ML_DSA_87_SIGN",
         "product_id": PRODUCT,
         "policy_id": POLICY,
         "owner_id": OWNER,
@@ -122,41 +123,41 @@ def _pem(header: str, footer: str, enc: str, sig: bytes, alg: str) -> str:
     return f"{header}\n{body}\n{footer}"
 
 
-def _lic(private: ed25519.Ed25519PrivateKey, payload: dict[str, Any], *, encrypted: bool) -> str:
+def _lic(private: MlDsaPrivate, payload: dict[str, Any], *, encrypted: bool) -> str:
     raw = json.dumps(payload).encode()
     if encrypted:
         nonce = os.urandom(12)
         raw = nonce + AESGCM(derive_license_file_key(LICENSE_KEY)).encrypt(nonce, raw, None)
     enc = base64.b64encode(raw).decode()
     alg = ALG_ENCRYPTED if encrypted else ALG_PLAIN
-    return _pem(LIC_HEADER, LIC_FOOTER, enc, private.sign(enc.encode()), alg)
+    return _pem(LIC_HEADER, LIC_FOOTER, enc, private.sign_license_file(enc.encode()), alg)
 
 
-def _mach(private: ed25519.Ed25519PrivateKey, payload: dict[str, Any], *, encrypted: bool) -> str:
+def _mach(private: MlDsaPrivate, payload: dict[str, Any], *, encrypted: bool) -> str:
     raw = json.dumps(payload).encode()
     if encrypted:
         nonce = os.urandom(12)
         sealed = AESGCM(derive_machine_file_key(LICENSE_KEY, FINGERPRINT)).encrypt(nonce, raw, None)
         enc = f"{base64.b64encode(nonce).decode()}.{base64.b64encode(sealed).decode()}"
-        alg = "aes-256-gcm+ed25519+v2"
+        alg = "aes-256-gcm+ml-dsa-87"
     else:
         enc = base64.b64encode(raw).decode()
-        alg = "base64+ed25519+v2"
-    return _pem(MACH_HEADER, MACH_FOOTER, enc, private.sign(enc.encode()), alg)
+        alg = "base64+ml-dsa-87"
+    return _pem(MACH_HEADER, MACH_FOOTER, enc, private.sign_machine_file(enc.encode()), alg)
 
 
 @pytest.fixture
-def private() -> ed25519.Ed25519PrivateKey:
-    return ed25519.Ed25519PrivateKey.generate()
+def private() -> MlDsaPrivate:
+    return generate_ml_dsa()[0]
 
 
 @pytest.fixture
-def public(private: ed25519.Ed25519PrivateKey) -> bytes:
-    return private.public_key().public_bytes_raw()
+def public(private: MlDsaPrivate) -> bytes:
+    return private.public().spki_der()
 
 
 def _verify_lic(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
     payload: dict[str, Any],
     *,
     encrypted: bool = False,
@@ -166,7 +167,7 @@ def _verify_lic(
 ) -> Any:
     cert = _lic(private, payload, encrypted=encrypted)
     return LicenseFile.parse(cert).verify(
-        private.public_key().public_bytes_raw(), license_key, now, options=options
+        private.public().spki_der(), license_key, now, options=options
     )
 
 
@@ -174,7 +175,7 @@ def _verify_lic(
 
 
 def test_verified_license_exposes_every_signed_id_and_limit(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     lic = _verify_lic(private, _license_payload())
 
@@ -194,7 +195,7 @@ def test_verified_license_exposes_every_signed_id_and_limit(
 
 
 def test_verified_license_keeps_the_raw_signed_payload(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload()
     payload["data"]["attributes"]["a_future_signed_field"] = {"x": 1}
@@ -206,7 +207,7 @@ def test_verified_license_keeps_the_raw_signed_payload(
 
 
 def test_entitlements_are_none_when_an_older_server_omitted_them(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload()
     del payload["data"]["attributes"]["entitlements"]
@@ -216,7 +217,7 @@ def test_entitlements_are_none_when_an_older_server_omitted_them(
 
 @pytest.mark.parametrize("missing", ["product_id", "policy_id"])
 def test_a_license_file_without_its_signed_ids_is_a_payload_error(
-    private: ed25519.Ed25519PrivateKey, missing: str
+    private: MlDsaPrivate, missing: str
 ) -> None:
     payload = _license_payload()
     del payload["data"]["attributes"][missing]
@@ -226,14 +227,14 @@ def test_a_license_file_without_its_signed_ids_is_a_payload_error(
 
 
 def test_verified_machine_exposes_ids_and_raw_payload(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _machine_payload()
     cert = _mach(private, payload, encrypted=False)
 
     machine = MachineFile.parse(cert).verify(
-        private.public_key().public_bytes_raw(),
-        LicenseScheme.ED25519_SIGN,
+        private.public().spki_der(),
+        LicenseScheme.ML_DSA_87_SIGN,
         fingerprint=FINGERPRINT,
         now=NOW,
     )
@@ -249,26 +250,26 @@ def test_verified_machine_exposes_ids_and_raw_payload(
 @pytest.mark.parametrize("missing", ["license_id", "policy_id"])
 @pytest.mark.parametrize("entry", ["verify", "verify_with_claims", "verify_with_key_set"])
 def test_every_stand_alone_machine_verify_requires_the_signed_ids(
-    private: ed25519.Ed25519PrivateKey, missing: str, entry: str
+    private: MlDsaPrivate, missing: str, entry: str
 ) -> None:
     # TODO-MACH-IDS resolved: `license_id` and `policy_id` are required on every verified
     # .mach at every entry point. Absent is a payload error, never a pass.
     payload = _machine_payload()
     del payload["data"]["attributes"][missing]
     machine_file = MachineFile.parse(_mach(private, payload, encrypted=False))
-    public = private.public_key().public_bytes_raw()
+    public = private.public().spki_der()
     key_set = SigningKeySet.from_public_keys([base64.b64encode(public).decode()])
 
     with pytest.raises(ValueError, match=f"{missing}.*missing"):
         if entry == "verify_with_key_set":
-            machine_file.verify_with_key_set(key_set, LicenseScheme.ED25519_SIGN, now=NOW)
+            machine_file.verify_with_key_set(key_set, LicenseScheme.ML_DSA_87_SIGN, now=NOW)
         else:
-            getattr(machine_file, entry)(public, LicenseScheme.ED25519_SIGN, now=NOW)
+            getattr(machine_file, entry)(public, LicenseScheme.ML_DSA_87_SIGN, now=NOW)
 
 
 @pytest.mark.parametrize("missing", ["license_id", "policy_id"])
 def test_an_encrypted_machine_file_without_the_ids_is_refused_too(
-    private: ed25519.Ed25519PrivateKey, missing: str
+    private: MlDsaPrivate, missing: str
 ) -> None:
     payload = _machine_payload()
     del payload["data"]["attributes"][missing]
@@ -276,8 +277,8 @@ def test_an_encrypted_machine_file_without_the_ids_is_refused_too(
 
     with pytest.raises(ValueError, match=missing):
         MachineFile.parse(cert).verify(
-            private.public_key().public_bytes_raw(),
-            LicenseScheme.ED25519_SIGN,
+            private.public().spki_der(),
+            LicenseScheme.ML_DSA_87_SIGN,
             license_key=LICENSE_KEY,
             fingerprint=FINGERPRINT,
             now=NOW,
@@ -292,7 +293,7 @@ def test_an_encrypted_machine_file_without_the_ids_is_refused_too(
     ],
 )
 def test_an_expectation_makes_the_matching_machine_id_required(
-    private: ed25519.Ed25519PrivateKey, missing: str, options: MachineVerifyOptions
+    private: MlDsaPrivate, missing: str, options: MachineVerifyOptions
 ) -> None:
     payload = _machine_payload()
     del payload["data"]["attributes"][missing]
@@ -300,8 +301,8 @@ def test_an_expectation_makes_the_matching_machine_id_required(
 
     with pytest.raises(ValueError, match=f"{missing}.*missing"):
         MachineFile.parse(cert).verify(
-            private.public_key().public_bytes_raw(),
-            LicenseScheme.ED25519_SIGN,
+            private.public().spki_der(),
+            LicenseScheme.ML_DSA_87_SIGN,
             now=NOW,
             options=options,
         )
@@ -309,23 +310,21 @@ def test_an_expectation_makes_the_matching_machine_id_required(
 
 @pytest.mark.parametrize("field", ["license_id", "policy_id"])
 def test_a_malformed_machine_id_is_always_a_payload_error(
-    private: ed25519.Ed25519PrivateKey, field: str
+    private: MlDsaPrivate, field: str
 ) -> None:
     payload = _machine_payload(attributes={field: "not-a-uuid"})
     cert = _mach(private, payload, encrypted=False)
 
     with pytest.raises(ValueError, match=field):
         MachineFile.parse(cert).verify(
-            private.public_key().public_bytes_raw(), LicenseScheme.ED25519_SIGN, now=NOW
+            private.public().spki_der(), LicenseScheme.ML_DSA_87_SIGN, now=NOW
         )
 
 
 @pytest.mark.parametrize("missing", ["license_id", "policy_id"])
-def test_the_pair_helper_requires_the_machine_ids(
-    private: ed25519.Ed25519PrivateKey, missing: str
-) -> None:
+def test_the_pair_helper_requires_the_machine_ids(private: MlDsaPrivate, missing: str) -> None:
     key_set = SigningKeySet.from_public_keys(
-        [base64.b64encode(private.public_key().public_bytes_raw()).decode()]
+        [base64.b64encode(private.public().spki_der()).decode()]
     )
     mach = _machine_payload()
     del mach["data"]["attributes"][missing]
@@ -334,8 +333,8 @@ def test_the_pair_helper_requires_the_machine_ids(
         _pair(private, key_set, mach=mach)
 
 
-def test_the_key_set_result_exposes_the_raw_payload(private: ed25519.Ed25519PrivateKey) -> None:
-    pk = base64.b64encode(private.public_key().public_bytes_raw()).decode()
+def test_the_key_set_result_exposes_the_raw_payload(private: MlDsaPrivate) -> None:
+    pk = base64.b64encode(private.public().spki_der()).decode()
     payload = _license_payload()
     cert = _lic(private, payload, encrypted=False)
 
@@ -346,7 +345,7 @@ def test_the_key_set_result_exposes_the_raw_payload(private: ed25519.Ed25519Priv
     assert verified.raw_payload == payload
 
 
-def test_a_resource_repr_never_prints_the_license_key(private: ed25519.Ed25519PrivateKey) -> None:
+def test_a_resource_repr_never_prints_the_license_key(private: MlDsaPrivate) -> None:
     lic = _verify_lic(private, _license_payload())
 
     assert LICENSE_KEY not in repr(lic)
@@ -354,7 +353,7 @@ def test_a_resource_repr_never_prints_the_license_key(private: ed25519.Ed25519Pr
 
 
 def test_the_certificate_repr_does_not_print_the_enc_payload(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     # A plain file's `enc` is base64 of a payload that contains the licence key.
     cert = _lic(private, _license_payload(), encrypted=False)
@@ -367,7 +366,7 @@ def test_the_certificate_repr_does_not_print_the_enc_payload(
 # ----------------------------------------------------------------------------- B3
 
 
-def test_expected_product_id_passes_and_fails(private: ed25519.Ed25519PrivateKey) -> None:
+def test_expected_product_id_passes_and_fails(private: MlDsaPrivate) -> None:
     _verify_lic(
         private, _license_payload(), options=LicenseVerifyOptions(expected_product_id=PRODUCT)
     )
@@ -388,7 +387,7 @@ def test_expected_product_id_passes_and_fails(private: ed25519.Ed25519PrivateKey
     assert PRODUCT not in str(caught.value)  # an error before the payload is trusted stays terse
 
 
-def test_expected_policy_ids_passes_and_fails(private: ed25519.Ed25519PrivateKey) -> None:
+def test_expected_policy_ids_passes_and_fails(private: MlDsaPrivate) -> None:
     _verify_lic(
         private, _license_payload(), options=LicenseVerifyOptions(expected_policy_ids=[POLICY])
     )
@@ -403,7 +402,7 @@ def test_expected_policy_ids_passes_and_fails(private: ed25519.Ed25519PrivateKey
 
 
 def test_require_encrypted_passes_for_encrypted_and_fails_for_plain(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     opts = LicenseVerifyOptions(require_encrypted=True)
     _verify_lic(private, _license_payload(), encrypted=True, options=opts)
@@ -414,7 +413,7 @@ def test_require_encrypted_passes_for_encrypted_and_fails_for_plain(
 
 
 def test_require_expiry_passes_with_exp_and_fails_without(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     opts = LicenseVerifyOptions(require_expiry=True)
     _verify_lic(private, _license_payload(exp=NOW + 100), options=opts)
@@ -424,12 +423,12 @@ def test_require_expiry_passes_with_exp_and_fails_without(
     assert caught.value.code == "EXPIRY_REQUIRED"
 
 
-def test_a_file_without_exp_is_accepted_by_default(private: ed25519.Ed25519PrivateKey) -> None:
+def test_a_file_without_exp_is_accepted_by_default(private: MlDsaPrivate) -> None:
     _verify_lic(private, _license_payload(exp=None))
 
 
 def test_suspended_license_is_refused_and_the_error_carries_the_verified_license(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload(attributes={"suspended": True})
 
@@ -443,7 +442,7 @@ def test_suspended_license_is_refused_and_the_error_carries_the_verified_license
 
 
 def test_expired_license_is_refused_and_the_error_carries_the_verified_license(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload(attributes={"expiry": "2026-01-01T00:00:00.000Z"})
 
@@ -456,7 +455,7 @@ def test_expired_license_is_refused_and_the_error_carries_the_verified_license(
 
 
 def test_license_expiry_has_a_sixty_second_skew_tolerance(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     # 2030-01-01T00:00:00Z
     expiry_ts = 1_893_456_000
@@ -468,7 +467,7 @@ def test_license_expiry_has_a_sixty_second_skew_tolerance(
 
 
 def test_license_state_is_not_enforced_when_the_caller_opts_out(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload(attributes={"suspended": True, "expiry": "2020-01-01T00:00:00Z"})
 
@@ -477,20 +476,18 @@ def test_license_state_is_not_enforced_when_the_caller_opts_out(
     assert lic.attributes["suspended"] is True
 
 
-def test_a_null_expiry_never_expires_the_license(private: ed25519.Ed25519PrivateKey) -> None:
+def test_a_null_expiry_never_expires_the_license(private: MlDsaPrivate) -> None:
     _verify_lic(private, _license_payload(attributes={"expiry": None}))
 
 
 @pytest.mark.parametrize("bad", ["not a date", 12345])
-def test_a_malformed_expiry_is_a_payload_error(
-    private: ed25519.Ed25519PrivateKey, bad: object
-) -> None:
+def test_a_malformed_expiry_is_a_payload_error(private: MlDsaPrivate, bad: object) -> None:
     with pytest.raises(ValueError, match="expiry"):
         _verify_lic(private, _license_payload(attributes={"expiry": bad}))
 
 
 def test_required_entitlements_pass_and_report_what_is_missing(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     _verify_lic(
         private,
@@ -509,7 +506,7 @@ def test_required_entitlements_pass_and_report_what_is_missing(
 
 
 def test_required_entitlements_fail_closed_when_the_list_is_absent(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload()
     del payload["data"]["attributes"]["entitlements"]
@@ -520,7 +517,7 @@ def test_required_entitlements_fail_closed_when_the_list_is_absent(
 
 
 def test_a_plain_license_with_the_wrong_key_is_refused(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(LicenseKeyMismatch) as caught:
         _verify_lic(private, _license_payload(), license_key="SOME-OTHER-KEY")
@@ -531,19 +528,19 @@ def test_a_plain_license_with_the_wrong_key_is_refused(
 
 
 def test_a_plain_license_with_no_key_supplied_skips_the_key_compare(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     _verify_lic(private, _license_payload(), license_key=None)
 
 
 def test_a_plain_license_whose_embedded_key_is_null_skips_the_key_compare(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     _verify_lic(private, _license_payload(attributes={"key": None}), license_key="anything")
 
 
 def test_an_issued_in_the_future_license_is_not_yet_valid(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(FileNotYetValid) as caught:
         _verify_lic(private, _license_payload(iat=NOW + 61))
@@ -553,7 +550,7 @@ def test_an_issued_in_the_future_license_is_not_yet_valid(
 
 
 def test_the_file_exp_error_now_carries_the_verified_license_and_claims(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(LicenseFileExpired) as caught:
         _verify_lic(private, _license_payload(exp=NOW - 1000))
@@ -562,7 +559,7 @@ def test_the_file_exp_error_now_carries_the_verified_license_and_claims(
     assert caught.value.claims.exp == NOW - 1000
 
 
-def test_checks_run_in_the_documented_order(private: ed25519.Ed25519PrivateKey) -> None:
+def test_checks_run_in_the_documented_order(private: MlDsaPrivate) -> None:
     """Encryption (2), key compare (5), product/policy (6), exp (7), state (8)."""
     payload = _license_payload(
         exp=NOW - 1000, attributes={"suspended": True, "product_id": OTHER_PRODUCT}
@@ -584,9 +581,9 @@ def test_checks_run_in_the_documented_order(private: ed25519.Ed25519PrivateKey) 
         _verify_lic(private, payload, options=opts)
 
 
-def test_a_bad_signature_is_reported_before_any_option(private: ed25519.Ed25519PrivateKey) -> None:
+def test_a_bad_signature_is_reported_before_any_option(private: MlDsaPrivate) -> None:
     cert = _lic(private, _license_payload(), encrypted=False)
-    other = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    other = generate_ml_dsa()[0].public().spki_der()
 
     with pytest.raises(InvalidSignature):
         LicenseFile.parse(cert).verify(
@@ -598,7 +595,7 @@ def test_a_bad_signature_is_reported_before_any_option(private: ed25519.Ed25519P
 
 
 def _verify_mach(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
     payload: dict[str, Any],
     *,
     encrypted: bool = False,
@@ -608,8 +605,8 @@ def _verify_mach(
 ) -> Any:
     cert = _mach(private, payload, encrypted=encrypted)
     return MachineFile.parse(cert).verify(
-        private.public_key().public_bytes_raw(),
-        LicenseScheme.ED25519_SIGN,
+        private.public().spki_der(),
+        LicenseScheme.ML_DSA_87_SIGN,
         license_key=LICENSE_KEY if encrypted else None,
         fingerprint=fingerprint,
         now=now,
@@ -618,7 +615,7 @@ def _verify_mach(
 
 
 def test_a_plain_machine_file_checked_with_another_fingerprint_is_refused(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     with pytest.raises(FingerprintMismatch) as caught:
         _verify_mach(private, _machine_payload(), fingerprint="FP-B")
@@ -628,20 +625,20 @@ def test_a_plain_machine_file_checked_with_another_fingerprint_is_refused(
 
 
 def test_a_plain_machine_file_without_a_supplied_fingerprint_skips_the_compare(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     _verify_mach(private, _machine_payload(), fingerprint=None)
 
 
 def test_an_encrypted_machine_file_also_compares_the_fingerprint(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     machine = _verify_mach(private, _machine_payload(), encrypted=True)
 
     assert machine.fingerprint == FINGERPRINT
 
 
-def test_machine_require_encrypted(private: ed25519.Ed25519PrivateKey) -> None:
+def test_machine_require_encrypted(private: MlDsaPrivate) -> None:
     opts = MachineVerifyOptions(require_encrypted=True)
     _verify_mach(private, _machine_payload(), encrypted=True, options=opts)
 
@@ -649,7 +646,7 @@ def test_machine_require_encrypted(private: ed25519.Ed25519PrivateKey) -> None:
         _verify_mach(private, _machine_payload(), options=opts)
 
 
-def test_machine_require_expiry(private: ed25519.Ed25519PrivateKey) -> None:
+def test_machine_require_expiry(private: MlDsaPrivate) -> None:
     opts = MachineVerifyOptions(require_expiry=True)
     _verify_mach(private, _machine_payload(), options=opts)
 
@@ -657,7 +654,7 @@ def test_machine_require_expiry(private: ed25519.Ed25519PrivateKey) -> None:
         _verify_mach(private, _machine_payload(exp=None), options=opts)
 
 
-def test_machine_expected_license_and_policy(private: ed25519.Ed25519PrivateKey) -> None:
+def test_machine_expected_license_and_policy(private: MlDsaPrivate) -> None:
     _verify_mach(
         private,
         _machine_payload(),
@@ -679,7 +676,7 @@ def test_machine_expected_license_and_policy(private: ed25519.Ed25519PrivateKey)
         )
 
 
-def test_machine_iat_in_the_future_is_not_yet_valid(private: ed25519.Ed25519PrivateKey) -> None:
+def test_machine_iat_in_the_future_is_not_yet_valid(private: MlDsaPrivate) -> None:
     with pytest.raises(FileNotYetValid):
         _verify_mach(private, _machine_payload(iat=NOW + 120))
 
@@ -688,14 +685,12 @@ def test_machine_iat_in_the_future_is_not_yet_valid(private: ed25519.Ed25519Priv
 
 
 @pytest.fixture
-def key_set(private: ed25519.Ed25519PrivateKey) -> SigningKeySet:
-    return SigningKeySet.from_public_keys(
-        [base64.b64encode(private.public_key().public_bytes_raw()).decode()]
-    )
+def key_set(private: MlDsaPrivate) -> SigningKeySet:
+    return SigningKeySet.from_public_keys([base64.b64encode(private.public().spki_der()).decode()])
 
 
 def _pair(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
     key_set: SigningKeySet,
     *,
     lic: dict[str, Any] | None = None,
@@ -717,7 +712,7 @@ def _pair(
 
 
 def test_the_pair_helper_verifies_both_files_and_returns_both(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     opts = LicenseVerifyOptions(
         expected_product_id=PRODUCT, require_encrypted=True, require_expiry=True
@@ -731,7 +726,7 @@ def test_the_pair_helper_verifies_both_files_and_returns_both(
 
 
 def test_the_pair_helper_refuses_a_machine_file_of_another_license(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     mach = _machine_payload(attributes={"license_id": "018f2f3a-0000-7000-8000-0000000000b2"})
 
@@ -740,7 +735,7 @@ def test_the_pair_helper_refuses_a_machine_file_of_another_license(
 
 
 def test_the_pair_helper_refuses_a_machine_file_of_another_policy(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     mach = _machine_payload(attributes={"policy_id": OTHER_POLICY})
 
@@ -749,7 +744,7 @@ def test_the_pair_helper_refuses_a_machine_file_of_another_policy(
 
 
 def test_the_pair_helper_refuses_another_fingerprint(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     # Plain machine file, so the compare (not the decrypt key) is what refuses it.
     with pytest.raises(FingerprintMismatch):
@@ -757,7 +752,7 @@ def test_the_pair_helper_refuses_another_fingerprint(
 
 
 def test_the_pair_helper_requires_both_files_encrypted_when_asked(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     opts = LicenseVerifyOptions(require_encrypted=True)
 
@@ -768,16 +763,42 @@ def test_the_pair_helper_requires_both_files_encrypted_when_asked(
 
 
 def test_the_pair_helper_applies_the_licence_options_to_the_licence(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+    private: MlDsaPrivate, key_set: SigningKeySet
 ) -> None:
     with pytest.raises(ProductMismatch):
         _pair(private, key_set, options=LicenseVerifyOptions(expected_product_id=OTHER_PRODUCT))
 
 
-def test_the_pair_helper_needs_a_recognised_scheme_on_the_signed_licence(
-    private: ed25519.Ed25519PrivateKey, key_set: SigningKeySet
+@pytest.mark.parametrize("scheme", [None, "ML_DSA_87_SIGN"])
+def test_the_pair_helper_accepts_a_null_or_ml_dsa_87_scheme_on_the_signed_licence(
+    private: MlDsaPrivate, key_set: SigningKeySet, scheme: str | None
 ) -> None:
-    lic = _license_payload(attributes={"scheme": None})
+    # A null scheme means ML_DSA_87_SIGN, the only value the server accepts.
+    lic = _license_payload(attributes={"scheme": scheme})
+
+    assert _pair(private, key_set, lic=lic).machine.machine.fingerprint == FINGERPRINT
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    ["ED25519_SIGN", "RSA_2048_PKCS1_SIGN", "ECDSA_P256_SIGN", "ECDSA_P384_SIGN", "SOMETHING_NEW"],
+)
+def test_the_pair_helper_refuses_any_other_scheme_without_a_value_error_from_the_enum(
+    private: MlDsaPrivate, key_set: SigningKeySet, scheme: str
+) -> None:
+    lic = _license_payload(attributes={"scheme": scheme})
+
+    with pytest.raises(SchemeNotSupportedError) as caught:
+        _pair(private, key_set, lic=lic)
+
+    assert caught.value.code == "SCHEME_NOT_SUPPORTED"
+
+
+@pytest.mark.parametrize("scheme", [7, True, ["ML_DSA_87_SIGN"]])
+def test_the_pair_helper_refuses_a_scheme_that_is_not_a_string(
+    private: MlDsaPrivate, key_set: SigningKeySet, scheme: object
+) -> None:
+    lic = _license_payload(attributes={"scheme": scheme})
 
     with pytest.raises(ValueError, match="scheme"):
         _pair(private, key_set, lic=lic)
@@ -792,7 +813,7 @@ def test_the_pair_helper_needs_a_recognised_scheme_on_the_signed_licence(
     ids=["file_exp_only", "suspended", "licence_expired"],
 )
 def test_an_expired_or_suspended_file_of_another_product_is_a_product_mismatch(
-    private: ed25519.Ed25519PrivateKey, attributes: dict[str, Any]
+    private: MlDsaPrivate, attributes: dict[str, Any]
 ) -> None:
     # Product/policy come before anything that carries the licence: a foreign licence must
     # never reach a grace-period handler as an "expired" or "suspended" error.
@@ -813,7 +834,7 @@ def test_an_expired_or_suspended_file_of_another_product_is_a_product_mismatch(
     ids=["file_exp_only", "suspended", "licence_expired"],
 )
 def test_an_expired_or_suspended_file_of_another_policy_is_a_policy_mismatch(
-    private: ed25519.Ed25519PrivateKey, attributes: dict[str, Any]
+    private: MlDsaPrivate, attributes: dict[str, Any]
 ) -> None:
     payload = _license_payload(exp=NOW - 1000, attributes=attributes)
 
@@ -824,7 +845,7 @@ def test_an_expired_or_suspended_file_of_another_policy_is_a_policy_mismatch(
 
 
 def test_the_matching_product_still_gets_the_carrying_errors(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     opts = LicenseVerifyOptions(expected_product_id=PRODUCT, expected_policy_ids=[POLICY])
 
@@ -839,7 +860,7 @@ def test_the_matching_product_still_gets_the_carrying_errors(
 
 
 def test_required_entitlements_are_exact_and_case_sensitive(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     payload = _license_payload(attributes={"entitlements": ["pro"]})
 
@@ -851,16 +872,16 @@ def test_required_entitlements_are_exact_and_case_sensitive(
 
 
 def test_a_deeply_nested_unauthenticated_payload_is_not_a_recursion_error(
-    private: ed25519.Ed25519PrivateKey,
+    private: MlDsaPrivate,
 ) -> None:
     # Read after every key failed, to pick between two error labels; it must stay a ValueError
     # family / InvalidSignature, never a RecursionError out of json.loads.
     from tamga.checkout.key_set import SigningKeySet
 
-    other = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    other = generate_ml_dsa()[0].public().spki_der()
     key_set = SigningKeySet.from_public_keys([base64.b64encode(other).decode()])
     enc = base64.b64encode(b"[" * 200_000 + b"]" * 200_000).decode()
-    cert = _pem(LIC_HEADER, LIC_FOOTER, enc, private.sign(enc.encode()), ALG_PLAIN)
+    cert = _pem(LIC_HEADER, LIC_FOOTER, enc, private.sign_license_file(enc.encode()), ALG_PLAIN)
 
     with pytest.raises((InvalidSignature, ValueError)):
         LicenseFile.parse(cert).verify_with_key_set(key_set, LICENSE_KEY, NOW)

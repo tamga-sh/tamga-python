@@ -36,18 +36,33 @@ class OverageStrategy(str, Enum):
 class LicenseScheme(str, Enum):
     """Key/checkout signing algorithm.
 
-    ``None``/unset on the wire means a legacy plain key string, unsigned.
+    ``ML_DSA_87_SIGN`` is the only scheme Tamga API 0.6.0 and later accepts; a
+    ``null``/unset ``scheme`` on the wire means the same thing.
+
+    **Lenient decode.** Any other wire value (a scheme an older server issued, or one
+    a newer server adds) becomes a member whose ``name`` is ``"UNKNOWN"`` and whose
+    ``value`` is the raw string, so reading a policy never raises on it. Test
+    ``is_known`` rather than ``is``, because every unrecognised string is its own
+    object. It is deliberately **not** mapped to ``None``, which means
+    ``ML_DSA_87_SIGN``.
     """
 
-    ED25519_SIGN = "ED25519_SIGN"
-    RSA_2048_PKCS1_SIGN = "RSA_2048_PKCS1_SIGN"
-    RSA_2048_PKCS1_PSS_SIGN = "RSA_2048_PKCS1_PSS_SIGN"
-    ECDSA_P256_SIGN = "ECDSA_P256_SIGN"
+    ML_DSA_87_SIGN = "ML_DSA_87_SIGN"
 
-    RSA_2048_JWT_RS256 = "RSA_2048_JWT_RS256"
-    """Explicitly rejected for machine checkout verification (422 SCHEME_NOT_SUPPORTED
-    server-side) — the SDK's scheme dispatcher must raise ``SchemeNotSupportedError``
-    rather than attempting to verify it."""
+    @classmethod
+    def _missing_(cls, value: object) -> LicenseScheme | None:
+        """Keep an unrecognised wire string instead of raising."""
+        if not isinstance(value, str):
+            return None
+        pseudo = str.__new__(cls, value)
+        pseudo._name_ = "UNKNOWN"
+        pseudo._value_ = value
+        return pseudo
+
+    @property
+    def is_known(self) -> bool:
+        """``False`` for a scheme this SDK version does not model."""
+        return self._name_ != "UNKNOWN"
 
 
 class HeartbeatCullStrategy(str, Enum):
@@ -278,7 +293,8 @@ class PolicyResource:
             (``daily``, not ``day``); the enum accepts either spelling and
             reports the adverbial one.
         require_check_in: Whether periodic check-in is required at all.
-        scheme: See ``LicenseScheme``.
+        scheme: See ``LicenseScheme``. ``None`` (a null wire value) means
+            ``ML_DSA_87_SIGN``; an unrecognised string is kept as an unknown member.
         expiration_strategy: One of ``EXPIRATION_STRATEGIES``.
             ``"RESTRICT_ACCESS"`` (default) denies access past expiry;
             ``"MAINTAIN_ACCESS"``/``"ALLOW_ACCESS"`` permit it;

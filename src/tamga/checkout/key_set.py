@@ -1,15 +1,20 @@
 """``SigningKeySet`` — the trusted keys an offline file is allowed to have been signed by.
 
-**The defect this closes.** Verifying against one embedded public key collapses
-two completely different outcomes into one error. A ``.lic`` or machine file
-signed last month, before the account rotated its signing key, is authentic and
-its license may well still be valid — but against the current key it fails with
-exactly the error a forgery produces. The caller cannot tell "my key set is
-stale" from "this file was tampered with", and the two call for opposite
-responses: ship an update (or, in a vendor backend, fetch the set), versus refuse the
-customer.
-Every signed file already names the key that signed it, in the ``kid`` claim
-``LicenseFileClaims`` has always parsed and nothing has ever used.
+**What a set adds over one key.** An account can rotate its signing key, and a
+``.lic`` or machine file signed before the rotation is still authentic. Against
+the single current key it fails; against the set of keys the account has held it
+verifies, and the result names the key it verified under (``key.is_retired``
+marks a file issued before the last rotation).
+
+**A file no trusted key verifies is reported as a signature failure, always.**
+The file's ``kid`` claim lives inside the signed (and possibly encrypted)
+payload, so when nothing verifies it is unauthenticated input. Decrypting or
+parsing it to pick a friendlier error ("signed by a key you do not hold") would
+let an attacker choose the verdict and would run the payload decoders on
+attacker-controlled bytes. :func:`_resolve_signing_key` therefore never reads
+it: the error is ``cryptography.exceptions.InvalidSignature``, and its message
+lists the ``kid`` of every key that was tried, so an operator can compare them
+with the account's published keys and spot a stale build.
 
 **Trust anchor: keys compiled into the build.** A key set fetched at runtime is
 only trustworthy in a backend the vendor controls. An application installed on a
@@ -32,45 +37,25 @@ gets ``403`` — and that client is precisely the one doing offline verification
 them into the binary at build time, from a build step that used a privileged
 token.
 
-**An empty set marks a pre-patch server, not a healthy steady state.** Before
-the API patch ``account_signing_keys`` was written only by ``rotate_ed25519``,
-so an account that had never rotated had no rows and the endpoint answered
-``{"data": []}``; the patched server publishes every account's key from
-creation and backfills existing accounts at startup. Pin the account's
-published key with ``SigningKey.ed25519(...)`` (see ``TamgaClient.accounts``), and
+**An empty set is not a healthy steady state.** Every account publishes its
+active ML-DSA-87 key from creation, so the endpoint never answers ``{"data": []}``
+for a current server; an empty result means a server that predates API 0.6.0
+or a key set that was never filled in. Pin the account's
+published key with ``SigningKey.ml_dsa_87(...)`` (see ``TamgaClient.accounts``), and
 verification works before and after any rotation.
 
-**Order of operations, and why it is this way round.** The obvious
-implementation reads the file's ``kid`` first and uses it to look a key up. That
-inverts the one rule the rest of this package is built on — verify the
-signature before interpreting anything inside ``enc`` (see
-``tamga.checkout.machine_file``'s module docstring: "never decode
-attacker-controlled bytes before authenticating them") — because the claim lives
-*inside* the signed, possibly encrypted payload. So :func:`_resolve_signing_key`
-does the opposite: every candidate key is tried against the signature first, and
-the happy path never touches the payload unverified. The claim is read only
-after every key has failed, at which point the file is already known not to be
-authentic under anything we hold and the only remaining question is which of two
-errors to report. Its value picks an error label and is used for nothing else —
-no ``LicenseResource`` or ``MachineResource`` is ever built from an unverified
-payload. The cost is at most one Ed25519 verification per key the account has
-ever held, which is microseconds each.
+**Order of operations.** Every candidate key is tried against the signature
+and nothing inside ``enc`` is touched until one of them passes, the rule the
+rest of this package is built on (see ``tamga.checkout.machine_file``'s module
+docstring: "never decode attacker-controlled bytes before authenticating
+them"). The cost is at most one ML-DSA-87 verification per key the account has
+ever held, which is well under a millisecond each.
 
-(``tamga-rust`` resolves by ``kid`` first instead. Both reach the same verdict
-on every file; this ordering is the one that holds this SDK's own stated
-invariant, and it additionally survives a server that ever mislabelled a key.)
-
-**Ed25519 only.** Every key the server publishes is Ed25519, and ``.lic`` files
-are always Ed25519-signed regardless of the license's own ``scheme``. A machine
-file signed under an RSA or ECDSA scheme cannot go through this path at all —
-its key is not published, is never rotated, and its ``kid`` claim names the
-account's *Ed25519* key rather than the key that signed it
-(``check_out_machine.rs:86-99`` picks the signing key by scheme;
-``:125-129`` computes the claim from ``account.ed25519_public_key``
-unconditionally). Those files raise :class:`SigningKeyNotApplicableError`; verify
-them with ``MachineFile.verify(public_key, scheme, ...)`` and the account's own
-key for that algorithm. Nothing is lost: ``rotate_ed25519`` rotates the Ed25519
-key alone, so no other scheme has a rotation to survive.
+**ML-DSA-87 only.** Every key the server publishes is an ML-DSA-87 key and every
+file it signs (licence files, machine files, offline proofs, signed responses) is
+signed with the account's one active key, so every ``kid`` names its signing key.
+Public keys are SubjectPublicKeyInfo DER (base64 on the wire), and a key that is
+not an ML-DSA-87 SPKI is never selected.
 """
 
 from __future__ import annotations
@@ -79,8 +64,7 @@ from collections.abc import Callable, Iterable, Iterator
 
 from cryptography.exceptions import InvalidSignature
 
-from tamga.crypto.ed25519 import UNBACKFILLED_ACCOUNT_KEY_ID
-from tamga.models.signing_key import ED25519_PUBLIC_KEY_LENGTH, SigningKey
+from tamga.models.signing_key import ML_DSA_87_PUBLIC_KEY_LENGTH, SigningKey
 
 
 class SigningKeyError(ValueError):
@@ -100,12 +84,12 @@ class NoUsableSigningKeyError(SigningKeyError):
     """The key set held nothing that could verify anything.
 
     It was empty, every entry was for another algorithm, or none of them decoded
-    as base64 of a 32-byte Ed25519 key. Raised **before** any signature check,
+    as base64 of an ML-DSA-87 SubjectPublicKeyInfo. Raised **before** any signature check,
     so it says nothing about the file — only about the set.
 
-    An empty set marks a pre-patch server — an account that had never rotated
-    before the patch; see the module docstring. Pin the account's published
-    key rather than treating it as a failure.
+    An empty set means the keys were never filled in, or a server that predates
+    API 0.6.0 (which publishes every account's key from creation). Pin the
+    account's published key rather than treating it as a failure.
 
     Attributes:
         available: The ``kid`` of every key that was present but unusable, in
@@ -118,125 +102,9 @@ class NoUsableSigningKeyError(SigningKeyError):
         detail = (
             "the key set was empty"
             if not self.available
-            else f"none of {list(self.available)} is a usable Ed25519 key"
+            else f"none of {list(self.available)} is a usable ML-DSA-87 key"
         )
-        super().__init__(f"no usable Ed25519 signing key was supplied ({detail})")
-
-
-class UnknownSigningKeyError(SigningKeyError):
-    """The file names a signing key the set does not hold.
-
-    **This is the case that is not a forgery**, and telling it apart from one is
-    the entire point of this module. The file says which key signed it and that
-    key is simply absent: a set fetched before the last rotation, a pinned key
-    that has since been superseded, or a key an operator deleted outright (which
-    is how a *compromised* key is retired, and which does invalidate every
-    legitimate file signed with it). In an installed application the remedy is to
-    update the application so its compiled-in key set holds the new key — do
-    **not** fetch a set at runtime and merge it in (see the module docstring).
-    Re-fetching is only appropriate in a vendor-controlled backend.
-
-    Never raised while the named key is present: a file whose ``kid`` matches a
-    key in the set and still fails verification raises
-    ``cryptography.exceptions.InvalidSignature`` exactly as it always did.
-
-    The ``kid`` is read from the payload **after** every known key has failed,
-    and is used only to choose between this error and ``InvalidSignature``. It
-    is unverified input and nothing else is derived from it.
-
-    Attributes:
-        kid: The ``kid`` the file claims, verbatim and unverified.
-        available: The ids of the usable keys that were tried.
-    """
-
-    def __init__(self, kid: str, available: Iterable[str], message: str | None = None) -> None:
-        """Initialize with the file's claimed key id and the ids that were tried.
-
-        Args:
-            kid: The ``kid`` the file claims.
-            available: The ids of the usable keys that were tried.
-            message: Overrides the default message. Only
-                :class:`SigningKeyNotPublishedError` passes one, because "not in
-                the key set" is true there but points support at the client's
-                key set, which is not the problem.
-        """
-        self.kid = kid
-        self.available: tuple[str, ...] = tuple(available)
-        super().__init__(
-            message
-            if message is not None
-            else (
-                f"the file is signed by key {kid!r}, which is not in the key set "
-                f"(had: {list(self.available)})"
-            )
-        )
-
-
-class SigningKeyNotPublishedError(UnknownSigningKeyError):
-    """The file was signed by an account that has published no signing key at all.
-
-    A distinguishable case rather than a generic unknown ``kid``, because the
-    remedy is a different one and no key set, fetched or pinned, will ever help. The
-    file's claim is exactly
-    :data:`tamga.crypto.ed25519.UNBACKFILLED_ACCOUNT_KEY_ID` — SHA-256 of the
-    empty string — which the server emits whenever ``account.ed25519_public_key``
-    is unset, since both checkout handlers build the claim as
-    ``key_id(account.ed25519_public_key.as_deref().unwrap_or_default())``.
-
-    So: the client's key set is not stale, and no key it could obtain would
-    verify this file — it is a **pre-patch** artifact, issued before the account
-    ever published a key. A fresh checkout is the fix: the patched server
-    publishes every account's key from creation, backfills existing accounts at
-    startup, and refuses check-out outright with ``422 SIGNING_KEY_MISSING``
-    (:class:`tamga.errors.SigningKeyMissingError`) rather than signing with
-    nothing. Subclasses :class:`UnknownSigningKeyError` so a caller that only
-    wants "not verifiable with the keys I have" still catches it with one
-    ``except``.
-    """
-
-    def __init__(self, kid: str, available: Iterable[str]) -> None:
-        """Initialize with the empty-key ``kid`` and the ids that were tried."""
-        super().__init__(
-            kid,
-            available,
-            message=(
-                f"the file names key {kid!r}, which is the id of the EMPTY key — the "
-                "signing account had no published Ed25519 public key when this file was "
-                "issued, so no key set can verify it. This predates the API patch; "
-                "refetching the key set will not help, but a fresh checkout will."
-            ),
-        )
-
-
-class SigningKeyNotApplicableError(SigningKeyError):
-    """This file's ``kid`` does not name the key that signed it, so no set can match it.
-
-    **A server property, not a client limitation**, and worth stating precisely
-    because the natural assumption is wrong. A machine file's signing key is
-    chosen by the license's ``scheme`` (``check_out_machine.rs:86-99``), while
-    its ``kid`` claim is computed from ``account.ed25519_public_key`` whatever
-    the scheme (``:125-129``). For an RSA- or ECDSA-signed machine file the claim
-    therefore names a key that had no part in the signature — and
-    ``/signing-keys`` publishes Ed25519 keys only in any case.
-
-    Verify those with ``MachineFile.verify(public_key, scheme, ...)`` and the
-    account's own key for that algorithm. Nothing is lost:
-    ``/actions/rotate-signing-key`` rotates the Ed25519 key alone, so there is no
-    rotation for those schemes to survive. License files are unaffected — they
-    are always Ed25519-signed, so their ``kid`` always names their signing key.
-
-    Attributes:
-        scheme: The offending scheme's wire value.
-    """
-
-    def __init__(self, scheme: str) -> None:
-        """Initialize with the scheme whose ``kid`` claim names a different key."""
-        self.scheme = scheme
-        super().__init__(
-            f"a {scheme} machine file's 'kid' claim names the account's Ed25519 key, "
-            "not the key that signed it, so it cannot be matched against a key set — "
-            "verify it with MachineFile.verify(public_key, scheme, ...) instead"
-        )
+        super().__init__(f"no usable ML-DSA-87 signing key was supplied ({detail})")
 
 
 class SigningKeySet:
@@ -259,7 +127,7 @@ class SigningKeySet:
 
         Lenient by design — see :meth:`from_public_keys` for the strict
         counterpart and why the two differ. Nothing is validated here: an entry
-        for a future non-Ed25519 algorithm, or one whose ``public_key`` does not
+        for another algorithm, or one whose ``public_key`` does not
         decode, is kept and simply never selected. This input is typically the
         server's whole key history, and one unusable row must not strand every
         file the account has already signed.
@@ -283,28 +151,28 @@ class SigningKeySet:
         **Strict, unlike the constructor**, and for the opposite reason: a key
         pinned into an application binary or a config file is hand-entered, so a
         typo must fail loudly at startup rather than silently produce a set that
-        reports every genuine file as signed by an unknown key.
+        fails every genuine file as a bad signature.
 
         Args:
-            public_keys: Standard base64 of the raw 32 bytes, exactly as the
-                server publishes each key.
+            public_keys: Standard base64 of the 2614-byte SPKI DER, exactly as
+                the server publishes each key.
 
         Returns:
             The key set.
 
         Raises:
-            ValueError: If any entry is not valid base64 of exactly 32 bytes.
+            ValueError: If any entry is not base64 of an ML-DSA-87 SPKI.
                 Reported with the offending entry's index, since the value
                 itself may be long and near-identical to its neighbours.
         """
         keys = []
         for index, public_key in enumerate(public_keys):
-            key = SigningKey.ed25519(public_key)
+            key = SigningKey.ml_dsa_87(public_key)
             if key.public_key_bytes is None:
                 raise ValueError(
-                    f"signing key at index {index} is not standard base64 of exactly "
-                    f"{ED25519_PUBLIC_KEY_LENGTH} bytes, so it cannot be an Ed25519 "
-                    "public key"
+                    f"signing key at index {index} is not standard base64 of a "
+                    f"{ML_DSA_87_PUBLIC_KEY_LENGTH}-byte ML-DSA-87 SubjectPublicKeyInfo, so it "
+                    "cannot be an ML-DSA-87 public key"
                 )
             keys.append(key)
         return cls(keys)
@@ -321,14 +189,14 @@ class SigningKeySet:
 
     @property
     def usable_keys(self) -> tuple[SigningKey, ...]:
-        """The keys that could actually verify an Ed25519 signature.
+        """The keys that could actually verify an ML-DSA-87 signature.
 
         Filters out entries for another algorithm and entries whose
-        ``public_key`` does not decode to 32 bytes. Compare ``len`` against
+        ``public_key`` is not an ML-DSA-87 SPKI. Compare ``len`` against
         ``len(self)`` to detect that something was dropped.
         """
         return tuple(
-            key for key in self._keys if key.is_ed25519 and key.public_key_bytes is not None
+            key for key in self._keys if key.is_ml_dsa_87 and key.public_key_bytes is not None
         )
 
     @property
@@ -359,6 +227,8 @@ class SigningKeySet:
         Returns:
             The key, or ``None``.
         """
+        if not kid:
+            return None
         for key in self._keys:
             if kid in (key.kid, key.computed_kid):
                 return key
@@ -390,21 +260,14 @@ class SigningKeySet:
 def _resolve_signing_key(
     key_set: SigningKeySet,
     verify: Callable[[bytes], bool],
-    unverified_kid: Callable[[], str | None],
 ) -> tuple[SigningKey, bytes]:
     """Pick the key an offline file was actually signed with, out of a trusted set.
-
-    See the module docstring for why the signature check runs before the ``kid``
-    is read rather than after.
 
     Args:
         key_set: The keys the caller trusts, in any order.
         verify: Runs the file's signature check against one candidate's decoded
             public key. Must not raise: ``alg``/scheme validation belongs before
             this call, not once per key.
-        unverified_kid: Reads the file's own ``kid`` claim without verifying it,
-            returning ``None`` if it cannot be read at all. Called at most once,
-            and only after every candidate has already failed.
 
     Returns:
         ``(key, public_key_bytes)`` — the key that verified and its already-decoded
@@ -412,14 +275,10 @@ def _resolve_signing_key(
         ``usable_keys`` has already excluded.
 
     Raises:
-        NoUsableSigningKeyError: If the set holds no usable Ed25519 key.
-        SigningKeyNotPublishedError: If nothing verified and the file names the
-            empty key — the signing account published no key at all.
-        UnknownSigningKeyError: If nothing verified and the file names a key the
-            set does not hold.
-        cryptography.exceptions.InvalidSignature: If nothing verified and the
-            file either names a key that *is* in the set, or carries no readable
-            ``kid`` at all. Both mean forged or corrupt, not rotated.
+        NoUsableSigningKeyError: If the set holds no usable ML-DSA-87 key.
+        cryptography.exceptions.InvalidSignature: If no key in the set verifies
+            the signature. The message lists the ``kid`` of every key tried; the
+            file's own unauthenticated ``kid`` claim is never read.
     """
     candidates = key_set.usable_keys
     if not candidates:
@@ -434,19 +293,7 @@ def _resolve_signing_key(
         if public_key_bytes is not None and verify(public_key_bytes):
             return candidate, public_key_bytes
 
-    available = tuple(candidate.kid for candidate in candidates)
-
-    # Nothing verified. Only now is the payload worth looking at, and only for
-    # the one field that separates the two failures.
-    claimed = unverified_kid()
-    if claimed is None:
-        raise InvalidSignature("signature verification failed against every key in the set")
-    if key_set.find(claimed) is not None:
-        # The key it names is right here and the signature still fails. That is
-        # tampering, not rotation.
-        raise InvalidSignature(
-            f"signature verification failed against key {claimed!r}, which is in the key set"
-        )
-    if claimed == UNBACKFILLED_ACCOUNT_KEY_ID:
-        raise SigningKeyNotPublishedError(claimed, available)
-    raise UnknownSigningKeyError(claimed, available)
+    tried = [candidate.kid for candidate in candidates]
+    raise InvalidSignature(
+        f"signature verification failed against every key in the set (tried: {tried})"
+    )

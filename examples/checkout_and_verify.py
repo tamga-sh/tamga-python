@@ -14,7 +14,7 @@ which `require_expiry=True` would refuse.
 
 Run:
     TAMGA_ACCOUNT_ID=... TAMGA_HOST=api.tamga.sh TAMGA_LICENSE_ID=... TAMGA_PRODUCT_ID=... \
-        TAMGA_LICENSE_KEY_STRING=... TAMGA_ED25519_PUBLIC_KEY_B64=... \
+        TAMGA_LICENSE_KEY_STRING=... TAMGA_ML_DSA_87_PUBLIC_KEY_B64=... \
         python examples/checkout_and_verify.py
 """
 
@@ -44,7 +44,7 @@ def main() -> None:
     license_key = os.environ["TAMGA_LICENSE_KEY_STRING"]
 
     # Compiled into your application. Keep retired keys in the list.
-    key_set = SigningKeySet.from_public_keys([os.environ["TAMGA_ED25519_PUBLIC_KEY_B64"]])
+    key_set = SigningKeySet.from_public_keys([os.environ["TAMGA_ML_DSA_87_PUBLIC_KEY_B64"]])
     options = LicenseVerifyOptions(
         expected_product_id=product_id,
         require_encrypted=True,

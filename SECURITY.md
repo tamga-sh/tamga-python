@@ -36,17 +36,52 @@ Both derivations still take the license key as `ikm`, so an encrypted file's con
 remains bounded by that key's entropy — HKDF removes the trivial cleartext-in-the-key problem,
 it does not add entropy that was never there.
 
-### 1b. Both offline file types must be format v2, and `exp` is enforced
+### 1b. Every signature is ML-DSA-87 under a context string the caller's API picks
+
+Every signature this SDK verifies is **ML-DSA-87** (FIPS 204, pure, hedged), the scheme Tamga API
+0.6.0 and later produce. It replaced an unreleased ECDSA P-384 draft because every elliptic curve
+falls to a quantum computer. Ed25519, ECDSA P-256/P-384 and every RSA scheme are removed, not
+deprecated: no code path, fallback or flag accepts them.
+
+Each signed format has its own FIPS 204 **context string**, so a signature made for one format
+never verifies as another:
+
+| Format | Context |
+|---|---|
+| licence file (`LicenseFile.verify*`) | `tamga/license-file/v1` |
+| machine file (`MachineFile.verify*`) | `tamga/machine-file/v1` |
+| offline proof (`verify_offline_proof_v3`) | `tamga/offline-proof/v3` |
+| signed validation response (`verify_response`) | `tamga/validation-response/v1` |
+
+**The context is never taken from the input.** The API the caller chose fixes it: `LicenseFile`
+always verifies under the licence-file context and `MachineFile` under the machine-file one. The
+certificate's `-----BEGIN ...-----` label lies outside the signed bytes, so it is only *checked*:
+`LicenseFile.parse` refuses anything but `LICENSE FILE`, `MachineFile.parse` anything but
+`MACHINE FILE`. A genuine machine file relabelled as a licence file passes that check and then
+fails the signature, because the licence verifier never uses the machine-file context
+(`tests/test_ml_dsa_vectors.py` pins both directions). The context is handed to
+`cryptography`'s `MLDSA87PublicKey.verify(signature, data, context)`, which encodes it as FIPS 204
+specifies (`0x00 ‖ len(ctx) ‖ ctx ‖ M`). Prepending the string to the message is a different
+signature and is never done; a platform without a context parameter cannot verify Tamga
+signatures at all. Passing any value other than the four contexts to
+`src/tamga/crypto/ml_dsa.py::verify` is a `ValueError`, not a `False` verdict.
 
 `src/tamga/checkout/license_file.py::LicenseFile.parse` accepts exactly two `alg` values —
-`base64+ed25519+v2` and `aes-256-gcm+ed25519+v2`. Anything else, including every v1-issued
-file, is rejected with a `ValueError`. **There is no fallback path**, so a caller holding a
-v1 `.lic` file must re-check-out against a v2 server.
+`base64+ml-dsa-87` and `aes-256-gcm+ml-dsa-87`. Anything else, including every value an older
+server issued, is rejected with a `ValueError`. **There is no fallback path**, so a caller holding
+a file from an older server must check out a fresh one. `alg` lies outside the signature (the
+context does not cover it either), so it is matched exactly (never by substring) *before* any
+verification, and it is never used to choose the algorithm: there is only one. A directly
+constructed file with an unknown `alg` is refused the same way at `verify` time, so it can never
+be read as "plain".
 
-The reason is not cosmetic. In v1 the requested `ttl`/`expiry` lived only in the JSON:API
-envelope *around* the certificate, never inside the signed bytes, so a 24-hour trial file
-stayed cryptographically valid forever — the holder simply kept (or redistributed) the raw
-certificate. v2 moves `iat`/`exp`/`jti`/`kid` inside the signature
+The public key must be a 2614-byte ML-DSA-87 SubjectPublicKeyInfo: the fixed 22-byte prefix
+`30820a32300b060960864801650304031303820a2100` followed by the 2592-byte raw key. Anything else
+(another algorithm, ML-DSA-65, a PEM wrapper, a wrong length) is refused. A signature must be
+exactly 4627 bytes (`src/tamga/crypto/ml_dsa.py`). ML-DSA signing is randomised, so the same
+message signs differently each time; the tests verify signatures and never compare their bytes.
+
+The signed `iat`/`exp`/`jti`/`kid` claims sit inside the signature
 (`src/tamga/checkout/license_file.py::LicenseFileClaims`), and
 `src/tamga/checkout/license_file.py::LicenseFile.verify` **enforces** `exp` via
 `_enforce_expiry` with a deliberately small 60-second clock-skew tolerance
@@ -56,13 +91,12 @@ server-supplied timestamp as `verify(..., now=...)` if you are defending against
 winding their clock back.
 
 Machine files are held to the same bar: `src/tamga/checkout/machine_file.py::MachineFile.parse`
-requires the same `+v2` marker on its own eight-value `alg` vocabulary
-(`{base64|aes-256-gcm}+{ed25519|ecdsa-p256|rsa-sha256|rsa-pss-sha256}+v2`), and
-`MachineFile.verify` enforces the same signed `meta.exp` through the same `_enforce_expiry` and
-the same `CLOCK_SKEW_TOLERANCE_SECONDS`, raising `MachineFileExpired` (a subclass of
-`LicenseFileExpired`). It takes the same `now=` trusted-timestamp argument for the same reason.
-A machine file whose `exp` claim is absent never expires — the server only writes `exp` when the
-checkout asked for a `ttl` — so an absent claim is not treated as an error.
+requires the same two `alg` values, and `MachineFile.verify` enforces the same signed `meta.exp`
+through the same `_enforce_expiry` and the same `CLOCK_SKEW_TOLERANCE_SECONDS`, raising
+`MachineFileExpired` (a subclass of `LicenseFileExpired`). It takes the same `now=`
+trusted-timestamp argument for the same reason. A machine file whose `exp` claim is absent never
+expires — the server only writes `exp` when the checkout asked for a `ttl` — so an absent claim
+is not treated as an error.
 
 An expired-but-authentic file raises `LicenseFileExpired`, deliberately distinct from a
 signature failure — see item 5.
@@ -106,27 +140,27 @@ and a caller written to that contract crashes instead of rejecting the file. No 
 the account's signing key can produce such a payload, so this is a robustness and error-contract
 property rather than an authentication one.
 
-### 2. Offline-proof signatures depend on byte-exact JSON serialization
+### 2. Offline proofs are `v3.` only, and the signature is checked before the payload is read
 
-`src/tamga/proof.py::build_proof_payload` must reproduce the server's exact serialized bytes
-(`{"account":...,"dataset":...,"machine":...}`, alphabetically key-ordered, `ensure_ascii=False`)
-for signature verification to succeed. This is a correctness requirement, not a cryptographic
-weakness, but it means a future change to this function's serialization (or a future change to
-the server's `serde_json` configuration) could silently break verification for legitimate,
-untampered proofs. See the module's docstring and `tests/test_offline_proof.py`'s golden-byte
-tests, which act as a drift canary.
+`src/tamga/proof.py::verify_offline_proof_v3` accepts exactly `v3.<base64url payload>.<base64url
+signature>`. Older proof formats (`v1x0`, `v2.`) are not accepted and have no fallback. The
+signature (exactly 4627 bytes, context `tamga/offline-proof/v3`) covers the ASCII bytes of the middle base64url segment, so it is
+verified over that segment *before* it is decoded or parsed as JSON; the key is chosen from the
+key set by signature. A proof no key verifies is an `InvalidSignature` listing the kids tried, and
+its payload is never decoded: the unverified `kid` claim does not choose the error. The SDK no
+longer rebuilds the signed bytes itself (the old `build_proof_payload` is gone), so there is no
+byte-exact JSON serialisation to drift out of step with the server.
 
-### 3. `RSA_2048_JWT_RS256` is explicitly rejected for machine-file verification
+### 3. Only `ML_DSA_87_SIGN` (or no scheme) is accepted for machine-file verification
 
-The server itself refuses to generate a machine file signed with this scheme
-(`422 SCHEME_NOT_SUPPORTED`). This SDK's
-`src/tamga/checkout/machine_file.py::MachineFile.verify` mirrors that rejection via a
-dedicated `SchemeNotSupportedError`, raised *before* any parsing or cryptographic operation is
-attempted — it never falls through to a different verifier. Do not attempt to bypass this by
-manually constructing a verification call with a different scheme than what the license actually
-declares; `scheme` must always come from an authenticated API response (the license's own
-`scheme` field), never from the certificate being verified itself (which is not covered by its
-own signature).
+The server has one signing scheme: a policy or licence `scheme` is `ML_DSA_87_SIGN` or null (null
+means the same), and anything else is `422 SCHEME_NOT_SUPPORTED`. This SDK's
+`src/tamga/checkout/machine_file.py::MachineFile.verify` mirrors that rejection via a dedicated
+`SchemeNotSupportedError`, raised *before* any parsing or cryptographic operation is attempted —
+it never falls through to a different verifier. `scheme` must come from an authenticated API
+response (the license's own `scheme` field), never from the certificate being verified itself
+(which is not covered by its own signature). Reading a policy never raises on a `scheme` string
+this SDK does not know; the unknown value is carried through and only refused when used.
 
 ### 4. Signature coverage is `enc`'s base64 string, not its decoded bytes
 
@@ -136,11 +170,31 @@ weakening of the signature scheme itself, but it is the single easiest thing to 
 when modifying this code (see `src/tamga/checkout/license_file.py`'s module docstring and the
 dedicated regression test guarding it).
 
+### 4a. Signed validation responses travel in the body and are verified against one key
+
+With `ResponseSigning` configured, validation requests carry
+`Tamga-Accept-Signature: algorithm="ml-dsa-87"; nonce="…"` and a 2xx reply must be the envelope
+`{"meta":{"signed":{"body","content_digest","signature_input","signature"}}}`
+(`src/tamga/response_signing.py::verify_response`). The envelope is parsed strictly: duplicate
+JSON keys, extra or missing members, non-string values and non-canonical base64 are all refused.
+The signature base is the RFC 9421 subset the API documents, with the response digest
+recomputed over the decoded inner body and the request digest recomputed from the bytes this SDK
+sent (never read from the reply). The signature is verified only against the key named by
+`keyid` under the context `tamga/validation-response/v1`; an unknown `keyid` is a failure, not a
+reason to try other keys. A `keyid` naming a key that is not live is a failure too. Liveness is an
+allowlist (`SigningKey.is_live`): `status` exactly `"active"` and no `retired` value, so an unknown,
+missing or differently cased status is not live. A reply is always signed with the active key,
+while licence files, machine files and offline proofs still verify under every key in the set
+because they may predate a rotation. The caller receives the decoded inner body, never the envelope. A
+signed reply that fails any check raises `ResponseSignatureInvalidError`, and a 2xx reply that is
+not an envelope raises `ResponseSignatureMissingError` when `require=True`. There is no fallback to
+an unsigned body, and no signature headers are read.
+
 ### 5. Verification failures are uniform *within* a step, not across all of them
 
 Inside signature verification, every failure mode collapses to one answer: a wrong key, a
 malformed key or signature, and a tampered message all make
-`src/tamga/crypto/ed25519.py::verify` (and its RSA/ECDSA siblings) return `False`, which the
+`src/tamga/crypto/ml_dsa.py::verify` return `False`, which the
 callers turn into a single `cryptography.exceptions.InvalidSignature`. No failure-mode-specific
 signal is exposed for an attacker to probe against.
 
@@ -159,7 +213,10 @@ to each:
 ## Dependency posture
 
 - `cryptography` (pyca) is the sole crypto dependency — it wraps OpenSSL/BoringSSL and covers
-  every primitive this SDK needs. No alternate/backup crypto library (`pynacl`,
+  every primitive this SDK needs. The floor is **`cryptography>=48`**: 48.0.0 is the first release
+  whose PyPI wheels can load an ML-DSA-87 key (47.0.0 added the `mldsa` module, with its
+  `context` argument, only for AWS-LC/BoringSSL builds; its OpenSSL wheels raise
+  `UnsupportedAlgorithm`). No alternate/backup crypto library (`pynacl`,
   `pycryptodome`, etc.) is used alongside it.
 - `httpx` is the sole HTTP dependency. No `requests`/`urllib3` calls exist anywhere in
   `src/tamga/`.

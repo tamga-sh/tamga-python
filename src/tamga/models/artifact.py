@@ -69,7 +69,7 @@ class ArtifactResource:
         arch: Target architecture string.
         signature: Detached signature over the artifact, as published. Not
             verified by this SDK — this is the release publisher's own
-            signature over the payload, unrelated to the Ed25519 signature on
+            signature over the payload, unrelated to the ML-DSA-87 signature on
             a ``.lic`` or machine file, and the key that would check it is not
             published by ``GET /signing-keys``.
         redirect_url: The short-lived presigned storage URL. **Absent on list

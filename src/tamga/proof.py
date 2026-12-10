@@ -1,44 +1,25 @@
-r"""Machine offline proof — air-gapped verification.
+r"""Machine offline proof v3 — air-gapped verification.
 
 A lighter-weight alternative to full machine checkout for periodic "prove
 this machine is still valid" pings in air-gapped environments.
-``POST /machines/{id}/actions/generate-offline-proof`` always signs with
-RSA-2048 PKCS#1 v1.5 / SHA-256, **regardless of the license's ``scheme``**
-(unlike checkout, there is no scheme dispatch here). Response:
-``meta.proof = "v1x0.<base64 signature>"``.
+``POST /machines/{id}/actions/generate-offline-proof`` returns
+``meta.proof`` as::
 
-⚠️ **Byte-exact serialization gotcha**: it is tempting to assume the signed
-bytes preserve the server source code's literal field order,
-``{"account":..., "machine":..., "dataset":...}``. They do not. The server
-builds the payload via ``serde_json::json!(...)``, and `serde_json::Map` is
-`BTreeMap`-backed
-(alphabetically sorted output at every nesting level) because neither the
-server nor the Rust SDK enables serde_json's `preserve_order` feature
-(confirmed: no `indexmap` next to `serde_json` in either `Cargo.lock`, and
-the Rust SDK carries a matching
-`payload_json_field_order_is_alphabetical_not_source_order` test, which this
-SDK's own test suite mirrors). So despite the server's source code literally
-writing ``{"account": ..., "machine": ..., "dataset": ...}``, the actual
-signed bytes are alphabetically ordered: ``{"account":...,"dataset":...,
-"machine":{"fingerprint":...,"id":...}}`` — note `dataset` before `machine`,
-and `fingerprint` before `id`. This module therefore builds the payload with
-``json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False)``,
-which — like `serde_json::Value`'s `BTreeMap` — canonicalizes to alphabetical
-order regardless of Python's (insertion-ordered) dict construction order.
-``ensure_ascii=False`` is required too: `json.dumps`'s default would
-``\uXXXX``-escape non-ASCII characters, which `serde_json` does not do — see
-`build_proof_payload`'s docstring for the full explanation and the non-ASCII
-regression test it points to.
+    v3.<b64url payload JSON>.<b64url 4627-byte ML-DSA-87 signature>
 
-**Prefer proof v2.** The server also returns ``meta.proof_v2``
-(``"v2.<b64url payload>.<b64url Ed25519 signature>"``), verified by
-:func:`verify_offline_proof_v2`. It binds the proof to a time (``iat``), to the
-licence and its product, and to a verifier-chosen ``dataset`` nonce, and the
-licence's ``suspended`` flag rides inside it. The v1x0 proof above has none of
-that: it is a signature over ``(account, machine, dataset)`` that stays valid
-forever and says nothing about the licence, so
-:meth:`ProofResult.verify` is **deprecated** — keep it only to read proofs from
-a server that predates ``proof_v2``.
+It is always signed with the account's ML-DSA-87 key (pure, under the context
+string ``tamga/offline-proof/v3``, so a licence-file, machine-file or
+validation-response signature never verifies as a proof). The signature
+covers the **ASCII bytes of the middle segment** (the base64url text, not the
+decoded JSON), so a verifier checks it before decoding or parsing anything.
+The proof binds the machine to a time (``iat``), to the licence and its product,
+and to a verifier-chosen ``dataset`` nonce, and the licence's ``suspended`` flag
+rides inside it. Verify it with :func:`verify_offline_proof_v3` or
+:meth:`ProofResult.verify`.
+
+The earlier ``v1x0`` (RSA) and ``v2.`` (Ed25519) proofs are gone: a server of API
+0.6.0 or later issues neither (``meta.proof_v2`` no longer exists), and neither
+verifies against the ML-DSA-87 key set. A ``v2.`` string is refused as malformed.
 """
 
 from __future__ import annotations
@@ -63,172 +44,24 @@ from tamga.checkout.errors import (
 )
 from tamga.checkout.key_set import SigningKeySet, _resolve_signing_key
 from tamga.checkout.license_file import CLOCK_SKEW_TOLERANCE_SECONDS, _reference_time
-from tamga.crypto.ed25519 import verify as ed25519_verify
-from tamga.crypto.rsa import verify_pkcs1v15
+from tamga.crypto.ml_dsa import OFFLINE_PROOF_CONTEXT, SIGNATURE_LENGTH
+from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 from tamga.models.signing_key import SigningKey
 
-PROOF_VERSION_PREFIX: str = "v1x0."
-"""Prefix on every ``meta.proof`` value, stripped before base64-decoding the signature."""
-
-
-def build_proof_payload(
-    account_id: UUID,
-    machine_id: UUID,
-    fingerprint: str,
-    dataset: dict[str, Any],
-) -> bytes:
-    r"""Build the exact byte sequence the server signs for an offline proof.
-
-    Must reproduce the server's ``serde_json::json!``-produced bytes for
-    ``{"account":{"id":...},"machine":{"id":...,"fingerprint":...},
-    "dataset":<dataset>}`` — which, because neither side enables
-    `serde_json`'s `preserve_order` feature, canonicalizes to **alphabetical
-    key order at every nesting level**, not the object's literal
-    construction order. Built here via ``json.dumps(...,
-    sort_keys=True, separators=(",", ":"), ensure_ascii=False)`` to match
-    that canonicalization regardless of Python dict insertion order — see
-    the module docstring's deviation note.
-
-    ⚠️ **``ensure_ascii=False`` is required, not optional** (security-review
-    finding, not just a style choice): ``json.dumps``'s default
-    ``ensure_ascii=True`` would ``\uXXXX``-escape every non-ASCII code
-    point, but ``serde_json`` emits raw UTF-8 bytes for non-ASCII characters
-    (only control characters, ``"``, and ``\`` are escaped). Since
-    ``dataset`` is arbitrary caller-supplied JSON, any dataset value
-    containing non-ASCII text would otherwise produce a byte sequence that
-    diverges from what the server actually signed, causing verification of
-    a legitimate, untampered proof to fail. See
-    ``test_build_proof_payload_matches_server_bytes_for_non_ascii_dataset``
-    in ``tests/test_offline_proof.py`` for the regression test.
-
-    Args:
-        account_id: Owning account UUID.
-        machine_id: The machine the proof is for.
-        fingerprint: The machine's fingerprint.
-        dataset: Arbitrary caller-supplied dataset (defaults to ``{}`` server-side).
-
-    Returns:
-        The exact UTF-8 byte sequence that was (or must be) signed.
-    """
-    payload = {
-        "account": {"id": str(account_id)},
-        "machine": {"id": str(machine_id), "fingerprint": fingerprint},
-        "dataset": dataset,
-    }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-
-
-@dataclass(frozen=True)
-class ProofResult:
-    """A parsed offline proof, holding enough to rebuild and verify the signed message.
-
-    Attributes:
-        raw: The raw ``"v1x0.<base64 sig>"`` string as returned by the server.
-        signature: The base64-decoded signature bytes (prefix already stripped).
-        account_id: Account UUID used to (re)build the signed payload.
-        machine_id: Machine UUID used to (re)build the signed payload.
-        fingerprint: Machine fingerprint used to (re)build the signed payload.
-        dataset: The dataset used to (re)build the signed payload.
-        proof_v2: The server's ``meta.proof_v2`` string, when it sent one
-            (``None`` from a server that predates it). Verify it with
-            :func:`verify_offline_proof_v2`.
-    """
-
-    raw: str
-    signature: bytes
-    account_id: UUID
-    machine_id: UUID
-    fingerprint: str
-    dataset: dict[str, Any]
-    proof_v2: str | None = None
-
-    @classmethod
-    def parse(
-        cls,
-        raw: str,
-        *,
-        account_id: UUID,
-        machine_id: UUID,
-        fingerprint: str,
-        dataset: dict[str, Any],
-        proof_v2: str | None = None,
-    ) -> ProofResult:
-        """Strip the ``v1x0.`` prefix and base64-decode the remainder.
-
-        Args:
-            raw: The raw ``meta.proof`` string.
-            account_id: Account UUID (not embedded in ``raw`` — supplied by the caller).
-            machine_id: Machine UUID (not embedded in ``raw`` — supplied by the caller).
-            fingerprint: Machine fingerprint (not embedded in ``raw`` — supplied by the caller).
-            dataset: The dataset that was sent in the generation request.
-            proof_v2: The ``meta.proof_v2`` string, if the server sent one.
-
-        Returns:
-            A parsed ``ProofResult``, not yet verified.
-
-        Raises:
-            ValueError: If ``raw`` doesn't start with ``PROOF_VERSION_PREFIX``
-                or the remainder isn't valid base64.
-        """
-        if not raw.startswith(PROOF_VERSION_PREFIX):
-            raise ValueError(
-                f"malformed proof: expected {PROOF_VERSION_PREFIX!r} prefix, got {raw[:10]!r}..."
-            )
-        sig_b64 = raw[len(PROOF_VERSION_PREFIX) :]
-        try:
-            signature = base64.b64decode(sig_b64, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("malformed proof: signature is not valid base64") from exc
-
-        return cls(
-            raw=raw,
-            signature=signature,
-            account_id=account_id,
-            machine_id=machine_id,
-            fingerprint=fingerprint,
-            dataset=dataset,
-            proof_v2=proof_v2,
-        )
-
-    def verify(self, public_key_pem_or_der: bytes) -> bool:
-        """Verify this proof's signature against a rebuilt byte-exact payload.
-
-        .. deprecated::
-            The v1x0 proof carries **no time and no licence or product
-            binding**: a proof generated once verifies forever, and it says
-            nothing about whether the licence is suspended or expired. Use
-            :func:`verify_offline_proof_v2` on :attr:`proof_v2` instead.
-
-        Rebuilds the signed message via ``build_proof_payload`` using this
-        instance's stored fields, then verifies with
-        ``tamga.crypto.rsa.verify_pkcs1v15``.
-
-        Args:
-            public_key_pem_or_der: The account's RSA-2048 public key.
-
-        Returns:
-            Whether the signature is valid for the rebuilt payload.
-        """
-        payload = build_proof_payload(
-            self.account_id, self.machine_id, self.fingerprint, self.dataset
-        )
-        return verify_pkcs1v15(public_key_pem_or_der, payload, self.signature)
-
+PROOF_VERSION_PREFIX: str = "v3."
+"""Prefix on every ``meta.proof`` value."""
 
 MAX_AGE_UNLIMITED: Literal["unlimited"] = "unlimited"
 """Pass as ``max_age`` to accept a proof of any age. Deliberately a word, never ``None``/``0``."""
 
-_PROOF_V2_PREFIX = "v2."
 _B64URL_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
 
 MaxAge = int | Literal["unlimited"]
 
 
 @dataclass(frozen=True)
-class VerifiedProofV2:
-    """An offline proof v2 whose signature and claims verified.
+class VerifiedProofV3:
+    """An offline proof v3 whose signature and claims verified.
 
     Attributes:
         payload: The whole signed payload as decoded JSON.
@@ -257,17 +90,25 @@ def _b64url_decode(segment: str, what: str) -> bytes:
         raise ValueError(f"malformed proof: {what} is not valid base64url") from exc
 
 
-def _split_proof_v2(proof: str) -> tuple[str, bytes]:
-    """Check the ``v2.<payload>.<signature>`` shape; return the middle segment and the signature."""
-    if not proof.startswith(_PROOF_V2_PREFIX):
-        raise ValueError("malformed proof: expected the 'v2.' prefix")
-    parts = proof[len(_PROOF_V2_PREFIX) :].split(".")
+def _split_proof_v3(proof: str) -> tuple[str, bytes]:
+    """Check the ``v3.<payload>.<signature>`` shape; return the middle segment and the signature."""
+    if not proof.startswith(PROOF_VERSION_PREFIX):
+        raise ValueError(
+            f"malformed proof: expected the {PROOF_VERSION_PREFIX!r} prefix "
+            "(v1x0 and v2 proofs were retired with API 0.6.0)"
+        )
+    parts = proof[len(PROOF_VERSION_PREFIX) :].split(".")
     if len(parts) != 2 or not all(parts):
-        raise ValueError("malformed proof: expected exactly 'v2.<payload>.<signature>'")
+        raise ValueError("malformed proof: expected exactly 'v3.<payload>.<signature>'")
     payload_segment, signature_segment = parts
     if not _B64URL_SEGMENT.fullmatch(payload_segment):
         raise ValueError("malformed proof: payload is not unpadded base64url")
-    return payload_segment, _b64url_decode(signature_segment, "signature")
+    signature = _b64url_decode(signature_segment, "signature")
+    if len(signature) != SIGNATURE_LENGTH:
+        raise ValueError(
+            f"malformed proof: the signature is {len(signature)} bytes, expected {SIGNATURE_LENGTH}"
+        )
+    return payload_segment, signature
 
 
 def _object(value: object, what: str) -> dict[str, Any]:
@@ -287,7 +128,7 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def verify_offline_proof_v2(
+def verify_offline_proof_v3(
     proof: str,
     key_set: SigningKeySet,
     *,
@@ -299,11 +140,13 @@ def verify_offline_proof_v2(
     product_id: UUID | str | None = None,
     dataset: Any = None,
     now: int | None = None,
-) -> VerifiedProofV2:
-    """Verify an offline proof v2 (``meta.proof_v2``).
+) -> VerifiedProofV3:
+    """Verify an offline proof v3 (``meta.proof``).
 
-    Steps, in order: format; Ed25519 signature over the **ASCII bytes of the
-    middle segment, before it is decoded**; decode and parse; ``v == 2``; the
+    Steps, in order: format (including a signature of exactly 4627 bytes); the
+    ML-DSA-87 signature (context ``tamga/offline-proof/v3``) over the **ASCII
+    bytes of the middle segment, before it is decoded**; decode and parse;
+    ``v == 3``; the
     signed account, machine and fingerprint equal the expected ones; optionally
     the signed licence and product do; a suspended licence; ``iat`` not in the
     future; ``iat`` not older than ``max_age``; optionally the signed ``dataset``
@@ -315,7 +158,7 @@ def verify_offline_proof_v2(
     valid for as long as anyone holds it.
 
     Args:
-        proof: The ``proof_v2`` string.
+        proof: The ``meta.proof`` string.
         key_set: Keys compiled into **your build**. See ``tamga.checkout.key_set``:
             a key set fetched at runtime is only trustworthy in a backend you
             control.
@@ -353,21 +196,21 @@ def verify_offline_proof_v2(
         )
     reference = _reference_time(now)
 
-    payload_segment, signature = _split_proof_v2(proof)
+    payload_segment, signature = _split_proof_v3(proof)
 
     # Signature first, over the segment's ASCII bytes: nothing is decoded or parsed
-    # until it is authenticated. The payload's own `kid` is read only after every
-    # key failed, to tell a stale key set from a forgery (see key_set.py).
+    # until it is authenticated, and a proof no key verifies is a signature failure
+    # without its payload ever being read (see key_set.py).
     message = payload_segment.encode("ascii")
 
     def verify(public_key: bytes) -> bool:
-        return ed25519_verify(public_key, message, signature)
+        return ml_dsa_verify(public_key, message, signature, context=OFFLINE_PROOF_CONTEXT)
 
-    key, _ = _resolve_signing_key(key_set, verify, lambda: _unverified_proof_kid(payload_segment))
+    key, _ = _resolve_signing_key(key_set, verify)
 
     payload = _object(_parse_json(_b64url_decode(payload_segment, "payload")), "payload")
-    if payload.get("v") != 2 or isinstance(payload.get("v"), bool):
-        raise ValueError("malformed proof: unsupported payload version (expected v == 2)")
+    if payload.get("v") != 3 or isinstance(payload.get("v"), bool):
+        raise ValueError("malformed proof: unsupported payload version (expected v == 3)")
 
     iat = payload.get("iat")
     if isinstance(iat, bool) or not isinstance(iat, int):
@@ -413,7 +256,7 @@ def verify_offline_proof_v2(
     if dataset is not None and _canonical(payload["dataset"]) != _canonical(dataset):
         raise ProofMismatch("the proof's dataset is not the expected one")
 
-    return VerifiedProofV2(
+    return VerifiedProofV3(
         payload=payload,
         iat=iat,
         kid=kid,
@@ -430,21 +273,101 @@ def _parse_json(raw: bytes) -> object:
         raise ValueError("malformed proof: payload is not valid JSON") from exc
 
 
-def _unverified_proof_kid(payload_segment: str) -> str | None:
-    """Read the claimed ``kid`` after every key has failed; ``None`` if unreadable."""
-    try:
-        payload = json.loads(_b64url_decode(payload_segment, "payload"))
-    except (ValueError, RecursionError):
-        return None
-    kid = payload.get("kid") if isinstance(payload, dict) else None
-    return kid if isinstance(kid, str) else None
+@dataclass(frozen=True)
+class ProofResult:
+    """An offline proof as ``generate_offline_proof`` returns it, not yet verified.
+
+    Attributes:
+        raw: The ``meta.proof`` string (``v3.<payload>.<signature>``).
+        account_id: Account UUID the proof is expected to be for.
+        machine_id: Machine UUID the proof is expected to be for.
+        fingerprint: Machine fingerprint the proof is expected to be bound to.
+        dataset: The dataset that was sent in the generation request.
+    """
+
+    raw: str
+    account_id: UUID
+    machine_id: UUID
+    fingerprint: str
+    dataset: dict[str, Any]
+
+    @classmethod
+    def parse(
+        cls,
+        raw: str,
+        *,
+        account_id: UUID,
+        machine_id: UUID,
+        fingerprint: str,
+        dataset: dict[str, Any],
+    ) -> ProofResult:
+        """Check the ``v3.`` shape and keep the expected identities beside it.
+
+        Args:
+            raw: The raw ``meta.proof`` string.
+            account_id: Account UUID (not trusted from ``raw`` — supplied by the caller).
+            machine_id: Machine UUID (likewise).
+            fingerprint: Machine fingerprint (likewise).
+            dataset: The dataset that was sent in the generation request.
+
+        Returns:
+            A parsed ``ProofResult``, not yet verified.
+
+        Raises:
+            ValueError: If ``raw`` is not shaped ``v3.<payload>.<4627-byte signature>``.
+        """
+        _split_proof_v3(raw)
+        return cls(
+            raw=raw,
+            account_id=account_id,
+            machine_id=machine_id,
+            fingerprint=fingerprint,
+            dataset=dataset,
+        )
+
+    def verify(
+        self,
+        key_set: SigningKeySet,
+        *,
+        max_age: MaxAge,
+        license_id: UUID | str | None = None,
+        product_id: UUID | str | None = None,
+        now: int | None = None,
+    ) -> VerifiedProofV3:
+        """Verify this proof with :func:`verify_offline_proof_v3`.
+
+        The account, machine, fingerprint and dataset are the ones this result
+        was built with. See that function for the checks and what they raise.
+
+        Args:
+            key_set: Keys compiled into **your build**.
+            max_age: Largest acceptable ``now - iat`` in seconds, or
+                :data:`MAX_AGE_UNLIMITED`.
+            license_id: If given, the licence the proof must be for.
+            product_id: If given, the product the proof must be for.
+            now: Trusted Unix time; defaults to the system clock.
+
+        Returns:
+            The verified proof.
+        """
+        return verify_offline_proof_v3(
+            self.raw,
+            key_set,
+            account_id=self.account_id,
+            machine_id=self.machine_id,
+            fingerprint=self.fingerprint,
+            max_age=max_age,
+            license_id=license_id,
+            product_id=product_id,
+            dataset=self.dataset,
+            now=now,
+        )
 
 
 __all__ = [
     "MAX_AGE_UNLIMITED",
     "PROOF_VERSION_PREFIX",
     "ProofResult",
-    "VerifiedProofV2",
-    "build_proof_payload",
-    "verify_offline_proof_v2",
+    "VerifiedProofV3",
+    "verify_offline_proof_v3",
 ]
