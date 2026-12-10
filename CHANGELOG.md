@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.6.0](https://github.com/tamga-sh/tamga-python/compare/v1.5.0...v1.6.0) (2026-12-10)
+
+
+### Features
+
+* verify signatures with ML-DSA-87 under per-format FIPS 204 contexts ([#62](https://github.com/tamga-sh/tamga-python/issues/62)) ([d0658c5](https://github.com/tamga-sh/tamga-python/commit/d0658c5c5132b71664e1e2b4e1b8daf17eae09bd))
+
 ## [1.5.0](https://github.com/tamga-sh/tamga-python/compare/v1.4.0...v1.5.0) (2026-12-04)
 
 
