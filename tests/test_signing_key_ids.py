@@ -145,8 +145,8 @@ class TestSigningKeySet:
         assert len(key_set) == 2
 
     def test_from_public_keys_is_strict_about_a_typo(self) -> None:
-        """A key pinned by hand must fail at startup, not report every genuine file
-        as signed by an unknown key."""
+        """A key pinned by hand must fail at startup, not fail every genuine file
+        as a bad signature."""
         with pytest.raises(ValueError, match="index 1"):
             SigningKeySet.from_public_keys([VALID_KEY_A, "definitely-not-a-key"])
 

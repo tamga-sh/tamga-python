@@ -7,12 +7,12 @@ signing key is authentic, but against the one current key it fails with exactly 
 a forgery produces. A paying customer with a valid file is refused, and the error sends
 support at the wrong problem.
 
-So the assertions that matter here are the ones separating outcomes that used to be
-identical:
+So the assertions that matter here are:
 
-* signed by a retired key the set holds  -> verifies, and says which key
-* names a key the set does **not** hold  -> ``UnknownSigningKeyError``  (refresh the set)
-* names a key the set **does** hold      -> ``InvalidSignature``        (forged)
+* signed by a retired key the set holds -> verifies, and says which key
+* signed by any key the set does not hold -> ``InvalidSignature`` listing the kids that
+  were tried; the file's own ``kid`` claim is unauthenticated, so it never picks the error
+  and the payload is never decoded on that path
 
 The wire format itself (what the server actually emits) is pinned by the vendored vectors in
 ``tests/fixtures/ml_dsa/`` (see ``test_ml_dsa_vectors.py``); the certificates here are self-signed
@@ -34,7 +34,6 @@ from tamga.checkout.key_set import (
     NoUsableSigningKeyError,
     SigningKeyError,
     SigningKeySet,
-    UnknownSigningKeyError,
 )
 from tamga.checkout.license_file import (
     ALG_ENCRYPTED,
@@ -167,20 +166,20 @@ class TestLicenseFileKeySetVerification:
         assert verified.key.kid == rotated_account["active_kid"]
         assert not verified.key.is_retired
 
-    def test_a_key_the_set_does_not_hold_is_not_reported_as_a_forgery(
+    def test_a_key_the_set_does_not_hold_is_a_signature_failure_naming_the_set(
         self, rotated_account: dict[str, Any]
     ) -> None:
-        """The support-desk half of the defect: 'my keys are stale', not 'refuse them'."""
+        """A stale set and a forgery look the same; the message lists what was tried."""
         stale_set = SigningKeySet.from_public_keys([rotated_account["active_public"]])
         file = _plain_lic(
             rotated_account["retired_private"], _payload(rotated_account["retired_kid"])
         )
 
-        with pytest.raises(UnknownSigningKeyError) as caught:
+        with pytest.raises(InvalidSignature) as caught:
             file.verify_with_key_set(stale_set)
 
-        assert caught.value.kid == rotated_account["retired_kid"]
-        assert caught.value.available == (rotated_account["active_kid"],)
+        assert rotated_account["active_kid"] in str(caught.value)
+        assert rotated_account["retired_kid"] not in str(caught.value)
 
     def test_a_forgery_naming_a_key_in_the_set_is_still_a_signature_failure(
         self, rotated_account: dict[str, Any]
@@ -209,18 +208,18 @@ class TestLicenseFileKeySetVerification:
         with pytest.raises(InvalidSignature):
             tampered.verify_with_key_set(rotated_account["key_set"])
 
-    def test_an_empty_kid_claim_is_an_unknown_key_not_a_special_case(
-        self, rotated_account: dict[str, Any]
+    @pytest.mark.parametrize("claimed", ["", "0000000000000000", "held"])
+    def test_the_unauthenticated_kid_claim_never_changes_the_verdict(
+        self, rotated_account: dict[str, Any], claimed: str
     ) -> None:
-        """There is no 'unpublished key' condition any more: a claim the set cannot match,
-        the empty string included, is simply a key the set lacks."""
-        orphan = generate_ml_dsa()[0]
-        file = _plain_lic(orphan, _payload(""))
+        """An attacker writes the claim, so it cannot steer which error is raised."""
+        kid = rotated_account["active_kid"] if claimed == "held" else claimed
+        file = _plain_lic(generate_ml_dsa()[0], _payload(kid))
 
-        with pytest.raises(UnknownSigningKeyError) as caught:
+        with pytest.raises(InvalidSignature) as caught:
             file.verify_with_key_set(rotated_account["key_set"])
 
-        assert caught.value.kid == ""
+        assert "tried:" in str(caught.value)
 
     def test_an_empty_key_set_says_so_before_looking_at_the_file(
         self, rotated_account: dict[str, Any]
@@ -235,7 +234,7 @@ class TestLicenseFileKeySetVerification:
         assert caught.value.available == ()
         assert "empty" in str(caught.value)
 
-    def test_a_set_of_only_unusable_keys_is_not_an_unknown_key(
+    def test_a_set_of_only_unusable_keys_is_reported_as_such(
         self, rotated_account: dict[str, Any]
     ) -> None:
         unusable = SigningKeySet(
@@ -267,35 +266,29 @@ class TestLicenseFileKeySetVerification:
         assert verified.key.kid == rotated_account["retired_kid"]
         assert str(verified.license.id) == LICENSE_ID
 
-    def test_an_encrypted_file_still_reports_an_unknown_key(
-        self, rotated_account: dict[str, Any], sample_license_key: str
+    @pytest.mark.parametrize("with_key", [True, False], ids=["license_key", "no_license_key"])
+    def test_an_encrypted_file_under_a_stale_set_is_never_decrypted(
+        self,
+        rotated_account: dict[str, Any],
+        sample_license_key: str,
+        monkeypatch: pytest.MonkeyPatch,
+        with_key: bool,
     ) -> None:
-        """Reading the claim needs the payload decrypted, so this path is separate."""
+        """Holding the licence key must not make the unauthenticated payload readable."""
+
+        def _forbidden(self: LicenseFile, license_key: str | None) -> bytes:
+            raise AssertionError("the payload was decoded before any key verified it")
+
+        monkeypatch.setattr(LicenseFile, "_decode_payload", _forbidden)
         stale_set = SigningKeySet.from_public_keys([rotated_account["active_public"]])
         file = _encrypted_lic(
             rotated_account["retired_private"],
             _payload(rotated_account["retired_kid"]),
             sample_license_key,
         )
-
-        with pytest.raises(UnknownSigningKeyError) as caught:
-            file.verify_with_key_set(stale_set, sample_license_key)
-
-        assert caught.value.kid == rotated_account["retired_kid"]
-
-    def test_an_unreadable_claim_degrades_to_a_signature_failure(
-        self, rotated_account: dict[str, Any], sample_license_key: str
-    ) -> None:
-        """No license key, so the `kid` cannot be read — that is not an unknown key."""
-        file = _encrypted_lic(
-            rotated_account["retired_private"],
-            _payload(rotated_account["retired_kid"]),
-            sample_license_key,
-        )
-        stale_set = SigningKeySet.from_public_keys([rotated_account["active_public"]])
 
         with pytest.raises(InvalidSignature):
-            file.verify_with_key_set(stale_set)
+            file.verify_with_key_set(stale_set, sample_license_key if with_key else None)
 
     def test_expiry_is_still_enforced_on_the_key_set_path(
         self, rotated_account: dict[str, Any]
@@ -325,42 +318,27 @@ class TestLicenseFileKeySetVerification:
         assert verified.key.kid == "0000000000000000"
         assert mislabelled.inconsistent_keys == mislabelled.keys
 
-    def test_the_payload_is_not_read_before_the_signature_passes(
+    def test_the_payload_is_not_read_when_no_key_verifies(
         self, rotated_account: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The ordering invariant this package is built on, asserted rather than described.
+        """The ordering invariant this package is built on, asserted rather than described."""
 
-        On the happy path nothing may parse attacker-supplied bytes before something has
-        vouched for them, so the unverified-claim probe must never run.
-        """
+        def _forbidden(self: LicenseFile, license_key: str | None) -> bytes:
+            raise AssertionError("the payload was decoded before any key verified it")
 
-        def _forbidden(self: LicenseFile, license_key: str | None) -> str | None:
-            raise AssertionError("the unverified kid probe ran on the happy path")
+        monkeypatch.setattr(LicenseFile, "_decode_payload", _forbidden)
+        file = _plain_lic(generate_ml_dsa()[0], _payload(rotated_account["active_kid"]))
 
-        monkeypatch.setattr(LicenseFile, "_unverified_kid", _forbidden)
-        file = _plain_lic(
-            rotated_account["active_private"], _payload(rotated_account["active_kid"])
-        )
+        with pytest.raises(InvalidSignature):
+            file.verify_with_key_set(rotated_account["key_set"])
 
-        assert (
-            file.verify_with_key_set(rotated_account["key_set"]).key.kid
-            == (rotated_account["active_kid"])
-        )
-
-    @pytest.mark.parametrize(
-        "raises",
-        [
-            pytest.param(NoUsableSigningKeyError, id="no_usable_key"),
-            pytest.param(UnknownSigningKeyError, id="unknown_key"),
-        ],
-    )
-    def test_every_new_failure_stays_inside_the_documented_value_error_contract(
-        self, raises: type[Exception]
+    def test_the_key_set_failure_stays_inside_the_documented_value_error_contract(
+        self,
     ) -> None:
         """A caller written as the documented `except (ValueError, LicenseFileExpired):`
         must keep catching every rejection."""
-        assert issubclass(raises, SigningKeyError)
-        assert issubclass(raises, ValueError)
+        assert issubclass(NoUsableSigningKeyError, SigningKeyError)
+        assert issubclass(NoUsableSigningKeyError, ValueError)
 
 
 def _machine_payload(kid: str, exp: int | None = None) -> dict[str, Any]:
@@ -420,16 +398,17 @@ class TestMachineFileKeySetVerification:
 
         assert verified.key.kid == rotated_account["active_kid"]
 
-    def test_a_stale_key_set_reports_the_files_own_kid(
+    def test_a_stale_key_set_is_a_signature_failure_naming_the_set(
         self, rotated_account: dict[str, Any]
     ) -> None:
         file = _machine_file(rotated_account["retired_private"], rotated_account["retired_kid"])
         stale = SigningKeySet.from_public_keys([rotated_account["active_public"]])
 
-        with pytest.raises(UnknownSigningKeyError) as caught:
+        with pytest.raises(InvalidSignature) as caught:
             file.verify_with_key_set(stale, now=FILE_NOW)
 
-        assert caught.value.kid == rotated_account["retired_kid"]
+        assert rotated_account["active_kid"] in str(caught.value)
+        assert rotated_account["retired_kid"] not in str(caught.value)
 
     @pytest.mark.parametrize(
         "raw_scheme",
@@ -467,20 +446,35 @@ class TestMachineFileKeySetVerification:
         file = _machine_file(rotated_account["active_private"], rotated_account["active_kid"])
         tampered = MachineFile(enc=file.enc + "AA", sig=file.sig, alg=file.alg)
 
-        with pytest.raises((InvalidSignature, ValueError)) as caught:
+        with pytest.raises(InvalidSignature):
             tampered.verify_with_key_set(rotated_account["key_set"], now=FILE_NOW)
 
-        assert not isinstance(caught.value, UnknownSigningKeyError)
-
-    def test_the_payload_is_not_read_before_the_signature_passes(
-        self, rotated_account: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    def test_the_payload_is_not_read_when_no_key_verifies(
+        self,
+        rotated_account: dict[str, Any],
+        sample_license_key: str,
+        sample_fingerprint: str,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        def _forbidden(
-            self: MachineFile, license_key: str | None, fingerprint: str | None
-        ) -> str | None:
-            raise AssertionError("the unverified kid probe ran on the happy path")
+        from tests.test_machine_checkout import _make_encrypted_certificate
 
-        monkeypatch.setattr(MachineFile, "_unverified_kid", _forbidden)
-        file = _machine_file(rotated_account["active_private"], rotated_account["active_kid"])
+        def _forbidden(self: MachineFile, *args: object) -> bytes:
+            raise AssertionError("the payload was decoded before any key verified it")
 
-        file.verify_with_key_set(rotated_account["key_set"], now=FILE_NOW)
+        monkeypatch.setattr(MachineFile, "_decode_payload", _forbidden)
+        monkeypatch.setattr(MachineFile, "_decrypt", _forbidden)
+        stale = SigningKeySet.from_public_keys([rotated_account["active_public"]])
+        cert = _make_encrypted_certificate(
+            rotated_account["retired_private"],
+            _machine_payload(rotated_account["retired_kid"]),
+            sample_license_key,
+            sample_fingerprint,
+        )
+
+        with pytest.raises(InvalidSignature):
+            MachineFile.parse(cert).verify_with_key_set(
+                stale,
+                license_key=sample_license_key,
+                fingerprint=sample_fingerprint,
+                now=FILE_NOW,
+            )

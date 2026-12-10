@@ -22,7 +22,7 @@ import httpx
 import pytest
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
-from tamga.checkout.key_set import SigningKeySet, UnknownSigningKeyError
+from tamga.checkout.key_set import SigningKeySet
 from tamga.checkout.license_file import ALG_ENCRYPTED, ALG_PLAIN, LicenseFile
 from tamga.checkout.machine_file import MachineFile, MachineFileExpired
 from tamga.crypto.ml_dsa import (
@@ -151,19 +151,18 @@ def test_a_licence_file_vector_under_the_wrong_key_is_a_signature_failure(name: 
 
 
 @pytest.mark.parametrize("name", list(LICENSE_CASES))
-def test_a_licence_file_vector_against_a_set_without_its_key_is_an_unknown_key(name: str) -> None:
+def test_a_licence_file_vector_against_a_set_without_its_key_is_a_signature_failure(
+    name: str,
+) -> None:
     vector, license_key = LICENSE_CASES[name]
     stale = SigningKeySet.from_public_keys([OTHER_KEY_B64])
+    other_kid = stale.kids[0]
 
-    if name == "plain":
-        with pytest.raises(UnknownSigningKeyError) as caught:
-            LicenseFile.parse(vector["certificate"]).verify_with_key_set(stale, license_key, NOW)
-        assert caught.value.kid == KID
-    else:
-        # The kid is inside the encrypted payload; without the key it cannot be read, and
-        # the failure stays a plain signature failure.
-        with pytest.raises(InvalidSignature):
-            LicenseFile.parse(vector["certificate"]).verify_with_key_set(stale, None, NOW)
+    with pytest.raises(InvalidSignature) as caught:
+        LicenseFile.parse(vector["certificate"]).verify_with_key_set(stale, license_key, NOW)
+
+    assert other_kid in str(caught.value)
+    assert KID not in str(caught.value)
 
 
 @pytest.mark.parametrize("name", list(LICENSE_CASES))
@@ -252,12 +251,13 @@ def test_the_machine_file_vector_verifies_against_a_key_set_with_a_null_or_ml_ds
     assert verified.raw_payload == MACHINE_PAYLOAD
 
 
-def test_the_machine_file_vector_against_a_set_without_its_key_is_an_unknown_key() -> None:
+def test_the_machine_file_vector_against_a_set_without_its_key_is_a_signature_failure() -> None:
     stale = SigningKeySet.from_public_keys([OTHER_KEY_B64])
 
-    with pytest.raises(UnknownSigningKeyError) as caught:
+    with pytest.raises(InvalidSignature) as caught:
         MachineFile.parse(MACHINE_CERT).verify_with_key_set(stale, now=NOW)
-    assert caught.value.kid == KID
+    assert stale.kids[0] in str(caught.value)
+    assert KID not in str(caught.value)
 
 
 def test_the_machine_file_vector_expires_at_its_signed_exp() -> None:
