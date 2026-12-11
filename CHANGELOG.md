@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.6.1](https://github.com/tamga-sh/tamga-python/compare/v1.6.0...v1.6.1) (2026-12-11)
+
+
+### Features
+
+* **testing:** public test-only ML-DSA-87 signer and signed-artefact builders ([#64](https://github.com/tamga-sh/tamga-python/issues/64)) ([e9ff2c2](https://github.com/tamga-sh/tamga-python/commit/e9ff2c286394d14c372a5401bc2ff1ad729ceb93))
+
 ## [1.6.0](https://github.com/tamga-sh/tamga-python/compare/v1.5.0...v1.6.0) (2026-12-10)
 
 
