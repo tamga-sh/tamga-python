@@ -884,6 +884,133 @@ hex. So a caller holding a public key never needs to be told its id;
 `SigningKey.ml_dsa_87(public_key)` derives it.
 
 
+## Testing your integration
+
+`tamga.testing` is a **test-only** signer. It generates a throwaway ML-DSA-87 key and builds the
+artefacts the server would send, signed in the exact server format (pure ML-DSA-87 under each
+format's FIPS 204 context string), so your own tests can produce a `.lic` file, a machine file, an
+offline proof or a signed validation reply that the SDK's public verifiers accept. Without it you
+would have to re-implement the wire format.
+
+> **Warning: test-only.** Never embed a key made by `tamga.testing`, or its public half, in a
+> shipped build, and never use it with real data. Whoever trusts such a key trusts every file that
+> anyone signs with it. Production code verifies against the keys your account publishes, compiled
+> into your build (see [Trust anchor](#trust-anchor-keys-compiled-into-the-build)). Nothing in the
+> SDK's verification path imports this module.
+
+```python
+import httpx
+import pytest
+from cryptography.exceptions import InvalidSignature
+
+from tamga import TamgaClient, TamgaConfig
+from tamga.checkout import LicenseVerifyOptions, verify_license_and_machine
+from tamga.response_signing import ResponseSigning
+from tamga.testing import (
+    MlDsaTestKey,
+    build_license_file,
+    build_machine_file,
+    build_signed_validation_response,
+    build_signing_key_set,
+    license_payload,
+    validation_response_body,
+)
+from tamga.transport import LicenseAuth
+
+LICENSE_KEY = "TEST-LICENSE-KEY-0000"
+FINGERPRINT = "test-box-1"
+
+
+@pytest.fixture
+def key() -> MlDsaTestKey:
+    return MlDsaTestKey.generate()  # or MlDsaTestKey.from_seed(b"\x01" * 32) for a fixed key
+
+
+def test_my_app_accepts_a_pro_licence(key: MlDsaTestKey) -> None:
+    licence = build_license_file(
+        key,
+        license_payload(key, license_key=LICENSE_KEY, entitlements=["pro"]),
+        license_key=LICENSE_KEY,
+        encrypted=True,
+    )
+    machine = build_machine_file(
+        key, license_key=LICENSE_KEY, fingerprint=FINGERPRINT, encrypted=True
+    )
+
+    verified = verify_license_and_machine(
+        licence,
+        machine,
+        LICENSE_KEY,
+        FINGERPRINT,
+        build_signing_key_set(key),  # the test key stands in for your compiled-in keys
+        LicenseVerifyOptions(require_encrypted=True, required_entitlements=["pro"]),
+    )
+
+    assert verified.license.license.attributes["entitlements"] == ["pro"]
+
+
+def test_my_app_rejects_a_forged_licence(key: MlDsaTestKey) -> None:
+    licence = build_license_file(MlDsaTestKey.generate())  # signed by somebody else
+
+    with pytest.raises(InvalidSignature):
+        verify_license_and_machine(
+            licence, build_machine_file(key), LICENSE_KEY, FINGERPRINT, build_signing_key_set(key)
+        )
+
+
+def test_my_app_with_signed_validation_replies(key: MlDsaTestKey) -> None:
+    nonce = "n" * 32
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        envelope = build_signed_validation_response(
+            key,
+            validation_response_body(
+                valid=True,
+                data={
+                    "type": "licenses",
+                    "id": "018f2f3a-0000-7000-8000-0000000000b1",
+                    "attributes": {"key": LICENSE_KEY},
+                },
+            ),
+            nonce=nonce,
+            method=request.method,
+            path=request.url.path,
+            request_body=request.content,  # the exact bytes the SDK sent
+        )
+        return httpx.Response(200, content=envelope.encode())
+
+    client = TamgaClient(
+        TamgaConfig(
+            account_id="018f2f3a-0000-7000-8000-0000000000a1",
+            host="api.example.test",
+            default_auth=LicenseAuth(LICENSE_KEY),
+            response_signing=ResponseSigning(
+                build_signing_key_set(key), require=True, nonce_factory=lambda: nonce
+            ),
+        ),
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert client.licenses.validate_by_key(LICENSE_KEY).meta.valid
+```
+
+What it provides:
+
+- `MlDsaTestKey.generate()` / `MlDsaTestKey.from_seed(seed32)` with `.public_key_der` (the
+  2614-byte SPKI), `.public_key_b64`, `.kid`, `.signing_key(status=...)` and
+  `.sign(message, context=...)` (one of the four Tamga context strings). The private half has no
+  export; `sign_with_raw_context` exists for **negative tests only**. A seed fixes the *key*;
+  signatures stay randomised, so never compare two of them.
+- `build_license_file` and `build_machine_file` (plain or `encrypted=True`), `build_offline_proof`
+  (`v3.`), and `build_signed_validation_response` (the `{"meta":{"signed":{...}}}` envelope, four-
+  or five-component form chosen by whether `request_body` is given).
+- `license_payload`, `machine_payload`, `offline_proof_payload` and `validation_response_body`:
+  minimal valid payloads with every field overridable (pass `attributes={...}` to change any
+  `data.attributes` member). Every builder also takes a raw JSON `str`/`bytes` payload, which is
+  signed exactly as given.
+- `build_signing_key_set(current, *retired)`: one active key plus retired ones, like an account
+  that has rotated. A retired key still verifies files and proofs but never a validation reply.
+
 ## Security notes
 
 - **Both offline-file AES keys are HKDF-SHA256 derived.** License file:

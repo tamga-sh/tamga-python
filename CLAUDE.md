@@ -56,6 +56,10 @@ src/tamga/
 │   ├── artifact.py       # ArtifactResource — a release's downloadable payload
 │   ├── signing_key.py    # SigningKey — one published ML-DSA-87 key, current or retired
 │   └── health.py         # HealthStatus — NOT a JSON:API resource, see below
+├── testing/               # TEST-ONLY public signer: MlDsaTestKey + builders (see GOTCHAS); nothing imports it
+│   ├── _key.py             # MlDsaTestKey (generate / from_seed, sign with a Tamga context), key sets
+│   ├── _payloads.py         # minimal valid licence / machine / proof / response payloads
+│   └── _builders.py          # signed .lic / machine file / v3 proof / signed response envelope
 ├── crypto/
 │   ├── ml_dsa.py           # ML-DSA-87 verify (strict SPKI, 4627-byte sig, context strings) + `key_id`
 │   ├── aes_gcm.py          # AES-256-GCM decrypt (both checkout flows)
@@ -349,6 +353,17 @@ individually; see `.github/workflows/ci.yml` for the exact order
   independent SHA-256 implementation, not by any SDK) and shared across all eight ports; read
   their `_spec` block before touching the algorithm. `<US>` in the file's `canonical` strings is a
   display placeholder for the real U+001F byte.
+
+- **`tamga.testing` is a test-only signer and must stay unreachable from production code.**
+  It lets an application's own tests produce signed `.lic`/machine files, `v3.` proofs and
+  signed validation envelopes in the server's exact format (public since 1.6.1). Rules:
+  nothing under `src/tamga/` outside `testing/` may import it (`test_the_production_package_does_
+  not_import_the_test_signer` pins that); the private key has no export and no import of any other
+  format, and `repr` shows the `kid` only; `sign` accepts only the four Tamga contexts, and
+  `sign_with_raw_context` exists for negative tests alone; builders reuse the verifiers' own
+  constants (`PEM_HEADER`, `ALG_*`, `request_digest`, the HKDF derivations), never a second copy.
+  The README's "Testing your integration" example is executed by `tests/test_testing_signer.py`.
+  Do not move any verifier logic into it.
 
 ### 2026-11 security hardening (read before touching verification)
 
