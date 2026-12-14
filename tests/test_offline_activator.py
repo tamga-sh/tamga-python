@@ -17,7 +17,6 @@ from tamga.checkout.errors import (
     FingerprintMismatch,
     LicenseMismatch,
     OfflineVerificationError,
-    ProductMismatch,
 )
 from tamga.checkout.key_set import SigningKeySet
 from tamga.checkout.license_file import LicenseFileExpired
@@ -434,7 +433,7 @@ def test_a_validly_signed_bundle_bound_to_another_fingerprint_is_refused_by_name
         activator.import_bundle(edited_bundle(flow, request, other_machine))
 
 
-def test_a_bundle_of_another_account_is_opaque_and_of_another_product_is_named() -> None:
+def test_a_bundle_of_another_account_or_product_is_the_opaque_error() -> None:
     flow = Flow()
     activator = flow.activator()
     request = activator.create_request(RequestKind.ACTIVATE)
@@ -447,7 +446,7 @@ def test_a_bundle_of_another_account_is_opaque_and_of_another_product_is_named()
                 lambda p: p["data"]["attributes"].update(account_id=DEFAULT_LICENSE_ID),
             )
         )
-    with pytest.raises(ProductMismatch):
+    with pytest.raises(OfflineBundleInvalid):
         activator.import_bundle(
             edited_bundle(
                 flow,
@@ -1477,3 +1476,29 @@ def test_an_empty_licence_key_is_still_refused() -> None:
     for empty in ("", Secret("")):
         with pytest.raises(OfflineConfigError, match="license_key"):
             Flow().activator(license_key=empty)
+
+
+# --- A37: a validly signed payload that is not for this configuration is OFFLINE_BUNDLE_INVALID
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda p: p["data"]["attributes"].update(kind="teleport"),
+        lambda p: p["data"]["attributes"].update(account_id=DEFAULT_LICENSE_ID),
+        lambda p: p["data"]["attributes"].update(product_id=DEFAULT_LICENSE_ID),
+    ],
+    ids=["unknown_kind", "other_account", "other_product"],
+)
+def test_a_signed_payload_of_another_kind_account_or_product_is_the_bundle_invalid_code(
+    edit: Any,
+) -> None:
+    flow = Flow()
+    activator = flow.activator()
+    request = activator.create_request(RequestKind.ACTIVATE)
+
+    with pytest.raises(OfflineBundleInvalid) as caught:
+        activator.import_bundle(edited_bundle(flow, request, edit))
+
+    assert caught.value.code == "OFFLINE_BUNDLE_INVALID"
+    assert activator.status().state is OfflineState.PENDING

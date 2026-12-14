@@ -12,7 +12,7 @@ from enum import Enum
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
-from tamga.checkout.errors import FileNotYetValid, LicenseMismatch, ProductMismatch
+from tamga.checkout.errors import FileNotYetValid, LicenseMismatch
 from tamga.checkout.errors import FingerprintMismatch as _FingerprintMismatch
 from tamga.checkout.license_file import VerifiedLicenseFile
 from tamga.checkout.machine_file import VerifiedMachineFile
@@ -624,7 +624,7 @@ class OfflineActivator:
         if not _same(opened.account_id, self._cfg.account_id):
             raise OfflineBundleInvalid
         if not _same(opened.product_id, self._cfg.product_id):
-            raise ProductMismatch("the bundle belongs to another product")
+            raise OfflineBundleInvalid
         if not _same(opened.fingerprint, self._cfg.fingerprint):
             raise _FingerprintMismatch("the bundle is bound to another machine fingerprint")
         wanted = self._cfg.license_id
@@ -675,7 +675,8 @@ class OfflineActivator:
         clock that was once set far forward (``CLOCK_ROLLBACK`` on every start).
 
         Raises:
-            OfflineBundleInvalid: For every envelope or payload failure (one fixed message).
+            OfflineBundleInvalid: For every envelope or payload failure, including a payload of
+                an unknown kind or for another account or product (one fixed message).
             OfflineBundleRevoked: The bundle was deactivated on this device.
             OfflineNoPendingRequest: Nothing pending, or the request is older than 30 days.
             OfflineNonceMismatch: The bundle answers another request.
@@ -683,7 +684,7 @@ class OfflineActivator:
             OfflineBundleOutdated: A renewal that is not newer than the installed bundle.
             StateTampered: A damaged record.
             tamga.checkout.errors.OfflineVerificationError: Whatever the pair verifier
-                refuses (``PRODUCT_MISMATCH``, ``FINGERPRINT_MISMATCH``, ``LICENSE_EXPIRED``,
+                refuses (``FINGERPRINT_MISMATCH``, ``LICENSE_EXPIRED``,
                 ``FILE_NOT_YET_VALID`` ...).
         """
         opened = self._open(bundle_text, live_keys_only=True)
