@@ -2,7 +2,8 @@
 
 ML-DSA-87 (FIPS 204, pure, security category 5) is the only asymmetric
 signature Tamga produces (API 0.6.0 and later): licence files, machine files,
-offline proofs and signed validation responses, all with the same account key.
+offline proofs, signed validation responses and offline activation bundles, all with the same
+account key.
 
 Wire encodings, all strict:
 
@@ -38,12 +39,16 @@ OFFLINE_PROOF_CONTEXT: bytes = b"tamga/offline-proof/v3"
 VALIDATION_RESPONSE_CONTEXT: bytes = b"tamga/validation-response/v1"
 """Context string of a signed validation response."""
 
+OFFLINE_BUNDLE_CONTEXT: bytes = b"tamga/offline-bundle/v1"
+"""Context string of an offline activation bundle (``.tamga``)."""
+
 CONTEXTS: frozenset[bytes] = frozenset(
     {
         LICENSE_FILE_CONTEXT,
         MACHINE_FILE_CONTEXT,
         OFFLINE_PROOF_CONTEXT,
         VALIDATION_RESPONSE_CONTEXT,
+        OFFLINE_BUNDLE_CONTEXT,
     }
 )
 """Every context string Tamga signs with; :func:`verify` accepts no other."""

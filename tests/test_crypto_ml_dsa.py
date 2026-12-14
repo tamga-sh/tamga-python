@@ -44,7 +44,7 @@ def test_the_context_strings_are_the_contract_ones() -> None:
     assert MACHINE_FILE_CONTEXT == b"tamga/machine-file/v1"
     assert OFFLINE_PROOF_CONTEXT == b"tamga/offline-proof/v3"
     assert VALIDATION_RESPONSE_CONTEXT == b"tamga/validation-response/v1"
-    assert len(CONTEXTS) == 4
+    assert len(CONTEXTS) == 5
 
 
 def test_the_encoding_constants_match_the_contract() -> None:
