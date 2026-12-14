@@ -1261,3 +1261,41 @@ def test_a_bundle_of_a_key_pinned_as_retired_still_verifies_once_installed() -> 
     )
 
     assert flow.activator(trusted_keys=keys).verify_installed().bundle.kind is RequestKind.ACTIVATE
+
+
+# --- PY-1: a renewal bundle with nothing to renew answers OFFLINE_NO_PENDING_REQUEST --------
+
+
+def _renew_bundle(flow: Flow, activator: Any, *, iat: int | None = None) -> str:
+    flow.activate(activator)
+    flow.clock.now += 10
+    return flow.bundle_for(activator.create_request(RequestKind.RENEW), iat=iat)
+
+
+def test_a_renewal_bundle_imported_into_an_empty_state_is_no_pending_request() -> None:
+    flow = Flow()
+    bundle = _renew_bundle(flow, flow.activator())
+
+    with pytest.raises(OfflineNoPendingRequest):
+        Flow(key=flow.key, clock=flow.clock).activator().import_bundle(bundle)
+
+
+def test_a_renewal_bundle_with_no_pending_request_is_not_outdated() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    bundle = _renew_bundle(flow, activator, iat=T0)
+    activator.discard_pending()
+
+    with pytest.raises(OfflineNoPendingRequest):
+        activator.import_bundle(bundle)
+
+
+def test_a_pending_renewal_with_nothing_installed_is_no_pending_request() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    bundle = _renew_bundle(flow, activator)
+    record = flow.record()
+    flow.inject(replace(record, installed=None))
+
+    with pytest.raises(OfflineNoPendingRequest):
+        activator.import_bundle(bundle)
