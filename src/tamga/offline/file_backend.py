@@ -226,9 +226,9 @@ class FileStateBackend:
         return data
 
     def _refuse_reparse_point(self) -> None:
-        """Windows follows a symbolic link or junction on open, and ``islink`` cannot see a
-        junction: the path's own reparse attribute, read after the open, can.
-        """
+        """Refuse a Windows link or junction at the state path, read after the open."""
+        # Windows follows a link on open and ``islink`` cannot see a junction; the path's own
+        # reparse attribute can be read.
         if self._platform != "win32":
             return
         try:
