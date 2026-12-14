@@ -387,3 +387,105 @@ def test_the_default_directory_needs_canonical_ids_and_a_home() -> None:
 
 def test_the_default_directory_uses_the_running_platform_when_none_is_given() -> None:
     assert default_state_dir(ACCOUNT, PRODUCT).endswith(os.path.join("tamga", ACCOUNT, PRODUCT))
+
+
+# --- A27: the advisory lock ------------------------------------------------------------------
+
+
+def test_the_lock_excludes_a_second_holder_until_it_is_released(tmp_path: Path) -> None:
+    import threading
+
+    first, second = FileStateBackend(tmp_path), FileStateBackend(tmp_path)
+    order: list[str] = []
+
+    def contender() -> None:
+        with second.lock():
+            order.append("second")
+
+    with first.lock():
+        thread = threading.Thread(target=contender)
+        thread.start()
+        thread.join(0.2)
+        assert thread.is_alive()
+        order.append("first")
+    thread.join(5)
+
+    assert order == ["first", "second"]
+
+
+def test_a_lock_that_is_never_granted_times_out(tmp_path: Path) -> None:
+    holder, waiter = FileStateBackend(tmp_path), FileStateBackend(tmp_path)
+    waiter._lock_timeout = 0.05
+
+    with holder.lock(), pytest.raises(StateBackendError, match="timed out"), waiter.lock():
+        pass
+
+
+@posix_only
+def test_the_lock_file_is_private_and_stays_after_release(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path / "d")
+
+    with backend.lock():
+        pass
+
+    lock = tmp_path / "d" / file_backend.LOCK_FILE_NAME
+    assert stat.S_IMODE(lock.stat().st_mode) == 0o600
+
+
+def test_a_lock_file_that_cannot_be_opened_is_a_backend_error(tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_bytes(b"x")
+
+    with pytest.raises(StateBackendError), FileStateBackend(blocker / "sub").lock():
+        pass
+
+
+def test_an_unexpected_lock_failure_is_a_backend_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(fd: int) -> bool:
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(file_backend, "_try_lock", fail)
+
+    with pytest.raises(StateBackendError), FileStateBackend(tmp_path).lock():
+        pass
+
+
+@posix_only
+def test_flock_refusals_other_than_contention_propagate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    def fail(fd: int, op: int) -> None:
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(fcntl, "flock", fail)
+
+    with pytest.raises(StateBackendError), FileStateBackend(tmp_path).lock():
+        pass
+
+
+def test_the_windows_lock_retries_while_another_process_holds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    calls: list[int] = []
+
+    def locking(fd: int, mode: int, nbytes: int) -> None:
+        calls.append(mode)
+        if len(calls) == 1:
+            raise OSError(13, "locked")
+
+    fake = types.SimpleNamespace(locking=locking, LK_NBLCK=2)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake)
+    monkeypatch.setattr(sys, "platform", "win32")
+    backend = FileStateBackend(tmp_path)
+    backend._sleep = lambda _seconds: None
+
+    with backend.lock():
+        pass
+
+    assert calls == [2, 2]

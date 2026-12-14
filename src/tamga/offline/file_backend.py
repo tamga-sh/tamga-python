@@ -21,7 +21,7 @@ import secrets
 import stat
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 from tamga.offline.errors import OfflineConfigError, StateBackendError, StateTampered
@@ -31,6 +31,9 @@ STATE_FILE_NAME = "offline-state.bin"
 MAX_STATE_FILE_BYTES = 2 * 1024 * 1024
 """A sealed record is a few KB; anything larger is not one, and an unbounded read of a file
 an attacker can replace would be a memory bomb."""
+LOCK_FILE_NAME = "offline-state.lock"
+LOCK_TIMEOUT_SECONDS = 30.0
+LOCK_POLL_SECONDS = 0.01
 STALE_TEMP_AGE_SECONDS = 60
 RENAME_ATTEMPTS = 5
 RENAME_RETRY_DELAY_SECONDS = 0.05
@@ -73,6 +76,27 @@ def retry_rename(
             return
 
 
+def _try_lock(fd: int) -> bool:
+    """Take an exclusive lock on ``fd`` without blocking; ``False`` when another holder has it."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in {errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES}:
+            return False
+        raise
+    return True
+
+
 def _sync_directory(directory: str) -> None:
     """Flush the rename itself where a directory can be opened and synced.
 
@@ -104,6 +128,8 @@ class FileStateBackend:
             raise OfflineConfigError("the state directory is empty")
         self._dir = text
         self._path = os.path.join(text, STATE_FILE_NAME)
+        self._lock_path = os.path.join(text, LOCK_FILE_NAME)
+        self._lock_timeout = LOCK_TIMEOUT_SECONDS
         # Seams for tests: a failing directory sync, the
         # clock and the platform the rename retry keys on.
         self._sync_dir: Callable[[str], None] = _sync_directory
@@ -119,6 +145,44 @@ class FileStateBackend:
     def __repr__(self) -> str:
         """Name the directory only."""
         return f"FileStateBackend({self._dir!r})"
+
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold an exclusive advisory lock on a sibling lock file.
+
+        The activator takes it around every read-modify-write, so two processes sharing the
+        directory cannot overwrite each other's change (``flock`` on POSIX, ``LockFileEx``
+        through ``msvcrt.locking`` on Windows; the kernel drops it with the process). The lock
+        file is created ``0600`` next to the record and never deleted.
+
+        Raises:
+            StateBackendError: If the lock file cannot be opened or the lock is not granted
+                within 30 seconds.
+        """
+        try:
+            _make_private_dirs(self._dir)
+            fd = os.open(
+                self._lock_path,
+                os.O_RDWR | os.O_CREAT | _NO_FOLLOW | _CLOSE_ON_EXEC | _BINARY,
+                0o600,
+            )
+        except OSError as exc:
+            raise StateBackendError("could not open the offline state lock") from exc
+        try:
+            self._acquire(fd)
+            yield
+        finally:
+            os.close(fd)  # closing drops the lock
+
+    def _acquire(self, fd: int) -> None:
+        deadline = self._now() + self._lock_timeout
+        try:
+            while not _try_lock(fd):
+                if self._now() >= deadline:
+                    raise StateBackendError("timed out waiting for the offline state lock")
+                self._sleep(LOCK_POLL_SECONDS)
+        except OSError as exc:
+            raise StateBackendError("could not lock the offline state") from exc
 
     def load(self) -> bytes | None:
         """The stored record, or ``None`` when nothing was stored yet.

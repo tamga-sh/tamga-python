@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -163,10 +165,13 @@ class OfflineActivator:
     activation page, imports the signed bundle that comes back, and re-verifies it at every
     start against a trusted time that cannot be moved backwards by changing the system clock.
 
-    Safe for concurrent use inside one process. Two processes sharing one state store are
-    not coordinated. Residual risk: whoever holds the licence key and the fingerprint can
-    forge the sealed state; the real bounds are the server's ``offline_ttl`` and its seat
-    limits. ``verify_installed`` re-verifies two ML-DSA-87 signatures and two AES-GCM
+    Safe for concurrent use from several threads, several activators and several processes
+    that share one state backend: every write is a read-modify-write under the backend's
+    exclusive lock (see :class:`~tamga.offline.state.StateBackend`), so no update is lost. A
+    custom backend without a ``lock()`` is only safe for one activator.
+
+    Residual risk: whoever holds the licence key and the fingerprint can forge the sealed
+    state; the real bounds are the server's ``offline_ttl`` and its seat limits. ``verify_installed`` re-verifies two ML-DSA-87 signatures and two AES-GCM
     decryptions on every call (a few ms, hardware-dependent); cache its result yourself if you
     call it in a hot path.
 
@@ -181,6 +186,7 @@ class OfflineActivator:
         """
         self._cfg: ResolvedConfig = resolve_config(config)
         self._lock = threading.RLock()
+        self._holding = False
         self._memo_hw = 0
         self._sealer = Sealer(
             self._cfg.license_key.reveal(),
@@ -203,6 +209,26 @@ class OfflineActivator:
         )
 
     # -- state access -----------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """This activator's mutex plus the backend's lock, held across a read-modify-write."""
+        with self._lock:
+            lock = getattr(self._state, "lock", None)
+            if self._holding or lock is None:
+                yield
+                return
+            try:
+                guard = lock()
+                guard.__enter__()
+            except OSError as exc:
+                raise StateBackendError("could not lock the offline state") from exc
+            self._holding = True
+            try:
+                yield
+            finally:
+                self._holding = False
+                guard.__exit__(None, None, None)
 
     def _load(self) -> StateRecord:
         try:
@@ -299,7 +325,7 @@ class OfflineActivator:
 
     def discard_pending(self) -> None:
         """Drop the waiting request so that the next :meth:`create_request` makes a new one."""
-        with self._lock:
+        with self._exclusive():
             record = self._load()
             if record.pending is not None:
                 self._save(replace(record, pending=None))
@@ -311,7 +337,7 @@ class OfflineActivator:
         licence and machine) and the record is replaced, because the server refuses a request
         older than 30 days: a receipt must never be shown stale.
         """
-        with self._lock:
+        with self._exclusive():
             record = self._refresh_receipts(self._load())
             return [
                 OfflineReceipt(
@@ -355,7 +381,7 @@ class OfflineActivator:
         Call it once that receipt has reached the server. Does nothing when there is no such
         receipt.
         """
-        with self._lock:
+        with self._exclusive():
             record = self._load()
             kept = tuple(r for r in record.receipts if r.jti != jti)
             if len(kept) != len(record.receipts):
@@ -425,7 +451,7 @@ class OfflineActivator:
                 "create_request builds activate and renew requests; "
                 "use create_deactivation_receipt for deactivate"
             )
-        with self._lock:
+        with self._exclusive():
             try:
                 record = self._load()
             except StateTampered:
@@ -478,7 +504,7 @@ class OfflineActivator:
         either it is :class:`StateMissing`. A renewal still pending is dropped, since
         nothing is left to renew.
         """
-        with self._lock:
+        with self._exclusive():
             record = self._load()
             installed = record.installed
             if installed is None:
@@ -591,7 +617,7 @@ class OfflineActivator:
         """
         opened = self._open(bundle_text, live_keys_only=True)
         info = opened.info
-        with self._lock:
+        with self._exclusive():
             record = self._load()
             # Revoked first: a deactivated bundle replayed later must say so, not
             # "no request pending".
@@ -645,6 +671,20 @@ class OfflineActivator:
             )
             return verified
 
+    def _raise_stored_mark(self, system_now: int) -> None:
+        """Raise the stored time mark on a freshly loaded record, never on the one verified.
+
+        Verification is slow; writing back the record loaded before it would undo a change
+        another activator or process made meanwhile (a deactivation, say). So the record is
+        read again under the lock and only ``high_water`` moves, and only upwards.
+        """
+        with self._exclusive():
+            fresh = self._load()
+            if fresh.high_water < system_now:
+                self._save(replace(fresh, high_water=system_now))
+            else:
+                self._memo_hw = max(self._memo_hw, system_now)
+
     def verify_installed(self) -> VerifiedOffline:
         """Re-verify the installed bundle: call it at every start and before a gated feature.
 
@@ -674,7 +714,7 @@ class OfflineActivator:
                 raise FileNotYetValid("the installed bundle was issued after the trusted time")
             verified = self._verify_pair(opened, now)
             if system_now - record.high_water >= HIGH_WATER_PERSIST_SECONDS:
-                self._save(replace(record, high_water=system_now))
+                self._raise_stored_mark(system_now)
             else:
                 self._memo_hw = max(self._memo_hw, system_now)
             return verified

@@ -14,9 +14,11 @@ the README's residual risks).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import secrets
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -46,8 +48,10 @@ class StateBackend(Protocol):
     keychain also narrows the "restored an older state file" residual risk).
 
     ``store`` must be atomic: after a crash ``load`` returns the old record or the new one,
-    never a mixture. Calls on one activator are serialised; two processes sharing one store
-    are not coordinated.
+    never a mixture. Calls on one activator are serialised. A backend that more than one
+    activator or process can reach also provides ``lock()``, a context manager that holds an
+    exclusive lock across its body (the activator calls it around every read-modify-write, so
+    no write is lost); a backend without one is only safe for a single activator.
 
     A backend signals "something is stored but it cannot be a record" (far too large, not a
     regular file, a symbolic link) by raising :class:`~tamga.offline.errors.StateTampered`,
@@ -68,13 +72,21 @@ class MemoryStateBackend:
     """An in-memory backend for tests and examples.
 
     A real application loses its trusted-time mark with the process; use
-    :class:`~tamga.offline.FileStateBackend` or a keychain backend. Safe for concurrent use.
+    :class:`~tamga.offline.FileStateBackend` or a keychain backend. Safe for concurrent use,
+    including between several activators (``lock()`` is its own mutex).
     """
 
     def __init__(self) -> None:
         """Create an empty backend."""
         self._lock = threading.Lock()
+        self._exclusive = threading.RLock()
         self._data: bytes | None = None
+
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold the backend's own mutex across a read-modify-write."""
+        with self._exclusive:
+            yield
 
     def load(self) -> bytes | None:
         """The bytes last stored, or ``None``."""

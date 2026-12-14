@@ -1,0 +1,133 @@
+"""A27: every state write is a locked read-modify-write; no update is lost."""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import replace
+
+import pytest
+
+from tamga.offline import (
+    OfflineActivator,
+    OfflineRequest,
+    RequestKind,
+    StateBackendError,
+)
+from tests.offline_flow import Flow
+
+
+def _installed(flow: Flow) -> OfflineActivator:
+    activator = flow.activator()
+    flow.activate(activator)
+    return activator
+
+
+def test_a_deactivation_between_verify_and_its_write_back_survives() -> None:
+    flow = Flow()
+    activator = _installed(flow)
+    other = flow.activator()
+    flow.clock.now += 120  # past the 60 s spacing, so verify_installed writes the time mark
+    receipts: list[OfflineRequest] = []
+    flow.backend.after_load = lambda: receipts.append(other.create_deactivation_receipt())
+
+    verified = activator.verify_installed()
+
+    record = flow.record()
+    assert verified.bundle.jti in record.tombstones
+    assert record.installed is None
+    assert [r.jti for r in record.receipts] == [verified.bundle.jti]
+    assert record.high_water == flow.clock.now
+
+
+def test_verify_installed_only_raises_the_mark_on_the_fresh_record() -> None:
+    flow = Flow()
+    activator = _installed(flow)
+    flow.clock.now += 120
+    stored = flow.record()
+    # Another process already moved the mark ahead of this caller's clock.
+    flow.backend.after_load = lambda: flow.inject(replace(stored, high_water=flow.clock.now + 50))
+
+    activator.verify_installed()
+
+    assert flow.record().high_water == flow.clock.now + 50
+
+
+def test_every_write_of_every_method_holds_the_backend_lock() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    activator.create_request(RequestKind.ACTIVATE)
+    activator.discard_pending()
+    flow.activate(activator)
+    flow.clock.now += 120
+    activator.verify_installed()
+    activator.create_request(RequestKind.RENEW)
+    activator.discard_pending()
+    activator.create_deactivation_receipt()
+    flow.clock.now += 8 * 24 * 3600
+    receipt = activator.pending_receipts()[0]
+    activator.clear_deactivation_receipt(receipt.jti)
+
+    assert flow.backend.stores >= 8
+    assert flow.backend.unlocked_stores == 0
+
+
+def test_two_activators_asking_at_once_share_one_request() -> None:
+    flow = Flow()
+    first, second = flow.activator(), flow.activator()
+    answers: list[str] = []
+
+    def ask_second() -> None:
+        thread = threading.Thread(
+            target=lambda: answers.append(second.create_request(RequestKind.ACTIVATE).text)
+        )
+        thread.start()
+        thread.join(0.3)  # blocked on the lock while the first still holds it
+        threads.append(thread)
+
+    threads: list[threading.Thread] = []
+    flow.backend.after_load = ask_second
+    answers.append(first.create_request(RequestKind.ACTIVATE).text)
+    threads[0].join(5)
+
+    assert len(answers) == 2
+    assert answers[0] == answers[1]
+
+
+def test_many_threads_on_one_activator_agree_on_one_pending_request() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    texts: list[str] = []
+
+    def ask() -> None:
+        texts.append(activator.create_request(RequestKind.ACTIVATE).text)
+
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+
+    assert len(texts) == 8
+    assert len(set(texts)) == 1
+
+
+def test_a_lock_that_cannot_be_taken_is_a_backend_error() -> None:
+    flow = Flow()
+
+    class Broken:
+        def __init__(self) -> None:
+            self.inner = flow.backend
+
+        def lock(self) -> None:
+            raise StateBackendError("no lock")
+
+        def load(self) -> bytes | None:
+            return self.inner.load()
+
+        def store(self, data: bytes) -> None:
+            self.inner.store(data)
+
+    activator = flow.activator(state=Broken())
+
+    with pytest.raises(StateBackendError):
+        activator.create_request(RequestKind.ACTIVATE)

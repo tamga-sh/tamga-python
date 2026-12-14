@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,22 +50,44 @@ class Clock:
 
 
 class SpyBackend:
-    """A memory backend that counts stores and can be made to fail."""
+    """A memory backend that counts stores, can be made to fail and watches its lock.
+
+    ``after_load`` runs once, right after the next ``load`` has read the record and before
+    the caller sees it: the place to interleave a second writer.
+    """
 
     def __init__(self) -> None:
         self.inner = MemoryStateBackend()
         self.stores = 0
+        self.unlocked_stores = 0
+        self.held = 0
         self.fail_store: Exception | None = None
         self.fail_load: Exception | None = None
+        self.after_load: Callable[[], None] | None = None
+
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        with self.inner.lock():
+            self.held += 1
+            try:
+                yield
+            finally:
+                self.held -= 1
 
     def load(self) -> bytes | None:
         if self.fail_load is not None:
             raise self.fail_load
-        return self.inner.load()
+        data = self.inner.load()
+        hook, self.after_load = self.after_load, None
+        if hook is not None:
+            hook()
+        return data
 
     def store(self, data: bytes) -> None:
         if self.fail_store is not None:
             raise self.fail_store
+        if not self.held:
+            self.unlocked_stores += 1
         self.stores += 1
         self.inner.store(data)
 
