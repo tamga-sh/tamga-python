@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import sys
@@ -10,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tamga.offline import file_backend
+from tamga.offline import RequestKind, file_backend
 from tamga.offline.errors import OfflineConfigError, StateBackendError, StateTampered
 from tamga.offline.file_backend import (
     MAX_STATE_FILE_BYTES,
@@ -1042,3 +1043,36 @@ def test_the_windows_open_raises_what_the_system_reports_for_an_invalid_handle(
 
     with pytest.raises(FileNotFoundError):
         module._open_windows("C:\\state\\offline-state.bin", os.O_RDONLY)
+
+
+# --- A30b: an open error says "tampered" only once the entry is known not to be a regular file --
+
+
+@pytest.mark.parametrize(
+    "code",
+    [errno.ENXIO, errno.ENODEV, errno.EOPNOTSUPP, errno.EIO, errno.EACCES, errno.EISDIR],
+)
+def test_a_regular_state_file_that_fails_to_open_is_a_backend_error_not_tampering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    from tests.offline_flow import Flow
+
+    flow = Flow()
+    backend = FileStateBackend(tmp_path)
+    activator = flow.activator(state=backend)
+    flow.activate(activator)
+    stored = Path(backend.path).read_bytes()
+
+    def flaky(*_args: Any, **_kwargs: Any) -> int:
+        raise OSError(code, "a flaky network or FUSE mount")
+
+    monkeypatch.setattr(file_backend, "_open_unfollowed", flaky)
+
+    with pytest.raises(StateBackendError):
+        backend.load()
+    with pytest.raises(StateBackendError):
+        activator.create_request(RequestKind.ACTIVATE)  # recovery must not start
+    monkeypatch.undo()
+
+    assert Path(backend.path).read_bytes() == stored
+    assert activator.verify_installed().bundle.jti
