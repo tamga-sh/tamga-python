@@ -20,7 +20,7 @@ import binascii
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 from tamga._strict_json import loads_strict
@@ -82,7 +82,7 @@ class OpenedBundle:
     fingerprint: str
     license_file: str
     machine_file: str
-    canonical: str = field(repr=False, default="")
+    canonical: str = field(repr=False)
     """The bundle re-armoured from the signed ``enc`` and ``sig`` alone (A29): no padding,
     no unknown envelope members, 64-column lines. This, not the imported text, is what is
     stored."""
@@ -108,7 +108,7 @@ def open_bundle(text: object, keys: SigningKeySet, *, live_keys_only: bool) -> O
     """
     enc, signature = _parse_envelope(text)
     _verify_signature(enc, signature, keys, live_keys_only)
-    return replace(_shape(_decode_payload(enc)), canonical=_canonical_text(enc, signature))
+    return _shape(_decode_payload(enc), _canonical_text(enc, signature))
 
 
 def _canonical_text(enc: str, signature: bytes) -> str:
@@ -210,7 +210,7 @@ def _int(parent: Mapping[str, Any], key: str, *, optional: bool = False) -> int 
     return value
 
 
-def _shape(payload: Mapping[str, Any]) -> OpenedBundle:
+def _shape(payload: Mapping[str, Any], canonical: str) -> OpenedBundle:
     data, meta = _mapping(payload, "data"), _mapping(payload, "meta")
     attributes = _mapping(data, "attributes")
     jti = _text(meta, "jti")
@@ -247,6 +247,7 @@ def _shape(payload: Mapping[str, Any]) -> OpenedBundle:
         fingerprint=_text(attributes, "fingerprint"),
         license_file=_text(attributes, "license_file"),
         machine_file=_text(attributes, "machine_file"),
+        canonical=canonical,
     )
 
 

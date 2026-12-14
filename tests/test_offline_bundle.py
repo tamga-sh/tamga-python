@@ -447,3 +447,17 @@ def test_the_stored_signature_is_the_canonical_spelling() -> None:
 
     assert stored["sig"] == _envelope_of(text)["sig"]
     assert base64.b64encode(base64.b64decode(stored["sig"])).decode() == stored["sig"]
+
+
+def test_an_opened_bundle_cannot_be_built_without_its_canonical_text() -> None:
+    import dataclasses
+
+    from tamga.offline.bundle import OpenedBundle
+
+    required = [
+        f.name
+        for f in dataclasses.fields(OpenedBundle)
+        if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+    ]
+
+    assert "canonical" in required
