@@ -8,7 +8,7 @@ this SDK.
 | File here | Source in the API repo | SHA-256 |
 |---|---|---|
 | `offline-request-v1.json` | `tests/fixtures/offline-request-v1.json` | `1cb9793433e4b3b94ab0297e28e149255a47914adb8817965d8926829d42ec14` |
-| `offline-bundle-v1.json` | `tests/fixtures/offline-bundle-v1.json` | `20af33785c956817ba631df41f0096caaff156d09175b275692ed83139eb080f` |
+| `offline-bundle-v1.json` | `tests/fixtures/offline-bundle-v1.json` | `081d93ee528b37dbcfef91edf20422d23e9e36b64b640211acc18a6fa2643f6e` |
 | `server-minted/activate_valid.req` | generated, see below | `c98d9ecc929458ff32175caf5d992d681c56415efd52591eb59f4d63a7a68d94` |
 | `server-minted/activate_valid.tamga` | generated, see below | `ac6cb432c92e5212fe9d8636a5e91f5c801a02551443eabb85570c9f4b8cf04e` |
 | `server-minted/manifest.json` | generated, see below | `bc4eac21b99515e70421fe0a551568de79f88fbe14f651037f3389907b172ca5` |
@@ -19,7 +19,7 @@ this SDK.
 
 - **Source repository:** `tamga-api-internal`
 - **Branch:** `feat/offline-activation-contract`
-- **Commit:** `c2fa94720af40891e6ac97e314a0f5057f932f56`
+- **Commit:** `c7fb0aeab97ae33968c0bc517ad54e3746cea048`
 - **Status:** provisional. The PR-A1 merge commit on the API's `main` replaces this entry once the
   orchestrator announces it; the byte-equality test (`tests/test_offline_vectors_provenance.py`)
   then pins the hashes above to that commit's files.

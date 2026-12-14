@@ -187,7 +187,9 @@ def test_a_sealed_record_of_the_wrong_shape_is_tampered(mutate: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "plaintext", [b"not json", b"[]", b'{"v":1,"v":1}', b"\xff\xfe", b"[" * 100000]
+    "plaintext",
+    [b"not json", b"[]", b'{"v":1,"v":1}', b"\xff\xfe", b"[" * 100000],
+    ids=["text", "array", "duplicate-key", "not-utf8", "deeply-nested"],
 )
 def test_a_sealed_non_record_is_tampered(plaintext: bytes) -> None:
     with pytest.raises(StateTampered):

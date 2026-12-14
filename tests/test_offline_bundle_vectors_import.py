@@ -72,17 +72,7 @@ def record_for(case: dict[str, Any]) -> StateRecord:
     )
 
 
-# Named defects in the vendored vectors, pinned until the API repository regenerates them (PR-A1).
-# `valid_renew_without_exp` is a valid envelope, but its machine file carries exp 1796083200 while
-# `meta.exp` is absent, so the "bundle exp is the machine file's exp" cross-check correctly
-# refuses it. The pin below FAILS once the vector is fixed: then re-copy the fixtures, delete this
-# set and let the case join the ordinary valid-import test.
-ENVELOPE_ONLY = {"valid_renew_without_exp"}
-
-
-@pytest.mark.parametrize(
-    "case", [c for c in OK if c["name"] not in ENVELOPE_ONLY], ids=lambda c: c["name"]
-)
+@pytest.mark.parametrize("case", OK, ids=[c["name"] for c in OK])
 def test_every_valid_server_bundle_imports_and_verifies(case: dict[str, Any]) -> None:
     payload = case["payload"]
     clock = payload["meta"]["iat"] + 10
@@ -95,17 +85,6 @@ def test_every_valid_server_bundle_imports_and_verifies(case: dict[str, Any]) ->
     assert verified.bundle.exp == payload["meta"].get("exp")
     assert verified.bundle.kind is RequestKind(payload["data"]["attributes"]["kind"])
     assert activator.verify_installed().bundle == verified.bundle
-
-
-@pytest.mark.parametrize("name", sorted(ENVELOPE_ONLY))
-def test_a_known_defective_vector_is_still_refused_for_disagreeing_with_its_machine_file(
-    name: str,
-) -> None:
-    case = next(c for c in OK if c["name"] == name)
-    activator = activator_for(case, case["payload"]["meta"]["iat"] + 10, record_for(case))
-
-    with pytest.raises(OfflineBundleInvalid):
-        activator.import_bundle(case["bundle"])
 
 
 def test_an_empty_trusted_set_cannot_even_configure_an_activator() -> None:
