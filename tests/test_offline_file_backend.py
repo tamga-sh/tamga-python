@@ -85,39 +85,33 @@ def test_a_symbolic_link_at_the_state_path_is_tampering_and_is_not_followed(
         FileStateBackend(tmp_path).load()
 
 
+def test_a_file_replaced_by_a_concurrent_store_is_not_tampering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"old")
+    real_fstat = os.fstat
+    swapped: list[int] = []
+
+    def replace_then_stat(fd: int) -> os.stat_result:
+        if not swapped:
+            swapped.append(1)
+            FileStateBackend(tmp_path).store(b"new")
+        return real_fstat(fd)
+
+    monkeypatch.setattr(os, "fstat", replace_then_stat)
+
+    assert backend.load() == b"old"
+    monkeypatch.undo()
+    assert backend.load() == b"new"
+
+
 @posix_only
-def test_a_symlink_swapped_in_between_the_check_and_the_open_is_refused(
-    tmp_path: Path,
-) -> None:
-    backend = FileStateBackend(tmp_path)
-    backend.store(b"real")
-    other = tmp_path / "other"
-    other.write_bytes(b"swapped")
-
-    def swap() -> None:
-        os.unlink(backend.path)
-        os.symlink(other, backend.path)
-
-    backend._after_lstat = swap
+def test_a_fifo_at_the_state_path_does_not_block_a_load(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / STATE_FILE_NAME)
 
     with pytest.raises(StateTampered):
-        backend.load()
-
-
-def test_a_file_replaced_by_another_regular_file_between_check_and_open_is_refused(
-    tmp_path: Path,
-) -> None:
-    backend = FileStateBackend(tmp_path)
-    backend.store(b"real")
-
-    def swap() -> None:
-        (tmp_path / "decoy").write_bytes(b"decoy")
-        os.replace(tmp_path / "decoy", backend.path)
-
-    backend._after_lstat = swap
-
-    with pytest.raises(StateTampered):
-        backend.load()
+        FileStateBackend(tmp_path).load()
 
 
 def test_a_directory_at_the_state_path_is_tampering_on_load(tmp_path: Path) -> None:

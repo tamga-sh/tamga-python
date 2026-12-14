@@ -42,8 +42,10 @@ from tamga.offline.request import (
 )
 from tamga.offline.state import (
     MAX_RECEIPTS,
+    PENDING_FUTURE_SKEW_SECONDS,
     PENDING_IAT_SKEW_SECONDS,
     PENDING_MAX_AGE_SECONDS,
+    RECEIPT_MAX_AGE_SECONDS,
     Installed,
     Pending,
     Receipt,
@@ -104,12 +106,15 @@ class OfflineReceipt:
             :meth:`OfflineActivator.clear_deactivation_receipt`.
         license_id: The licence the released bundle was for.
         machine_id: The machine the released bundle was for.
+        created: When this receipt was made (Unix seconds). A receipt older than 7 days is
+            re-minted with a fresh nonce and time when shown again, so it is never stale.
     """
 
     request: OfflineRequest
     jti: str
     license_id: str
     machine_id: str
+    created: int
 
 
 @dataclass(frozen=True)
@@ -136,9 +141,17 @@ def _same(left: str, right: str) -> bool:
     )
 
 
-def _live_pending(record: StateRecord, now: int) -> Pending | None:
+def _live_pending(record: StateRecord, now: int, trusted_now: int | None = None) -> Pending | None:
+    """The pending request, unless it expired (30 days) or comes from the future.
+
+    A request created more than 300 s after the trusted time was made while the clock ran
+    ahead: it must not block every later import with a nonce mismatch.
+    """
     pending = record.pending
     if pending is None or now - pending.created > PENDING_MAX_AGE_SECONDS:
+        return None
+    reference = now if trusted_now is None else trusted_now
+    if pending.created - reference > PENDING_FUTURE_SKEW_SECONDS:
         return None
     return pending
 
@@ -219,6 +232,10 @@ class OfflineActivator:
             raise ClockRollback(system_now, high_water)
         return max(system_now, high_water)
 
+    def _seen_now(self, record: StateRecord, system_now: int) -> int:
+        """The later of the clock and the highest time seen, without the rollback refusal."""
+        return max(system_now, record.high_water, self._memo_hw)
+
     def trusted_now(self) -> int:
         """The time offline verification trusts, in Unix seconds.
 
@@ -244,7 +261,8 @@ class OfflineActivator:
         """
         with self._lock:
             record = self._load()
-            pending = _live_pending(record, self._cfg.clock())
+            system_now = self._cfg.clock()
+            pending = _live_pending(record, system_now, self._seen_now(record, system_now))
             if record.installed is not None:
                 state = OfflineState.INSTALLED
             elif pending is not None:
@@ -271,7 +289,9 @@ class OfflineActivator:
             OfflineNoPendingRequest: If none is waiting or the last one expired.
         """
         with self._lock:
-            pending = _live_pending(self._load(), self._cfg.clock())
+            record = self._load()
+            system_now = self._cfg.clock()
+            pending = _live_pending(record, system_now, self._seen_now(record, system_now))
             if pending is None:
                 raise OfflineNoPendingRequest
             return self._show_again(pending.kind, pending.text, pending.nonce)
@@ -284,17 +304,49 @@ class OfflineActivator:
                 self._save(replace(record, pending=None))
 
     def pending_receipts(self) -> list[OfflineReceipt]:
-        """Every deactivation receipt still waiting to be delivered, oldest first."""
+        """Every deactivation receipt still waiting to be delivered, oldest first.
+
+        A receipt older than 7 days is re-minted first (fresh nonce and time, same bundle id,
+        licence and machine) and the record is replaced, because the server refuses a request
+        older than 30 days: a receipt must never be shown stale.
+        """
         with self._lock:
+            record = self._refresh_receipts(self._load())
             return [
                 OfflineReceipt(
                     request=self._show_again(RequestKind.DEACTIVATE, r.text, r.nonce),
                     jti=r.jti,
                     license_id=r.license_id,
                     machine_id=r.machine_id,
+                    created=r.created,
                 )
-                for r in self._load().receipts
+                for r in record.receipts
             ]
+
+    def _refresh_receipts(self, record: StateRecord) -> StateRecord:
+        """Re-mint every receipt older than a week; store once if any changed."""
+        now = self._cfg.clock()
+        if not any(now - r.created > RECEIPT_MAX_AGE_SECONDS for r in record.receipts):
+            return record
+        renewed = []
+        for receipt in record.receipts:
+            if now - receipt.created <= RECEIPT_MAX_AGE_SECONDS:
+                renewed.append(receipt)
+                continue
+            fields = self._fields(
+                RequestKind.DEACTIVATE, receipt.license_id, receipt.machine_id, MachineInfo(), now
+            )
+            request = encode_request(fields, self._cfg.page_base_url)
+            renewed.append(
+                replace(
+                    receipt,
+                    nonce=request.nonce,
+                    digest=request.digest,
+                    text=request.text,
+                    created=now,
+                )
+            )
+        return self._save(replace(record, receipts=tuple(renewed)))
 
     def clear_deactivation_receipt(self, jti: str) -> None:
         """Forget the receipt of the bundle with this ``jti``.
@@ -383,7 +435,7 @@ class OfflineActivator:
             if kind is RequestKind.ACTIVATE and record.installed is not None:
                 raise OfflineAlreadyInstalled
             now = self._cfg.clock()
-            pending = _live_pending(record, now)
+            pending = _live_pending(record, now, self._seen_now(record, now))
             if pending is not None and pending.kind is kind:
                 return self._show_again(kind, pending.text, pending.nonce)
             license_id, machine_id = self._cfg.license_id, None
@@ -430,7 +482,7 @@ class OfflineActivator:
             installed = record.installed
             if installed is None:
                 if record.receipts:
-                    last = record.receipts[-1]
+                    last = self._refresh_receipts(record).receipts[-1]
                     return self._show_again(RequestKind.DEACTIVATE, last.text, last.nonce)
                 raise StateMissing("there is no installed bundle to deactivate")
             if len(record.receipts) >= MAX_RECEIPTS:
@@ -545,7 +597,7 @@ class OfflineActivator:
             if info.jti in record.tombstones:
                 raise OfflineBundleRevoked
             system_now = self._cfg.clock()  # the one clock read of this call
-            pending = _live_pending(record, system_now)
+            pending = _live_pending(record, system_now, self._seen_now(record, system_now))
             if pending is None:
                 raise OfflineNoPendingRequest
             if (

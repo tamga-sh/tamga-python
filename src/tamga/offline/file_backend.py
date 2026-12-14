@@ -41,6 +41,7 @@ TEMP_SUFFIX = ".tmp"
 _WIN_ACCESS_DENIED = 5
 _WIN_SHARING_VIOLATION = 32
 _NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_NON_BLOCK = getattr(os, "O_NONBLOCK", 0)
 _CLOSE_ON_EXEC = getattr(os, "O_CLOEXEC", 0)
 _BINARY = getattr(os, "O_BINARY", 0)
 
@@ -103,10 +104,9 @@ class FileStateBackend:
             raise OfflineConfigError("the state directory is empty")
         self._dir = text
         self._path = os.path.join(text, STATE_FILE_NAME)
-        # Seams for tests: a failing directory sync, a swap between lstat and open, the
+        # Seams for tests: a failing directory sync, the
         # clock and the platform the rename retry keys on.
         self._sync_dir: Callable[[str], None] = _sync_directory
-        self._after_lstat: Callable[[], None] | None = None
         self._now: Callable[[], float] = time.time
         self._sleep: Callable[[float], None] = time.sleep
         self._platform = sys.platform
@@ -123,35 +123,31 @@ class FileStateBackend:
     def load(self) -> bytes | None:
         """The stored record, or ``None`` when nothing was stored yet.
 
+        Every check runs on the opened handle: it is opened without following a symbolic
+        link and without blocking (so a FIFO cannot hang a caller that holds a lock), then
+        ``fstat`` must say a regular file within the size cap. Nothing is compared with an
+        earlier ``lstat``, so a file that a concurrent :meth:`store` legitimately replaced
+        while this ran is not tampering.
+
         Raises:
-            StateTampered: If the entry is a symbolic link, not a regular file, swapped
-                while being read, or over 2 MiB.
+            StateTampered: If the entry is a symbolic link, not a regular file or over 2 MiB.
             StateBackendError: On any other I/O failure.
         """
+        if not _NO_FOLLOW and os.path.islink(self._path):
+            # No O_NOFOLLOW on this platform (Windows): a link is refused before the open.
+            raise StateTampered("the state entry is a symbolic link")
         try:
-            before = os.lstat(self._path)
+            fd = os.open(
+                self._path, os.O_RDONLY | _NO_FOLLOW | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY
+            )
         except (FileNotFoundError, NotADirectoryError):
             return None
         except OSError as exc:
-            raise StateBackendError("could not read the offline state") from exc
-        if not stat.S_ISREG(before.st_mode):
-            raise StateTampered("the state entry is not a regular file")
-        if self._after_lstat is not None:
-            self._after_lstat()
-        return self._read_checked(before)
-
-    def _read_checked(self, before: os.stat_result) -> bytes:
-        try:
-            fd = os.open(self._path, os.O_RDONLY | _NO_FOLLOW | _CLOSE_ON_EXEC | _BINARY)
-        except OSError as exc:
-            if exc.errno == errno.ELOOP:
-                raise StateTampered("the state entry is a symbolic link") from exc
-            raise StateBackendError("could not read the offline state") from exc
+            raise self._open_failure(exc) from exc
         try:
             opened = os.fstat(fd)
-            # The handle must be the very file that was checked, or it is not the state file.
-            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
-                raise StateTampered("the state file changed while it was being read")
+            if not stat.S_ISREG(opened.st_mode):
+                raise StateTampered("the state entry is not a regular file")
             with os.fdopen(fd, "rb", closefd=False) as handle:
                 data = handle.read(MAX_STATE_FILE_BYTES + 1)
         except OSError as exc:
@@ -161,6 +157,20 @@ class FileStateBackend:
         if len(data) > MAX_STATE_FILE_BYTES:
             raise StateTampered(f"the state file is larger than {MAX_STATE_FILE_BYTES} bytes")
         return data
+
+    def _open_failure(self, exc: OSError) -> StateTampered | StateBackendError:
+        """Classify a failed open: a link or a directory is damage, anything else is I/O."""
+        if exc.errno == errno.ELOOP:
+            return StateTampered("the state entry is a symbolic link")
+        if exc.errno in {errno.EISDIR, errno.EACCES}:
+            # Windows cannot open a directory for reading; the path decides on the error path.
+            try:
+                mode = os.lstat(self._path).st_mode
+            except OSError:
+                return StateBackendError("could not read the offline state")
+            if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+                return StateTampered("the state entry is not a regular file")
+        return StateBackendError("could not read the offline state")
 
     def store(self, data: bytes) -> None:
         """Replace the record atomically.

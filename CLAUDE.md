@@ -774,6 +774,9 @@ wrong — these replace it.
   regenerate them here. ML-DSA signing is randomised: vectors are verify-only.
 - `tamga.testing` carries the bundle builder (`OfflineBundleParams.answering`, `build_offline_bundle`);
   the production package must never import `tamga.testing` (a test runs the import in a subprocess).
+- Round-4 rules (A21-A24): `pending_receipts()` re-mints a receipt older than 7 days; the state file is
+  checked on the opened handle only (no lstat comparison: a concurrent store is not tampering); a pending
+  request more than 300 s ahead of the trusted time is not live; every refused vector is the bare opaque error.
 - The licence key lives only in a `Secret` and the sealing key; a test greps every repr, str and error
   for it. Do not add a field that holds it in the clear.
 

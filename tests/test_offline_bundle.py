@@ -72,6 +72,14 @@ def test_every_refused_vector_is_the_one_opaque_error(case: dict[str, Any]) -> N
         assert caught.value.code == "OFFLINE_BUNDLE_INVALID"
 
 
+def test_the_vectors_that_fail_at_or_before_the_signature_are_all_covered_by_the_bare_error() -> (
+    None
+):
+    names = {c["name"] for c in REFUSED}
+
+    assert {"signed_with_empty_context", "signed_by_a_key_not_in_the_set"} <= names
+
+
 def test_nothing_is_decoded_before_the_signature_verified(monkeypatch: pytest.MonkeyPatch) -> None:
     def forbidden(_enc: str) -> dict[str, Any]:
         raise AssertionError("the payload was decoded before the signature check")

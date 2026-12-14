@@ -1104,3 +1104,133 @@ def test_activator_accepts_a_real_class_not_a_copy_of_the_key() -> None:
 
     assert isinstance(activator, OfflineActivator)
     assert activator._cfg.license_key.reveal() == SECRET_KEY
+
+
+# --- A21: a re-shown receipt is never stale ---------------------------------------------
+
+WEEK = 7 * DAY
+
+
+def test_a_receipt_older_than_a_week_is_re_minted_when_shown_again() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    _, installed = flow.activate(activator)
+    first = activator.create_deactivation_receipt()
+
+    flow.clock.now = T0 + WEEK + 1
+    [shown] = activator.pending_receipts()
+
+    assert shown.request.text != first.text
+    assert shown.request.nonce != first.nonce
+    assert shown.jti == installed.bundle.jti
+    assert shown.license_id == installed.bundle.license_id
+    assert shown.machine_id == installed.bundle.machine_id
+    assert shown.created == T0 + WEEK + 1
+    payload = decode_request(shown.request.text)
+    assert payload["kind"] == "deactivate"
+    assert payload["iat"] == T0 + WEEK + 1
+    assert payload["license_id"] == installed.bundle.license_id
+    assert payload["machine_id"] == installed.bundle.machine_id
+    assert flow.record().receipts[0].text == shown.request.text
+
+
+def test_a_receipt_exactly_a_week_old_is_shown_unchanged() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    first = activator.create_deactivation_receipt()
+
+    flow.clock.now = T0 + WEEK
+    stores = flow.backend.stores
+    [shown] = activator.pending_receipts()
+
+    assert shown.request == first
+    assert shown.created == T0
+    assert flow.backend.stores == stores
+
+
+def test_asking_for_the_receipt_again_with_nothing_installed_re_mints_a_stale_one() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    first = activator.create_deactivation_receipt()
+
+    flow.clock.now = T0 + WEEK + 5
+    again = activator.create_deactivation_receipt()
+
+    assert again.nonce != first.nonce
+    assert decode_request(again.text)["iat"] == T0 + WEEK + 5
+    assert activator.create_deactivation_receipt() == again
+
+
+def test_only_the_stale_receipts_of_a_list_are_re_minted() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    old = activator.create_deactivation_receipt()
+    flow.clock.now = T0 + 6 * DAY
+    flow.activate(activator)
+    fresh = activator.create_deactivation_receipt()
+
+    flow.clock.now = T0 + WEEK + 1
+    first, second = activator.pending_receipts()
+
+    assert first.request != old
+    assert second.request == fresh
+
+
+def test_a_pending_activation_is_never_re_minted() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    request = activator.create_request(RequestKind.ACTIVATE)
+
+    flow.clock.now = T0 + 20 * DAY
+
+    assert activator.pending_request() == request
+    assert activator.create_request(RequestKind.ACTIVATE) == request
+
+
+def test_a_failed_re_mint_store_is_a_backend_error() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    activator.create_deactivation_receipt()
+    flow.clock.now = T0 + WEEK + 1
+    flow.backend.fail_store = OSError("read-only")
+
+    with pytest.raises(StateBackendError):
+        activator.pending_receipts()
+
+
+# --- A23: a request from the future is not live -----------------------------------------
+
+
+def test_a_request_made_while_the_clock_ran_ahead_does_not_block_later_imports() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.clock.now = T0 + 1000
+    ahead = activator.create_request(RequestKind.ACTIVATE)
+
+    flow.clock.now = T0 + 600
+    assert activator.status().state is OfflineState.NONE
+    with pytest.raises(OfflineNoPendingRequest):
+        activator.pending_request()
+    with pytest.raises(OfflineNoPendingRequest):
+        activator.import_bundle(flow.bundle_for(ahead, iat=T0 + 600))
+    replacement = activator.create_request(RequestKind.ACTIVATE)
+
+    assert replacement.nonce != ahead.nonce
+    assert activator.import_bundle(flow.bundle_for(replacement)).bundle.iat == T0 + 600
+
+
+def test_a_request_300_seconds_ahead_is_live_and_301_is_not() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.clock.now = T0 + 300
+    request = activator.create_request(RequestKind.ACTIVATE)
+
+    flow.clock.now = T0
+    assert activator.pending_request() == request
+    flow.clock.now = T0 - 1
+    with pytest.raises(OfflineNoPendingRequest):
+        activator.pending_request()

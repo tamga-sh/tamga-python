@@ -945,7 +945,13 @@ else:
 - **Recovery.** A damaged state record is `STATE_TAMPERED`. A new `create_request(ACTIVATE)` starts
   over from an empty record and the server adopts the same machine, so no seat is lost. The time mark,
   the list of deactivated bundles and every outstanding receipt are lost with it, exactly as if the
-  file had been deleted.
+  file had been deleted. A record that fails to open under the configured licence key or
+  fingerprint is indistinguishable from damage, so a mis-set licence key also reads as
+  `STATE_TAMPERED` and an activation request recovers from it the same way: check the key first.
+- **Receipts do not go stale.** A stored deactivation receipt older than 7 days is re-minted (fresh
+  nonce and time, same bundle) when it is shown again, because the server refuses 30-day-old
+  requests. A pending activation or renewal is never re-minted; it expires after 30 days, and a
+  request created more than 5 minutes ahead of the trusted time is treated as not pending.
 
 **Residual risk, in plain words.** The local state is sealed with a key derived from the licence key
 and the machine fingerprint. That makes it tamper-evident to anyone without them and bound to one

@@ -26,7 +26,7 @@ from tamga.offline import activator as activator_module
 from tamga.offline import config as config_module
 from tamga.offline import file_backend as backend_module
 from tamga.offline.config import normalize_page_base_url
-from tamga.offline.file_backend import FileStateBackend
+from tamga.offline.file_backend import STATE_FILE_NAME, FileStateBackend
 from tamga.offline.request import InvalidOfflineRequest, check_text
 from tamga.offline.state import Pending
 from tests.offline_flow import T0, Flow, edited_bundle
@@ -117,15 +117,63 @@ def test_the_directory_sync_is_skipped_on_windows(monkeypatch: pytest.MonkeyPatc
     backend_module._sync_directory("/definitely/not/a/directory")
 
 
-def test_an_unreadable_state_path_is_a_backend_error(
+def _deny_open(monkeypatch: pytest.MonkeyPatch, path: str, code: int) -> None:
+    real = os.open
+
+    def deny(target: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        if str(target) == path:
+            raise OSError(code, "refused")
+        return real(target, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", deny)
+
+
+def test_a_refused_open_whose_classification_also_fails_is_a_backend_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    backend = FileStateBackend(tmp_path)
+    _deny_open(monkeypatch, backend.path, errno.EACCES)
+
     def denied(_path: Any) -> None:
         raise PermissionError(errno.EACCES, "denied")
 
     monkeypatch.setattr(os, "lstat", denied)
 
     with pytest.raises(StateBackendError):
+        backend.load()
+
+
+def test_a_directory_that_cannot_be_opened_is_tampering_as_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    (tmp_path / STATE_FILE_NAME).mkdir()
+    _deny_open(monkeypatch, backend.path, errno.EACCES)
+
+    with pytest.raises(StateTampered):
+        backend.load()
+
+
+def test_a_plain_file_that_cannot_be_opened_is_a_backend_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"x")
+    _deny_open(monkeypatch, backend.path, errno.EACCES)
+
+    with pytest.raises(StateBackendError):
+        backend.load()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
+def test_a_link_is_refused_up_front_where_the_platform_cannot_refuse_it_on_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "elsewhere").write_bytes(b"x")
+    (tmp_path / STATE_FILE_NAME).symlink_to(tmp_path / "elsewhere")
+    monkeypatch.setattr(backend_module, "_NO_FOLLOW", 0)
+
+    with pytest.raises(StateTampered):
         FileStateBackend(tmp_path).load()
 
 

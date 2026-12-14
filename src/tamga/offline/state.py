@@ -323,3 +323,7 @@ PENDING_MAX_AGE_SECONDS = 30 * 24 * 3600
 """A request waits this long for its bundle: the server's own freshness window."""
 PENDING_IAT_SKEW_SECONDS = 300
 """How far before its request a bundle's ``iat`` may lie."""
+PENDING_FUTURE_SKEW_SECONDS = 300
+"""A pending request created more than this far after the trusted time is not live."""
+RECEIPT_MAX_AGE_SECONDS = 7 * 24 * 3600
+"""A stored receipt older than this is re-minted when shown: the server refuses 30-day-old ones."""
