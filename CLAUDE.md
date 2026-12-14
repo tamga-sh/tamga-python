@@ -36,6 +36,7 @@ src/tamga/
 │                         #   artifacts) + all endpoint methods + the two heartbeat schedulers
 ├── transport.py          # httpx wiring, 5 auth transports, header handling, URL builders
 ├── proof.py               # offline proof v3. only: verify_offline_proof_v3 + ProofResult
+├── offline/               # module 21, air-gapped activation (see "Offline activation" below)
 ├── response_signing.py     # signed validation replies (RFC 9421 subset, ML-DSA-87)
 ├── fingerprint/
 │   ├── components.py       # machine_fingerprint: canonicalise caller-chosen components (pure)
@@ -752,6 +753,29 @@ wrong — these replace it.
 - **The default timeout is 45s, above the server's own 30s.** At an equal 30s the two race and a
   slow request surfaces as a local timeout with no `X-Request-Id`, instead of the server's `504`,
   which carries one.
+
+## Offline activation (module 21)
+
+`src/tamga/offline/` is the air-gapped activation flow; the contract is `docs/sdk.md` section 19 and
+`docs/plans/21-offline-activation.md` in the API repository (amendments A1-A20 win over the first draft).
+
+- `request.py` builds the `tor1.` text with members in the contract's order (never a sorted map: the
+  server hashes the text as sent) and mirrors every rule the server enforces. `bundle.py` opens a
+  `.tamga`: signature first, under context `tamga/offline-bundle/v1`, checked over the base64 string
+  `enc` before it is decoded, then one opaque `OfflineBundleInvalid` for every failure.
+- `state.py` seals the record (AES-256-GCM, key = HKDF of licence key + account + product +
+  fingerprint, AAD `tamga-offline-state/v1`); `file_backend.py` is the atomic, symlink-refusing file
+  store. The plaintext layout is this SDK's own, not a cross-SDK format.
+- `activator.py` holds the order of checks (import: envelope, signature with `active` keys, identity,
+  tombstone, pending, replay/outdated, time, pair verifier) and the single clock read per public call.
+  `verify_installed` accepts any key of the set; only an import restricts to `active`.
+- The vectors in `tests/fixtures/offline/` are vendored from the API repo (`PROVENANCE.md` pins the
+  commit and SHA-256s; `tests/test_offline_vectors_provenance.py` fails on a hand edit). Never
+  regenerate them here. ML-DSA signing is randomised: vectors are verify-only.
+- `tamga.testing` carries the bundle builder (`OfflineBundleParams.answering`, `build_offline_bundle`);
+  the production package must never import `tamga.testing` (a test runs the import in a subprocess).
+- The licence key lives only in a `Secret` and the sealing key; a test greps every repr, str and error
+  for it. Do not add a field that holds it in the clear.
 
 ## Testing
 
