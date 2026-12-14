@@ -61,12 +61,17 @@ class SpyBackend:
         self.stores = 0
         self.unlocked_stores = 0
         self.held = 0
+        self.lock_calls = 0
+        self.fail_lock: Exception | None = None
         self.fail_store: Exception | None = None
         self.fail_load: Exception | None = None
         self.after_load: Callable[[], None] | None = None
 
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
+        self.lock_calls += 1
+        if self.fail_lock is not None:
+            raise self.fail_lock
         with self.inner.lock():
             self.held += 1
             try:

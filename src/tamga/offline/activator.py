@@ -361,11 +361,22 @@ class OfflineActivator:
         must never be shown stale.
         """
         with self._lock:
-            record = self._load()
-            if self._stale_receipts(record):
-                with self._exclusive():
-                    record = self._refresh_receipts(self._load())
+            record = self._refreshed(self._load())
             return [self._receipt_view(r) for r in record.receipts]
+
+    def _refreshed(self, record: StateRecord) -> StateRecord:
+        """``record`` with its stale receipts re-minted; the lock is taken only if one is.
+
+        If the lock or the store is unavailable the re-minted receipts are still returned (in
+        memory), never an error: a receipt must stay deliverable (A36).
+        """
+        if not self._stale_receipts(record):
+            return record
+        try:
+            with self._exclusive():
+                return self._refresh_receipts(self._load())
+        except StateBackendError:
+            return self._refresh_receipts(record, persist=False)
 
     def _receipt_view(self, receipt: Receipt) -> OfflineReceipt:
         request = self._show_again(RequestKind.DEACTIVATE, receipt.text, receipt.nonce)
@@ -392,7 +403,7 @@ class OfflineActivator:
             or receipt.created - trusted > PENDING_FUTURE_SKEW_SECONDS
         )
 
-    def _refresh_receipts(self, record: StateRecord) -> StateRecord:
+    def _refresh_receipts(self, record: StateRecord, *, persist: bool = True) -> StateRecord:
         """Re-mint every receipt that is too old or dated ahead, at the trusted time (A36).
 
         Older than a week would near the server's 30-day window; dated more than 300 s ahead
@@ -430,6 +441,8 @@ class OfflineActivator:
             self._reminted[receipt.jti] = fresh
             renewed.append(fresh)
         updated = replace(record, receipts=tuple(renewed))
+        if not persist:
+            return updated
         try:
             saved = self._save(updated)
         except StateBackendError:
@@ -517,6 +530,37 @@ class OfflineActivator:
                 "create_request builds activate and renew requests; "
                 "use create_deactivation_receipt for deactivate"
             )
+        with self._lock:
+            answer = self._request_without_writing(kind)
+            if answer is not None:
+                return answer
+            return self._write_request(kind, machine)
+
+    def _request_without_writing(self, kind: RequestKind) -> OfflineRequest | None:
+        """Answer or refuse a request call that needs no write, without taking the lock.
+
+        A refused call (an activation while installed, a renewal with nothing installed) and
+        the idempotent answer to a pending request must not create the state directory or its
+        lock file. ``None`` means a write is needed.
+        """
+        try:
+            record = self._load()
+        except StateTampered:
+            if kind is not RequestKind.ACTIVATE:
+                raise
+            return None  # recovery rewrites the record
+        record = self._without_revoked(record)
+        if kind is RequestKind.ACTIVATE and record.installed is not None:
+            raise OfflineAlreadyInstalled
+        if kind is RequestKind.RENEW and record.installed is None:
+            raise StateMissing("a renewal needs an installed bundle")
+        now = self._cfg.clock()
+        pending = _live_pending(record, now, self._seen_now(record, now))
+        if pending is not None and pending.kind is kind:
+            return self._show_again(kind, pending.text, pending.nonce)
+        return None
+
+    def _write_request(self, kind: RequestKind, machine: MachineInfo | None) -> OfflineRequest:
         with self._exclusive():
             try:
                 record = self._load()
@@ -576,15 +620,26 @@ class OfflineActivator:
             :meth:`clear_deactivation_receipt`. Its ``request.file_name`` carries a digest of
             the bundle id, so the receipts of several bundles never share a file name.
         """
+        with self._lock:
+            record = self._without_revoked(self._load())
+            if record.installed is None or len(record.receipts) >= MAX_RECEIPTS:
+                return self._deactivation_without_writing(record)
+            return self._write_deactivation()
+
+    def _deactivation_without_writing(self, record: StateRecord) -> OfflineReceipt:
+        """The outcome of a deactivation call that stores nothing new (no lock taken)."""
+        if record.installed is None:
+            if record.receipts:
+                return self._receipt_view(self._refreshed(record).receipts[-1])
+            raise StateMissing("there is no installed bundle to deactivate")
+        raise OfflineReceiptLimit
+
+    def _write_deactivation(self) -> OfflineReceipt:
         with self._exclusive():
             record = self._without_revoked(self._load())
             installed = record.installed
-            if installed is None:
-                if record.receipts:
-                    return self._receipt_view(self._refresh_receipts(record).receipts[-1])
-                raise StateMissing("there is no installed bundle to deactivate")
-            if len(record.receipts) >= MAX_RECEIPTS:
-                raise OfflineReceiptLimit
+            if installed is None or len(record.receipts) >= MAX_RECEIPTS:
+                return self._deactivation_without_writing(record)
             now = self._cfg.clock()
             fields = self._fields(
                 RequestKind.DEACTIVATE,
@@ -689,60 +744,69 @@ class OfflineActivator:
         """
         opened = self._open(bundle_text, live_keys_only=True)
         info = opened.info
-        with self._exclusive():
-            record = self._load()
-            # Revoked first: a deactivated bundle replayed later must say so, not
-            # "no request pending".
-            if info.jti in record.tombstones:
-                raise OfflineBundleRevoked
-            record = self._without_revoked(record)
+        with self._lock:
             system_now = self._cfg.clock()  # the one clock read of this call
-            pending = _live_pending(record, system_now, self._seen_now(record, system_now))
-            if pending is None:
-                raise OfflineNoPendingRequest
-            if (
-                pending.kind is not info.kind
-                or not _same(pending.nonce, info.request_nonce)
-                or not _same(pending.digest, info.request_digest)
-                or info.iat < pending.created - PENDING_IAT_SKEW_SECONDS
-            ):
-                raise OfflineNonceMismatch
-            installed = record.installed
-            if info.kind is RequestKind.ACTIVATE and installed is not None:
-                raise OfflineAlreadyInstalled
-            if info.kind is RequestKind.RENEW:
-                if installed is None:
-                    # A25: import never answers STATE_MISSING; nothing is left to renew.
-                    raise OfflineNoPendingRequest
-                if (
-                    not _same(installed.license_id, info.license_id)
-                    or not _same(installed.machine_id, info.machine_id)
-                    or info.iat <= installed.iat
-                ):
-                    raise OfflineBundleOutdated
-            # A fresh server-signed bundle is the evidence for the time, so an import does
-            # not consult the stored mark: it is the way out of a stuck CLOCK_ROLLBACK.
-            if info.iat > system_now + BUNDLE_ISSUED_SKEW_SECONDS:
-                raise FileNotYetValid("the bundle was issued after the system time")
+            # Every refusal is decided before the lock is taken, so a refused import creates
+            # neither the state directory nor its lock file. The record is checked again under
+            # the lock, because it may have changed while the files were being verified.
+            self._gate_import(self._load(), info, system_now)
             now = max(system_now, info.iat)
             verified = self._verify_pair(opened, now)
-            self._save(
-                replace(
-                    record,
-                    installed=Installed(
-                        bundle=opened.canonical,
-                        jti=info.jti,
-                        iat=info.iat,
-                        exp=info.exp,
-                        license_id=info.license_id,
-                        machine_id=info.machine_id,
+            with self._exclusive():
+                record = self._gate_import(self._load(), info, system_now)
+                self._save(
+                    replace(
+                        record,
+                        installed=Installed(
+                            bundle=opened.canonical,
+                            jti=info.jti,
+                            iat=info.iat,
+                            exp=info.exp,
+                            license_id=info.license_id,
+                            machine_id=info.machine_id,
+                        ),
+                        pending=None,
+                        high_water=now,
                     ),
-                    pending=None,
-                    high_water=now,
-                ),
-                reset_mark=True,
-            )
+                    reset_mark=True,
+                )
             return verified
+
+    def _gate_import(self, record: StateRecord, info: BundleInfo, system_now: int) -> StateRecord:
+        """Refuse a bundle that does not answer the pending request; no file is opened."""
+        # Revoked first: a deactivated bundle replayed later must say so, not
+        # "no request pending".
+        if info.jti in record.tombstones:
+            raise OfflineBundleRevoked
+        record = self._without_revoked(record)
+        pending = _live_pending(record, system_now, self._seen_now(record, system_now))
+        if pending is None:
+            raise OfflineNoPendingRequest
+        if (
+            pending.kind is not info.kind
+            or not _same(pending.nonce, info.request_nonce)
+            or not _same(pending.digest, info.request_digest)
+            or info.iat < pending.created - PENDING_IAT_SKEW_SECONDS
+        ):
+            raise OfflineNonceMismatch
+        installed = record.installed
+        if info.kind is RequestKind.ACTIVATE and installed is not None:
+            raise OfflineAlreadyInstalled
+        if info.kind is RequestKind.RENEW:
+            if installed is None:
+                # A25: import never answers STATE_MISSING; nothing is left to renew.
+                raise OfflineNoPendingRequest
+            if (
+                not _same(installed.license_id, info.license_id)
+                or not _same(installed.machine_id, info.machine_id)
+                or info.iat <= installed.iat
+            ):
+                raise OfflineBundleOutdated
+        # A fresh server-signed bundle is the evidence for the time, so an import does
+        # not consult the stored mark: it is the way out of a stuck CLOCK_ROLLBACK.
+        if info.iat > system_now + BUNDLE_ISSUED_SKEW_SECONDS:
+            raise FileNotYetValid("the bundle was issued after the system time")
+        return record
 
     def _verify_record(self, record: StateRecord, system_now: int) -> VerifiedOffline:
         """Verify the installed bundle of ``record`` at the trusted time; writes nothing."""

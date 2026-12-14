@@ -358,3 +358,94 @@ def test_a_replacement_that_does_not_verify_reports_that_failure_once() -> None:
         activator.verify_installed()
 
     assert flow.backend.stores == stores  # a refused verification writes nothing
+
+
+# --- R2-PSEC-2: a lock that cannot be had never hides a re-minted receipt --------------------
+
+
+def _stale_receipt_flow() -> tuple[Flow, OfflineActivator]:
+    flow = Flow()
+    activator = _installed(flow)
+    activator.create_deactivation_receipt()
+    flow.clock.now += 8 * 24 * 3600
+    flow.backend.fail_lock = StateBackendError("timed out waiting for the offline state lock")
+    return flow, activator
+
+
+def test_pending_receipts_still_lists_the_re_minted_receipt_when_the_lock_fails() -> None:
+    flow, activator = _stale_receipt_flow()
+    stored = flow.record().receipts[0]
+
+    [shown] = activator.pending_receipts()
+
+    assert shown.created == flow.clock.now
+    assert shown.request.text != stored.text
+    assert flow.record().receipts[0] == stored  # nothing could be persisted
+
+
+def test_create_deactivation_receipt_returns_the_re_minted_receipt_when_the_lock_fails() -> None:
+    flow, activator = _stale_receipt_flow()
+
+    receipt = activator.create_deactivation_receipt()
+
+    assert receipt.created == flow.clock.now
+
+
+def test_the_re_minted_receipt_is_the_same_on_the_next_call_and_persists_with_the_lock() -> None:
+    flow, activator = _stale_receipt_flow()
+    [one] = activator.pending_receipts()
+    flow.backend.fail_lock = None
+
+    [two] = activator.pending_receipts()
+
+    assert two == one
+    assert flow.record().receipts[0].text == one.request.text
+
+
+# --- R2-PSEC-5: a call that cannot write never takes the lock --------------------------------
+
+
+def _locks_of(call: object, flow: Flow) -> int:
+    before = flow.backend.lock_calls
+    with pytest.raises(Exception):  # noqa: B017 - every one of these calls is refused
+        call()  # type: ignore[operator]
+    return flow.backend.lock_calls - before
+
+
+def test_refused_calls_take_no_lock() -> None:
+    flow = Flow()
+    activator = flow.activator()
+
+    assert _locks_of(lambda: activator.create_request(RequestKind.RENEW), flow) == 0
+    assert _locks_of(activator.create_deactivation_receipt, flow) == 0
+    request = activator.create_request(RequestKind.ACTIVATE)
+    bundle = flow.bundle_for(request)
+    activator.discard_pending()
+    assert _locks_of(lambda: activator.import_bundle(bundle), flow) == 0  # no pending request
+    other_request = activator.create_request(RequestKind.ACTIVATE)
+    locks = flow.backend.lock_calls
+    assert activator.create_request(RequestKind.ACTIVATE) == other_request
+    assert flow.backend.lock_calls == locks  # the idempotent answer writes nothing
+
+
+def test_an_installed_device_refuses_activation_without_the_lock() -> None:
+    flow = Flow()
+    activator = _installed(flow)
+
+    assert _locks_of(lambda: activator.create_request(RequestKind.ACTIVATE), flow) == 0
+
+
+def test_a_refused_call_leaves_a_missing_state_directory_missing(tmp_path: Path) -> None:
+    from tamga.offline import FileStateBackend
+
+    directory = tmp_path / "never-created"
+    activator = Flow().activator(state=FileStateBackend(directory))
+
+    for call in (
+        lambda: activator.create_request(RequestKind.RENEW),
+        activator.create_deactivation_receipt,
+    ):
+        with pytest.raises(Exception):  # noqa: B017
+            call()
+
+    assert not directory.exists()
