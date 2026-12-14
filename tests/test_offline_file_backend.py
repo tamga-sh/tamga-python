@@ -772,3 +772,69 @@ def test_a_platform_without_the_locking_module_fails_closed(
     ):
         ran.append(True)
     assert not ran
+
+
+# --- A38: the bounded wait runs on a monotonic clock and sleeps on every iteration -----------
+
+
+def test_the_lock_deadline_is_monotonic_and_every_retry_sleeps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(file_backend, "_try_lock", lambda fd: False)
+    ticks = iter(range(10_000))
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        assert len(sleeps) < 100, "the wait never ended"
+
+    backend = FileStateBackend(tmp_path)
+    backend._monotonic = lambda: float(next(ticks))  # one second per reading
+    backend._now = lambda: 1_700_000_000.0  # the wall clock is stuck: it must not matter
+    backend._sleep = sleep
+
+    with pytest.raises(StateBackendError, match="timed out"), backend.lock():
+        pass
+
+    assert 9 <= len(sleeps) <= 11  # one sleep per refused attempt until ten seconds passed
+    assert all(seconds > 0 for seconds in sleeps)
+
+
+def test_a_wall_clock_jump_backwards_does_not_extend_the_lock_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(file_backend, "_try_lock", lambda fd: False)
+    ticks = iter(range(10_000))
+    wall = iter(range(1_700_000_000, 0, -1000))  # an NTP step backwards on every reading
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        assert len(sleeps) < 100, "the wait never ended"
+
+    backend = FileStateBackend(tmp_path)
+    backend._monotonic = lambda: float(next(ticks))
+    backend._now = lambda: float(next(wall))
+    backend._sleep = sleep
+
+    with pytest.raises(StateBackendError, match="timed out"), backend.lock():
+        pass
+
+
+def test_a_lock_error_ends_the_wait_at_once_without_retrying(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[int] = []
+
+    def broken(fd: int) -> bool:
+        attempts.append(fd)
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(file_backend, "_try_lock", broken)
+    backend = FileStateBackend(tmp_path)
+    backend._sleep = lambda _s: pytest.fail("an error is not retried")
+
+    with pytest.raises(StateBackendError), backend.lock():
+        pass
+
+    assert len(attempts) == 1

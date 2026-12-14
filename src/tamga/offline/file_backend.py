@@ -148,6 +148,7 @@ class FileStateBackend:
         # clock and the platform the rename retry keys on.
         self._sync_dir: Callable[[str], None] = _sync_directory
         self._now: Callable[[], float] = time.time
+        self._monotonic: Callable[[], float] = time.monotonic
         self._sleep: Callable[[float], None] = time.sleep
         self._platform = sys.platform
 
@@ -193,10 +194,10 @@ class FileStateBackend:
             os.close(fd)  # closing drops the lock
 
     def _acquire(self, fd: int) -> None:
-        deadline = self._now() + self._lock_timeout
+        deadline = self._monotonic() + self._lock_timeout  # never the wall clock (A38)
         try:
             while not _try_lock(fd):
-                if self._now() >= deadline:
+                if self._monotonic() >= deadline:
                     raise StateBackendError("timed out waiting for the offline state lock")
                 self._sleep(LOCK_POLL_SECONDS)
         except (OSError, ImportError) as exc:
