@@ -212,7 +212,7 @@ def _is_forbidden(char: str) -> bool:
     return any(low <= code <= high for low, high in _FORMAT)
 
 
-def _check_text(value: object, maximum: int, what: str) -> str:
+def check_text(value: object, maximum: int, what: str) -> str:
     """Free text as the server accepts it; returns the value, raises naming only ``what``."""
     if not isinstance(value, str):
         raise InvalidOfflineRequest(f"{what} must be text")
@@ -231,7 +231,7 @@ def _check_text(value: object, maximum: int, what: str) -> str:
 
 
 def _check_sdk(sdk: object) -> str:
-    text = _check_text(sdk, _MAX_SDK_BYTES, "sdk identifier")
+    text = check_text(sdk, _MAX_SDK_BYTES, "sdk identifier")
     name, separator, version = text.partition("/")
     if not separator or not _has_visible(name) or not _has_visible(version):
         raise InvalidOfflineRequest("sdk identifier must be <name>/<version>")
@@ -242,7 +242,8 @@ def _has_visible(part: str) -> bool:
     return any(ord(char) not in _WHITE_SPACE for char in part)
 
 
-def _check_fingerprint(fingerprint: object) -> str:
+def check_fingerprint(fingerprint: object) -> str:
+    """A fingerprint as the server accepts it: 1 to 255 bytes of text without a NUL."""
     if not isinstance(fingerprint, str):
         raise InvalidOfflineRequest("fingerprint must be text")
     try:
@@ -268,7 +269,7 @@ def _machine_members(machine: MachineInfo) -> dict[str, str | int]:
         ("platform", machine.platform),
     ):
         if value is not None:
-            members[label] = _check_text(value, _MAX_MACHINE_TEXT_BYTES, f"machine {label}")
+            members[label] = check_text(value, _MAX_MACHINE_TEXT_BYTES, f"machine {label}")
     for label, number, maximum in (
         ("cores", machine.cores, _MAX_CORES),
         ("memory", machine.memory, _MAX_BIG),
@@ -322,12 +323,12 @@ def encode_request(fields: RequestFields, page_base_url: str | None) -> OfflineR
     if isinstance(fields.iat, bool) or not isinstance(fields.iat, int) or fields.iat < 0:
         raise InvalidOfflineRequest("iat must be a non-negative integer")
     _check_ids(fields)
-    fingerprint = _check_fingerprint(fields.fingerprint)
+    fingerprint = check_fingerprint(fields.fingerprint)
     meta: dict[str, str] = {
-        "scheme": _check_text(fields.scheme, _MAX_LABEL_BYTES, "fingerprint scheme")
+        "scheme": check_text(fields.scheme, _MAX_LABEL_BYTES, "fingerprint scheme")
     }
     if fields.source is not None:
-        meta["source"] = _check_text(fields.source, _MAX_LABEL_BYTES, "fingerprint source")
+        meta["source"] = check_text(fields.source, _MAX_LABEL_BYTES, "fingerprint source")
     payload = {
         "v": 1,
         "kind": fields.kind.value,
