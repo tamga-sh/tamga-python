@@ -384,3 +384,66 @@ def test_the_canonical_lines_are_sixty_four_columns() -> None:
 
     assert all(len(line) == 64 for line in body[:-1])
     assert 0 < len(body[-1]) <= 64
+
+
+# --- A33: sig and enc must be canonical base64 -----------------------------------------------
+
+
+def _envelope_of(text: str) -> dict[str, Any]:
+    body = "".join(line for line in text.split("\n") if not line.startswith("-----"))
+    return json.loads(base64.b64decode(body))
+
+
+def _armour_envelope(envelope: dict[str, Any]) -> str:
+    return _armour_text(envelope)
+
+
+def _noncanonical(value: str) -> str:
+    """The same bytes with a different spelling: flip an unused bit of the last character."""
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    stripped = value.rstrip("=")
+    padding = len(value) - len(stripped)
+    assert padding, "the test needs a value with padding"
+    last = alphabet.index(stripped[-1])
+    flipped = last ^ 1  # the lowest bit is one of the unused ones when padding exists
+    return stripped[:-1] + alphabet[flipped] + "=" * padding
+
+
+def test_a_signature_with_non_zero_padding_bits_is_refused() -> None:
+    key = MlDsaTestKey.generate()
+    text = offline_bundle_from_json(key, json.dumps(_minimal_payload()))
+    envelope = _envelope_of(text)
+    keys = SigningKeySet([key.signing_key()])
+    assert open_bundle(text, keys, live_keys_only=True).info.jti
+    envelope["sig"] = _noncanonical(envelope["sig"])
+    assert base64.b64decode(envelope["sig"]) == base64.b64decode(_envelope_of(text)["sig"])
+
+    with pytest.raises(OfflineBundleInvalid):
+        open_bundle(_armour_envelope(envelope), keys, live_keys_only=True)
+
+
+def test_an_enc_with_non_zero_padding_bits_is_refused_even_when_validly_signed() -> None:
+    key = MlDsaTestKey.generate()
+    payload = json.dumps(_minimal_payload(), separators=(",", ":"))
+    # Pick a payload whose base64 has padding, then spell it non-canonically and sign that.
+    for extra in range(3):
+        enc = base64.b64encode((payload + " " * extra).encode()).decode()
+        if enc.endswith("="):
+            break
+    spelled = _noncanonical(enc)
+    assert base64.b64decode(spelled) == base64.b64decode(enc)
+    text = offline_bundle_armour(key, OFFLINE_BUNDLE_CONTEXT, spelled, "base64+ml-dsa-87")
+
+    with pytest.raises(OfflineBundleInvalid):
+        open_bundle(text, SigningKeySet([key.signing_key()]), live_keys_only=True)
+
+
+def test_the_stored_signature_is_the_canonical_spelling() -> None:
+    key = MlDsaTestKey.generate()
+    text = offline_bundle_from_json(key, json.dumps(_minimal_payload()))
+    opened = open_bundle(text, SigningKeySet([key.signing_key()]), live_keys_only=True)
+
+    stored = _envelope_of(opened.canonical)
+
+    assert stored["sig"] == _envelope_of(text)["sig"]
+    assert base64.b64encode(base64.b64decode(stored["sig"])).decode() == stored["sig"]

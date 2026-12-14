@@ -133,7 +133,7 @@ def _parse_envelope(text: object) -> tuple[str, bytes]:
     enc, signature, alg = envelope.get("enc"), envelope.get("sig"), envelope.get("alg")
     if not (isinstance(enc, str) and isinstance(signature, str) and alg == ALG):
         raise OfflineBundleInvalid
-    return enc, _b64(signature)
+    return enc, _canonical_b64(signature)
 
 
 def _b64(value: str) -> bytes:
@@ -141,6 +141,18 @@ def _b64(value: str) -> bytes:
         return base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise OfflineBundleInvalid from exc
+
+
+def _canonical_b64(value: str) -> bytes:
+    """Decode ``value``, refusing any spelling the encoder would not have produced (A33).
+
+    Padding bits that are not zero decode to the same bytes as the canonical text, so they
+    would let a bundle carry a different string for the same signature and sealed record.
+    """
+    raw = _b64(value)
+    if base64.b64encode(raw).decode("ascii") != value:
+        raise OfflineBundleInvalid
+    return raw
 
 
 def _json_object(raw: bytes) -> dict[str, Any]:
@@ -171,7 +183,7 @@ def _verify_signature(enc: str, signature: bytes, keys: SigningKeySet, live_only
 
 def _decode_payload(enc: str) -> dict[str, Any]:
     """Decode ``enc``. Called only once a trusted key vouched for its bytes."""
-    return _json_object(_b64(enc))
+    return _json_object(_canonical_b64(enc))
 
 
 def _mapping(parent: Mapping[str, Any], key: str) -> Mapping[str, Any]:
