@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tamga._strict_json import loads_strict
@@ -35,6 +36,7 @@ ALG = "base64+ml-dsa-87"
 MAX_BUNDLE_CHARS = 1024 * 1024
 """A bundle is about 25-30 KB; anything near this is not one."""
 
+_PEM_COLUMNS = 64
 _RESOURCE_TYPE = "offline-bundles"
 _ASCII_WHITESPACE = " \t\n\x0c\r"
 _WHITESPACE_TABLE = {ord(char): None for char in _ASCII_WHITESPACE}
@@ -80,6 +82,10 @@ class OpenedBundle:
     fingerprint: str
     license_file: str
     machine_file: str
+    canonical: str = field(repr=False, default="")
+    """The bundle re-armoured from the signed ``enc`` and ``sig`` alone (A29): no padding,
+    no unknown envelope members, 64-column lines. This, not the imported text, is what is
+    stored."""
 
 
 def open_bundle(text: object, keys: SigningKeySet, *, live_keys_only: bool) -> OpenedBundle:
@@ -100,10 +106,19 @@ def open_bundle(text: object, keys: SigningKeySet, *, live_keys_only: bool) -> O
         tamga.crypto.ml_dsa.UnsupportedBackendError: If the installed ``cryptography``
             cannot verify ML-DSA-87 at all (an installation problem, not a verdict).
     """
-    envelope = _parse_envelope(text)
-    enc, signature = envelope
+    enc, signature = _parse_envelope(text)
     _verify_signature(enc, signature, keys, live_keys_only)
-    return _shape(_decode_payload(enc))
+    return replace(_shape(_decode_payload(enc)), canonical=_canonical_text(enc, signature))
+
+
+def _canonical_text(enc: str, signature: bytes) -> str:
+    envelope = json.dumps(
+        {"enc": enc, "sig": base64.b64encode(signature).decode("ascii"), "alg": ALG},
+        separators=(",", ":"),
+    )
+    body = base64.b64encode(envelope.encode("utf-8")).decode("ascii")
+    lines = [body[i : i + _PEM_COLUMNS] for i in range(0, len(body), _PEM_COLUMNS)]
+    return "\n".join([PEM_HEADER, *lines, PEM_FOOTER])
 
 
 def _parse_envelope(text: object) -> tuple[str, bytes]:

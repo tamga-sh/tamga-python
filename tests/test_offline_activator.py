@@ -1299,3 +1299,26 @@ def test_a_pending_renewal_with_nothing_installed_is_no_pending_request() -> Non
 
     with pytest.raises(OfflineNoPendingRequest):
         activator.import_bundle(bundle)
+
+
+def test_the_installed_bundle_is_stored_canonically_not_as_imported() -> None:
+    import base64
+
+    flow = Flow()
+    activator = flow.activator()
+    request = activator.create_request(RequestKind.ACTIVATE)
+    original = flow.bundle_for(request)
+    body = "".join(original.split("\n")[1:-1])
+    envelope = json.loads(base64.b64decode(body))
+    envelope["pad"] = "x" * 400_000  # unsigned: the signature covers ``enc`` only
+    padded = original.split("\n")[0] + "\n"
+    padded += base64.b64encode(json.dumps(envelope).encode()).decode() + "\n"
+    padded += original.split("\n")[-1]
+
+    activator.import_bundle(padded)
+
+    stored = flow.record().installed
+    assert stored is not None
+    assert len(stored.bundle) < len(original) + 200
+    assert "pad" not in base64.b64decode("".join(stored.bundle.split("\n")[1:-1])).decode()
+    activator.verify_installed()

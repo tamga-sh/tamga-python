@@ -332,3 +332,55 @@ def test_an_unusable_crypto_backend_is_not_folded_into_a_verdict(
 
     with pytest.raises(UnsupportedBackendError):
         open_bundle(case["bundle"], key_set(case), live_keys_only=True)
+
+
+# --- A29: the canonical text carries only what was signed ------------------------------------
+
+
+def _padded(key: MlDsaTestKey, padding: int) -> str:
+    payload = base64.b64encode(json.dumps(_minimal_payload()).encode()).decode()
+    envelope = {
+        "enc": payload,
+        "sig": base64.b64encode(
+            key.sign(payload.encode(), context=OFFLINE_BUNDLE_CONTEXT)
+        ).decode(),
+        "alg": "base64+ml-dsa-87",
+        "pad": "x" * padding,
+    }
+    body = base64.b64encode(json.dumps(envelope).encode()).decode()
+    return f"\n\n  {PEM_HEADER}\n{body}\n{PEM_FOOTER}\n" + " " * padding
+
+
+def test_the_canonical_text_drops_unsigned_padding_and_unknown_members() -> None:
+    key = MlDsaTestKey.generate()
+    keys = SigningKeySet([key.signing_key()])
+    original = _padded(key, 200_000)
+
+    opened = open_bundle(original, keys, live_keys_only=True)
+
+    assert len(opened.canonical) < 20_000
+    assert "pad" not in base64.b64decode("".join(opened.canonical.split("\n")[1:-1])).decode()
+    assert opened.canonical.startswith(PEM_HEADER + "\n")
+    assert opened.canonical.endswith("\n" + PEM_FOOTER)
+
+
+def test_the_canonical_text_opens_to_the_same_bundle_and_is_a_fixed_point() -> None:
+    key = MlDsaTestKey.generate()
+    keys = SigningKeySet([key.signing_key()])
+    first = open_bundle(_padded(key, 10), keys, live_keys_only=True)
+
+    again = open_bundle(first.canonical, keys, live_keys_only=True)
+
+    assert again.info == first.info
+    assert again.license_file == first.license_file
+    assert again.canonical == first.canonical
+
+
+def test_the_canonical_lines_are_sixty_four_columns() -> None:
+    key = MlDsaTestKey.generate()
+    opened = open_bundle(_padded(key, 10), SigningKeySet([key.signing_key()]), live_keys_only=True)
+
+    body = opened.canonical.split("\n")[1:-1]
+
+    assert all(len(line) == 64 for line in body[:-1])
+    assert 0 < len(body[-1]) <= 64

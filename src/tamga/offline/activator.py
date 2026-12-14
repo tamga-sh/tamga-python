@@ -688,7 +688,7 @@ class OfflineActivator:
                 replace(
                     record,
                     installed=Installed(
-                        bundle=bundle_text.strip(),
+                        bundle=opened.canonical,
                         jti=info.jti,
                         iat=info.iat,
                         exp=info.exp,
