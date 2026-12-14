@@ -34,7 +34,7 @@ MAX_STATE_FILE_BYTES = 2 * 1024 * 1024
 """A sealed record is a few KB; anything larger is not one, and an unbounded read of a file
 an attacker can replace would be a memory bomb."""
 LOCK_FILE_NAME = "offline-state.lock"
-LOCK_TIMEOUT_SECONDS = 30.0
+LOCK_TIMEOUT_SECONDS = 10.0
 LOCK_POLL_SECONDS = 0.01
 STALE_TEMP_AGE_SECONDS = 60
 RENAME_ATTEMPTS = 5
@@ -45,6 +45,7 @@ TEMP_SUFFIX = ".tmp"
 # Windows error codes meaning another process briefly holds the file.
 _WIN_ACCESS_DENIED = 5
 _WIN_SHARING_VIOLATION = 32
+_LOCK_UNSUPPORTED = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
 _NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _NON_BLOCK = getattr(os, "O_NONBLOCK", 0)
 _CLOSE_ON_EXEC = getattr(os, "O_CLOEXEC", 0)
@@ -170,18 +171,22 @@ class FileStateBackend:
 
         Raises:
             StateBackendError: If the lock file cannot be opened or the lock is not granted
-                within 30 seconds.
+                within 10 seconds, the lock file is not a regular file or the
+                filesystem does not support locking (the call fails closed rather than
+                run unlocked).
         """
         try:
             _make_private_dirs(self._dir)
             fd = os.open(
                 self._lock_path,
-                os.O_RDWR | os.O_CREAT | _NO_FOLLOW | _CLOSE_ON_EXEC | _BINARY,
+                os.O_RDWR | os.O_CREAT | _NO_FOLLOW | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY,
                 0o600,
             )
         except OSError as exc:
             raise StateBackendError("could not open the offline state lock") from exc
         try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise StateBackendError(f"{self._lock_path} is not a regular file")
             self._acquire(fd)
             yield
         finally:
@@ -194,7 +199,11 @@ class FileStateBackend:
                 if self._now() >= deadline:
                     raise StateBackendError("timed out waiting for the offline state lock")
                 self._sleep(LOCK_POLL_SECONDS)
-        except OSError as exc:
+        except (OSError, ImportError) as exc:
+            if isinstance(exc, ImportError) or exc.errno in _LOCK_UNSUPPORTED:
+                raise StateBackendError(
+                    "this filesystem or platform does not support locking the offline state"
+                ) from exc
             raise StateBackendError("could not lock the offline state") from exc
 
     def load(self) -> bytes | None:

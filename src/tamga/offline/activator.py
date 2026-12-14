@@ -343,10 +343,13 @@ class OfflineActivator:
 
     def discard_pending(self) -> None:
         """Drop the waiting request so that the next :meth:`create_request` makes a new one."""
-        with self._exclusive():
-            record = self._load()
-            if record.pending is not None:
-                self._save(replace(record, pending=None))
+        with self._lock:
+            if self._load().pending is None:
+                return  # nothing to change: no lock, and no state directory created
+            with self._exclusive():
+                record = self._load()
+                if record.pending is not None:
+                    self._save(replace(record, pending=None))
 
     def pending_receipts(self) -> list[OfflineReceipt]:
         """Every deactivation receipt still waiting to be delivered, oldest first.
@@ -356,8 +359,11 @@ class OfflineActivator:
         record is replaced, because the server refuses a request older than 30 days: a receipt
         must never be shown stale.
         """
-        with self._exclusive():
-            record = self._refresh_receipts(self._load())
+        with self._lock:
+            record = self._load()
+            if self._stale_receipts(record):
+                with self._exclusive():
+                    record = self._refresh_receipts(self._load())
             return [self._receipt_view(r) for r in record.receipts]
 
     def _receipt_view(self, receipt: Receipt) -> OfflineReceipt:
@@ -374,6 +380,18 @@ class OfflineActivator:
             created=receipt.created,
         )
 
+    def _stale_receipts(self, record: StateRecord) -> bool:
+        now = self._cfg.clock()
+        trusted = self._seen_now(record, now)
+        return any(self._receipt_is_stale(r, now, trusted) for r in record.receipts)
+
+    @staticmethod
+    def _receipt_is_stale(receipt: Receipt, now: int, trusted: int) -> bool:
+        return (
+            now - receipt.created > RECEIPT_MAX_AGE_SECONDS
+            or receipt.created - trusted > PENDING_FUTURE_SKEW_SECONDS
+        )
+
     def _refresh_receipts(self, record: StateRecord) -> StateRecord:
         """Re-mint every receipt that is too old or dated ahead; store once if any changed.
 
@@ -385,10 +403,7 @@ class OfflineActivator:
         trusted = self._seen_now(record, now)
 
         def stale(receipt: Receipt) -> bool:
-            return (
-                now - receipt.created > RECEIPT_MAX_AGE_SECONDS
-                or receipt.created - trusted > PENDING_FUTURE_SKEW_SECONDS
-            )
+            return self._receipt_is_stale(receipt, now, trusted)
 
         if not any(stale(r) for r in record.receipts):
             return record
@@ -418,11 +433,14 @@ class OfflineActivator:
         Call it once that receipt has reached the server. Does nothing when there is no such
         receipt.
         """
-        with self._exclusive():
-            record = self._load()
-            kept = tuple(r for r in record.receipts if r.jti != jti)
-            if len(kept) != len(record.receipts):
-                self._save(replace(record, receipts=kept))
+        with self._lock:
+            if not any(r.jti == jti for r in self._load().receipts):
+                return  # nothing to change: no lock, and no state directory created
+            with self._exclusive():
+                record = self._load()
+                kept = tuple(r for r in record.receipts if r.jti != jti)
+                if len(kept) != len(record.receipts):
+                    self._save(replace(record, receipts=kept))
 
     def _show_again(self, kind: RequestKind, text: str, nonce: str) -> OfflineRequest:
         return wrap_request(

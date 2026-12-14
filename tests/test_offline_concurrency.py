@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -277,3 +278,39 @@ def test_an_oserror_from_the_lock_is_a_backend_error() -> None:
 
     with pytest.raises(StateBackendError, match="lock"):
         flow.activator(state=Failing()).create_request(RequestKind.ACTIVATE)
+
+
+# --- A35: a call that changes nothing never creates the state directory -----------------------
+
+
+def test_calls_that_change_nothing_leave_a_missing_state_directory_missing(
+    tmp_path: Path,
+) -> None:
+    from tamga.offline import FileStateBackend
+
+    directory = tmp_path / "never-created"
+    flow = Flow()
+    activator = flow.activator(state=FileStateBackend(directory))
+
+    activator.status()
+    activator.discard_pending()
+    activator.clear_deactivation_receipt("none")
+    assert activator.pending_receipts() == []
+    with pytest.raises(Exception, match="pending"):
+        activator.pending_request()
+
+    assert not directory.exists()
+
+
+def test_a_writing_call_creates_the_directory_and_the_lock_file(tmp_path: Path) -> None:
+    from tamga.offline import FileStateBackend
+
+    directory = tmp_path / "state"
+    activator = Flow().activator(state=FileStateBackend(directory))
+
+    activator.create_request(RequestKind.ACTIVATE)
+
+    assert sorted(p.name for p in directory.iterdir()) == [
+        "offline-state.bin",
+        "offline-state.lock",
+    ]

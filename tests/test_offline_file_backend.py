@@ -707,3 +707,68 @@ def test_a_store_waits_for_a_reader_that_still_holds_the_file_open(tmp_path: Pat
         timer.join()
 
     assert backend.load() == b"new"
+
+
+# --- A35: lock file safety ---------------------------------------------------------------------
+
+
+def test_the_lock_wait_is_bounded_to_ten_seconds() -> None:
+    assert file_backend.LOCK_TIMEOUT_SECONDS == 10.0
+
+
+@posix_only
+def test_a_symbolic_link_as_the_lock_file_is_refused_and_not_followed(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"outside")
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / file_backend.LOCK_FILE_NAME).symlink_to(target)
+
+    with pytest.raises(StateBackendError), FileStateBackend(state).lock():
+        pass
+
+    assert target.read_bytes() == b"outside"
+
+
+@posix_only
+def test_a_fifo_as_the_lock_file_is_refused_without_blocking(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / file_backend.LOCK_FILE_NAME)
+
+    with pytest.raises(StateBackendError, match="regular"), FileStateBackend(tmp_path).lock():
+        pass
+
+
+@posix_only
+def test_a_filesystem_that_cannot_lock_fails_closed_with_a_clear_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import fcntl
+
+    def unsupported(fd: int, op: int) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", unsupported)
+
+    ran: list[bool] = []
+    with (
+        pytest.raises(StateBackendError, match="does not support locking"),
+        FileStateBackend(tmp_path).lock(),
+    ):
+        ran.append(True)
+    assert not ran
+
+
+@posix_only
+def test_a_platform_without_the_locking_module_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+
+    ran: list[bool] = []
+    with (
+        pytest.raises(StateBackendError, match="does not support locking"),
+        FileStateBackend(tmp_path).lock(),
+    ):
+        ran.append(True)
+    assert not ran
