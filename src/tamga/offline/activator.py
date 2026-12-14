@@ -192,6 +192,7 @@ class OfflineActivator:
         self._lock = threading.RLock()
         self._holding = False
         self._memo_hw = 0
+        self._reminted: dict[str, Receipt] = {}
         self._sealer = Sealer(
             self._cfg.license_key.reveal(),
             self._cfg.account_id,
@@ -381,51 +382,60 @@ class OfflineActivator:
         )
 
     def _stale_receipts(self, record: StateRecord) -> bool:
-        now = self._cfg.clock()
-        trusted = self._seen_now(record, now)
-        return any(self._receipt_is_stale(r, now, trusted) for r in record.receipts)
+        trusted = self._seen_now(record, self._cfg.clock())
+        return any(self._receipt_is_stale(r, trusted) for r in record.receipts)
 
     @staticmethod
-    def _receipt_is_stale(receipt: Receipt, now: int, trusted: int) -> bool:
+    def _receipt_is_stale(receipt: Receipt, trusted: int) -> bool:
         return (
-            now - receipt.created > RECEIPT_MAX_AGE_SECONDS
+            trusted - receipt.created > RECEIPT_MAX_AGE_SECONDS
             or receipt.created - trusted > PENDING_FUTURE_SKEW_SECONDS
         )
 
     def _refresh_receipts(self, record: StateRecord) -> StateRecord:
-        """Re-mint every receipt that is too old or dated ahead; store once if any changed.
+        """Re-mint every receipt that is too old or dated ahead, at the trusted time (A36).
 
         Older than a week would near the server's 30-day window; dated more than 300 s ahead
         of the trusted time was made while the clock ran fast and would be refused as not yet
-        valid (A21, A28).
+        valid (A21, A28). A re-minted receipt is remembered in memory until it is persisted,
+        so a store that keeps failing neither hides the receipt nor re-mints it on every call.
         """
-        now = self._cfg.clock()
-        trusted = self._seen_now(record, now)
-
-        def stale(receipt: Receipt) -> bool:
-            return self._receipt_is_stale(receipt, now, trusted)
-
-        if not any(stale(r) for r in record.receipts):
+        trusted = self._seen_now(record, self._cfg.clock())
+        if not any(self._receipt_is_stale(r, trusted) for r in record.receipts):
             return record
         renewed = []
         for receipt in record.receipts:
-            if not stale(receipt):
+            if not self._receipt_is_stale(receipt, trusted):
                 renewed.append(receipt)
                 continue
+            remembered = self._reminted.get(receipt.jti)
+            if remembered is not None and not self._receipt_is_stale(remembered, trusted):
+                renewed.append(remembered)
+                continue
             fields = self._fields(
-                RequestKind.DEACTIVATE, receipt.license_id, receipt.machine_id, MachineInfo(), now
+                RequestKind.DEACTIVATE,
+                receipt.license_id,
+                receipt.machine_id,
+                MachineInfo(),
+                trusted,
             )
             request = encode_request(fields, self._cfg.page_base_url)
-            renewed.append(
-                replace(
-                    receipt,
-                    nonce=request.nonce,
-                    digest=request.digest,
-                    text=request.text,
-                    created=now,
-                )
+            fresh = replace(
+                receipt,
+                nonce=request.nonce,
+                digest=request.digest,
+                text=request.text,
+                created=trusted,
             )
-        return self._save(replace(record, receipts=tuple(renewed)))
+            self._reminted[receipt.jti] = fresh
+            renewed.append(fresh)
+        updated = replace(record, receipts=tuple(renewed))
+        try:
+            saved = self._save(updated)
+        except StateBackendError:
+            return updated  # the receipt is still shown; the next call tries to persist it
+        self._reminted.clear()
+        return saved
 
     def clear_deactivation_receipt(self, jti: str) -> None:
         """Forget the receipt of the bundle with this ``jti``.
@@ -438,6 +448,7 @@ class OfflineActivator:
                 return  # nothing to change: no lock, and no state directory created
             with self._exclusive():
                 record = self._load()
+                self._reminted.pop(jti, None)
                 kept = tuple(r for r in record.receipts if r.jti != jti)
                 if len(kept) != len(record.receipts):
                     self._save(replace(record, receipts=kept))

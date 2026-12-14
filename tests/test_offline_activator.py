@@ -1192,7 +1192,22 @@ def test_a_pending_activation_is_never_re_minted() -> None:
     assert activator.create_request(RequestKind.ACTIVATE) == request
 
 
-def test_a_failed_re_mint_store_is_a_backend_error() -> None:
+def test_a_failed_re_mint_store_still_returns_the_re_minted_receipt() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    first = activator.create_deactivation_receipt()
+    flow.clock.now = T0 + WEEK + 1
+    flow.backend.fail_store = OSError("read-only")
+
+    [shown] = activator.pending_receipts()
+
+    assert shown.request.text != first.request.text
+    assert shown.created == T0 + WEEK + 1
+    assert flow.record().receipts[0].text == first.request.text  # nothing was persisted
+
+
+def test_a_receipt_is_re_minted_once_even_while_the_store_keeps_failing() -> None:
     flow = Flow()
     activator = flow.activator()
     flow.activate(activator)
@@ -1200,8 +1215,43 @@ def test_a_failed_re_mint_store_is_a_backend_error() -> None:
     flow.clock.now = T0 + WEEK + 1
     flow.backend.fail_store = OSError("read-only")
 
-    with pytest.raises(StateBackendError):
-        activator.pending_receipts()
+    [one] = activator.pending_receipts()
+    flow.clock.now += 5
+    [two] = activator.pending_receipts()
+
+    assert two.request.text == one.request.text
+    assert two.created == one.created
+
+
+def test_the_re_minted_receipt_is_persisted_as_soon_as_the_store_works_again() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    activator.create_deactivation_receipt()
+    flow.clock.now = T0 + WEEK + 1
+    flow.backend.fail_store = OSError("read-only")
+    [one] = activator.pending_receipts()
+    flow.backend.fail_store = None
+
+    [two] = activator.pending_receipts()
+
+    assert two.request.text == one.request.text
+    assert flow.record().receipts[0].text == one.request.text
+
+
+def test_a_receipt_is_aged_and_re_minted_by_the_trusted_time_not_the_system_clock() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    activator.create_deactivation_receipt()
+    # The clock was once seen a week and a day ahead, then set back by days.
+    flow.inject(replace(flow.record(), high_water=T0 + WEEK + DAY))
+    flow.clock.now = T0 + 3 * DAY
+
+    [shown] = activator.pending_receipts()
+
+    assert shown.created == T0 + WEEK + DAY
+    assert decode_request(shown.request.text)["iat"] == T0 + WEEK + DAY
 
 
 # --- A23: a request from the future is not live -----------------------------------------
