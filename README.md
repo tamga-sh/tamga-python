@@ -893,10 +893,18 @@ connected machine, and brings the signed **`.tamga` bundle** back. The bundle ho
 
 ```python
 import base64
+import contextlib
 
 from tamga.checkout import SigningKeySet
 from tamga.fingerprint import detect
-from tamga.offline import OfflineActivator, OfflineConfig, OfflineState, RequestKind
+from tamga.offline import (
+    OfflineActivator,
+    OfflineBundleRevoked,
+    OfflineConfig,
+    OfflineState,
+    RequestKind,
+    StateTampered,
+)
 
 activator = OfflineActivator(
     OfflineConfig(
@@ -911,10 +919,14 @@ activator = OfflineActivator(
     )
 )
 
-status = activator.status()
-if status.state is OfflineState.INSTALLED:
-    verified = activator.verify_installed()  # at every start; raises, never returns False
-else:
+verified = None
+# A damaged record (STATE_TAMPERED) or a bundle deactivated here (OFFLINE_BUNDLE_REVOKED) is not
+# repaired by status() or verify_installed(): fall through to a new activation, which recovers.
+with contextlib.suppress(StateTampered, OfflineBundleRevoked):
+    if activator.status().state is OfflineState.INSTALLED:
+        verified = activator.verify_installed()  # at every start; raises, never returns False
+
+if verified is None:
     request = activator.create_request(RequestKind.ACTIVATE)  # the same request after a restart
     print(request.url)  # or write request.file_bytes to request.file_name
     # ... the customer opens the page, downloads the bundle and brings it back ...
@@ -944,8 +956,14 @@ else:
   `$XDG_DATA_HOME`/`~/.local/share`, macOS `~/Library/Application Support`, Windows
   `%LOCALAPPDATA%`), file mode `0600`, directory `0700`, replaced atomically. There is no default on
   iOS or Android: pass a `state=` backend (on Android the app's no-backup directory). Implement
-  the two-method `StateBackend` protocol to keep the sealed record in an OS keychain instead.
-- **Recovery.** A damaged state record is `STATE_TAMPERED`. A new `create_request(ACTIVATE)` starts
+  the two-method `StateBackend` protocol (plus an optional `lock()` context manager, held around
+  every read-modify-write) to keep the sealed record in an OS keychain instead. Every write is
+  locked (`flock`/`LockFileEx` on a sibling `offline-state.lock`), so two processes or two
+  activators sharing the directory never lose each other's change. A symbolic link at the state
+  path is replaced on the next write (so recovery works); a directory, FIFO or socket there is
+  never deleted and the write fails naming the path.
+- **Recovery.** A damaged state record is `STATE_TAMPERED`, raised by `status()` and
+  `verify_installed()` alike (the example above catches it). A new `create_request(ACTIVATE)` starts
   over from an empty record and the server adopts the same machine, so no seat is lost. The time mark,
   the list of deactivated bundles and every outstanding receipt are lost with it, exactly as if the
   file had been deleted. A record that fails to open under the configured licence key or
@@ -953,7 +971,7 @@ else:
   `STATE_TAMPERED` and an activation request recovers from it the same way: check the key first.
 - **Receipts do not go stale.** A stored deactivation receipt older than 7 days is re-minted (fresh
   nonce and time, same bundle) when it is shown again, because the server refuses 30-day-old
-  requests. A pending activation or renewal is never re-minted; it expires after 30 days, and a
+  requests; so is one dated more than 5 minutes ahead of the trusted time. A pending activation or renewal is never re-minted; it expires after 30 days, and a
   request created more than 5 minutes ahead of the trusted time is treated as not pending.
 
 **Residual risk, in plain words.** The local state is sealed with a key derived from the licence key

@@ -25,11 +25,12 @@ from tamga.fingerprint import detect
 from tamga.offline import (
     ClockRollback,
     OfflineActivator,
+    OfflineBundleRevoked,
     OfflineConfig,
     OfflineError,
     OfflineState,
     RequestKind,
-    StateMissing,
+    StateTampered,
 )
 
 
@@ -58,11 +59,15 @@ def build_activator() -> OfflineActivator:
 def main() -> int:
     activator = build_activator()
     try:
-        status = activator.status()
-        if status.state is OfflineState.INSTALLED:
-            verified = activator.verify_installed()
-            print(f"Licensed until {verified.bundle.exp or 'never'} (bundle {verified.bundle.jti})")
-            return 0
+        try:
+            if activator.status().state is OfflineState.INSTALLED:
+                verified = activator.verify_installed()
+                print(f"Licensed until {verified.bundle.exp or 'never'} ({verified.bundle.jti})")
+                return 0
+        except (StateTampered, OfflineBundleRevoked):
+            # Neither status() nor verify_installed() repairs a damaged record or a bundle that
+            # was deactivated here; a new activation does (the server adopts the same machine).
+            print("The local state is damaged or was deactivated: activating again.")
         if len(sys.argv) > 1:
             verified = activator.import_bundle(Path(sys.argv[1]).read_text(encoding="utf-8"))
             print(f"Activated; licensed until {verified.bundle.exp or 'never'}")
@@ -76,9 +81,6 @@ def main() -> int:
         return 2
     except ClockRollback as exc:
         print(f"The system clock looks wrong ({exc}). Import a renewal bundle to recover.")
-        return 1
-    except StateMissing:
-        print("Nothing is installed.")
         return 1
     except OfflineError as exc:
         print(f"Offline activation failed: {exc.code}")
