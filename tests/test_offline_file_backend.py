@@ -337,25 +337,30 @@ def test_the_repr_names_the_directory_only(tmp_path: Path) -> None:
     assert repr(FileStateBackend(tmp_path)) == f"FileStateBackend({str(tmp_path)!r})"
 
 
+ABSOLUTE = os.path.abspath(os.sep + "xdg")
+HOME = str(Path(os.sep + "h"))
+TAIL = ("tamga", ACCOUNT, PRODUCT)
+
+
 @pytest.mark.parametrize(
     ("platform", "environ", "expected"),
     [
-        ("linux", {"XDG_DATA_HOME": "/xdg"}, f"/xdg/tamga/{ACCOUNT}/{PRODUCT}"),
-        ("linux", {"XDG_DATA_HOME": "relative"}, f"/h/.local/share/tamga/{ACCOUNT}/{PRODUCT}"),
-        ("linux", {}, f"/h/.local/share/tamga/{ACCOUNT}/{PRODUCT}"),
+        ("linux", {"XDG_DATA_HOME": ABSOLUTE}, os.path.join(ABSOLUTE, *TAIL)),
+        ("linux", {"XDG_DATA_HOME": "relative"}, os.path.join(HOME, ".local", "share", *TAIL)),
+        ("linux", {}, os.path.join(HOME, ".local", "share", *TAIL)),
         (
             "darwin",
-            {"XDG_DATA_HOME": "/xdg"},
-            f"/h/Library/Application Support/tamga/{ACCOUNT}/{PRODUCT}",
+            {"XDG_DATA_HOME": ABSOLUTE},
+            os.path.join(HOME, "Library", "Application Support", *TAIL),
         ),
-        ("win32", {"LOCALAPPDATA": "C:\\L"}, os.path.join("C:\\L", "tamga", ACCOUNT, PRODUCT)),
+        ("win32", {"LOCALAPPDATA": "C:\\L"}, os.path.join("C:\\L", *TAIL)),
     ],
 )
 def test_the_default_directory_per_platform(
     platform: str, environ: dict[str, str], expected: str
 ) -> None:
     got = default_state_dir(
-        ACCOUNT, PRODUCT, platform=platform, environ=environ, home=lambda: Path("/h")
+        ACCOUNT, PRODUCT, platform=platform, environ=environ, home=lambda: Path(HOME)
     )
 
     assert got == expected
