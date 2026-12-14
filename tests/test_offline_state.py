@@ -233,3 +233,20 @@ def test_replace_keeps_the_record_immutable() -> None:
 
     assert record.writes == 0
     assert changed.writes == 1
+
+
+# --- R2-PSEC-4: the derived sealing key cannot be serialised ---------------------------------
+
+
+def test_a_sealer_cannot_be_pickled_or_copied() -> None:
+    import copy
+    import pickle
+
+    from tamga.offline.state import Sealer
+
+    sealer = Sealer("key", "a" * 8, "b" * 8, "fingerprint")
+
+    with pytest.raises(TypeError):
+        pickle.dumps(sealer)
+    with pytest.raises(TypeError):
+        copy.deepcopy(sealer)

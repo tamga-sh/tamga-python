@@ -20,7 +20,7 @@ import secrets
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from typing import Any, NoReturn, Protocol
 
 from cryptography.exceptions import InvalidTag
 
@@ -299,6 +299,10 @@ class Sealer:
     ) -> None:
         """Derive the sealing key."""
         self._key = derive_offline_state_key(license_key, account_id, product_id, fingerprint)
+
+    def __reduce__(self) -> NoReturn:
+        """The derived key is never serialised or copied."""
+        raise TypeError("a Sealer cannot be pickled or copied")
 
     def seal(self, record: StateRecord) -> bytes:
         """``nonce(12) || ciphertext || tag(16)`` with a fresh random nonce."""
