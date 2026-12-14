@@ -214,6 +214,7 @@ class FileStateBackend:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
                 raise StateTampered("the state entry is not a regular file")
+            self._refuse_reparse_point()
             with os.fdopen(fd, "rb", closefd=False) as handle:
                 data = handle.read(MAX_STATE_FILE_BYTES + 1)
         except OSError as exc:
@@ -223,6 +224,19 @@ class FileStateBackend:
         if len(data) > MAX_STATE_FILE_BYTES:
             raise StateTampered(f"the state file is larger than {MAX_STATE_FILE_BYTES} bytes")
         return data
+
+    def _refuse_reparse_point(self) -> None:
+        """Windows follows a symbolic link or junction on open, and ``islink`` cannot see a
+        junction: the path's own reparse attribute, read after the open, can.
+        """
+        if self._platform != "win32":
+            return
+        try:
+            attributes = getattr(os.lstat(self._path), "st_file_attributes", 0)
+        except OSError:
+            return  # replaced or removed since the open: the handle is what was read
+        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise StateTampered("the state entry is a reparse point (link or junction)")
 
     def _open_failure(self, exc: OSError) -> StateTampered | StateBackendError:
         """Classify a failed open: a link or a directory is damage, anything else is I/O."""

@@ -571,3 +571,58 @@ def test_a_relative_directory_is_resolved_once_so_a_chdir_cannot_move_the_state(
     assert (tmp_path / "first" / "state" / STATE_FILE_NAME).read_bytes() == b"record"
     assert not (tmp_path / "second" / "state").exists()
     assert repr(backend) == f"FileStateBackend({str(tmp_path / 'first' / 'state')!r})"
+
+
+# --- PSEC-7: a Windows junction or symlink is seen on the opened handle's path ---------------
+
+
+def _fake_reparse(monkeypatch: pytest.MonkeyPatch, path: str, attributes: int) -> None:
+    real = os.lstat
+
+    def lstat(target: Any, *args: Any, **kwargs: Any) -> Any:
+        if os.fspath(target) == path:
+            return type("Stat", (), {"st_mode": stat.S_IFREG, "st_file_attributes": attributes})()
+        return real(target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+def test_a_reparse_point_at_the_state_path_is_tampering_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"record")
+    backend._platform = "win32"
+    _fake_reparse(monkeypatch, backend.path, stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+    with pytest.raises(StateTampered, match="reparse"):
+        backend.load()
+
+
+def test_a_plain_file_passes_the_windows_reparse_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"record")
+    backend._platform = "win32"
+    _fake_reparse(monkeypatch, backend.path, stat.FILE_ATTRIBUTE_ARCHIVE)
+
+    assert backend.load() == b"record"
+
+
+def test_a_file_that_vanishes_after_the_open_is_not_a_reparse_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"record")
+    backend._platform = "win32"
+    real = os.lstat
+
+    def gone(target: Any, *args: Any, **kwargs: Any) -> Any:
+        if os.fspath(target) == backend.path:
+            raise FileNotFoundError(target)
+        return real(target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", gone)
+
+    assert backend.load() == b"record"
