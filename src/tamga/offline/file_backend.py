@@ -99,6 +99,17 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
+def _fsync(fd: int) -> None:
+    """Flush ``fd`` to the medium. ``fsync`` on macOS only reaches the drive's cache."""
+    if sys.platform == "darwin":
+        import fcntl
+
+        with contextlib.suppress(OSError):
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+            return
+    os.fsync(fd)
+
+
 def _sync_directory(directory: str) -> None:
     """Flush the rename itself where a directory can be opened and synced.
 
@@ -240,7 +251,7 @@ class FileStateBackend:
 
     def _open_failure(self, exc: OSError) -> StateTampered | StateBackendError:
         """Classify a failed open: a link or a directory is damage, anything else is I/O."""
-        if exc.errno == errno.ELOOP:
+        if exc.errno in {errno.ELOOP, errno.EMLINK}:  # FreeBSD answers EMLINK
             return StateTampered("the state entry is a symbolic link")
         if exc.errno in {errno.EISDIR, errno.EACCES, errno.ENXIO}:
             # Windows cannot open a directory for reading and a socket answers ENXIO: the
@@ -300,7 +311,7 @@ class FileStateBackend:
                 fd = -1
                 handle.write(data)
                 handle.flush()
-                os.fsync(handle.fileno())
+                _fsync(handle.fileno())
         except BaseException:
             if fd != -1:
                 os.close(fd)

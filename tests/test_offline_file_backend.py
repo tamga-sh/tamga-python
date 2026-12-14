@@ -626,3 +626,84 @@ def test_a_file_that_vanishes_after_the_open_is_not_a_reparse_point(
     monkeypatch.setattr(os, "lstat", gone)
 
     assert backend.load() == b"record"
+
+
+# --- PY-9: platform corners --------------------------------------------------------------------
+
+
+def test_freebsd_reports_a_symbolic_link_as_emlink_and_that_is_tampering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    def refuse(*_args: Any, **_kwargs: Any) -> int:
+        raise OSError(errno.EMLINK, "Too many links")
+
+    monkeypatch.setattr(os, "open", refuse)
+
+    with pytest.raises(StateTampered, match="symbolic link"):
+        FileStateBackend(tmp_path).load()
+
+
+@posix_only
+def test_a_store_on_macos_asks_for_a_full_sync_of_the_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    calls: list[tuple[int, int]] = []
+
+    def record(fd: int, command: int, *_rest: Any) -> int:
+        calls.append((fd, command))
+        return 0
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(fcntl, "F_FULLFSYNC", 51, raising=False)
+    monkeypatch.setattr(fcntl, "fcntl", record)
+    backend = FileStateBackend(tmp_path)
+
+    backend.store(b"record")
+
+    assert [command for _, command in calls] == [51]
+    assert backend.load() == b"record"
+
+
+@posix_only
+def test_a_filesystem_without_full_sync_falls_back_to_fsync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    def unsupported(*_args: Any) -> int:
+        raise OSError(25, "Inappropriate ioctl for device")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(fcntl, "F_FULLFSYNC", 51, raising=False)
+    monkeypatch.setattr(fcntl, "fcntl", unsupported)
+    backend = FileStateBackend(tmp_path)
+
+    backend.store(b"record")
+
+    assert backend.load() == b"record"
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="only Windows refuses a rename over an open file"
+)
+def test_a_store_waits_for_a_reader_that_still_holds_the_file_open(tmp_path: Path) -> None:
+    import threading
+    import time
+
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"old")
+    handle = open(backend.path, "rb")  # noqa: SIM115 - held on purpose, closed by the timer
+    timer = threading.Timer(0.1, handle.close)
+    timer.start()
+    try:
+        started = time.monotonic()
+        backend.store(b"new")
+        assert time.monotonic() - started >= 0.05
+    finally:
+        timer.join()
+
+    assert backend.load() == b"new"
