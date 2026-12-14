@@ -937,9 +937,10 @@ if verified is None:
 
 - **Renewal and deactivation.** `create_request(RequestKind.RENEW)` asks for a fresh bundle for the
   installed one (a renewal that is not newer, or is for another seat, is `OFFLINE_BUNDLE_OUTDATED`).
-  `create_deactivation_receipt()` removes the bundle locally first and returns the receipt that
-  frees the seat on the page. Receipts are a list (at most 16): keep `pending_receipts()` until
-  the page confirmed each one, then `clear_deactivation_receipt(jti)`.
+  `create_deactivation_receipt()` removes the bundle locally first and returns an `OfflineReceipt`:
+  `.request` is what frees the seat on the page (its `file_name` carries a digest of the bundle id,
+  so two receipts never overwrite each other) and `.jti` keys `clear_deactivation_receipt(jti)`.
+  Receipts are a list (at most 16): keep `pending_receipts()` until the page confirmed each one.
 - **Order of checks.** The envelope signature is checked against the compiled-in key set (only
   `active` keys for an import; pin rotated-out keys with `from_public_keys(..., retired=[...])`) before anything inside is decoded, and every failure up to there is
   the one opaque `OFFLINE_BUNDLE_INVALID`. A bundle already installed is later accepted from any

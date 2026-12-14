@@ -686,7 +686,7 @@ def test_deactivation_removes_the_bundle_before_returning_the_receipt() -> None:
 
     receipt = activator.create_deactivation_receipt()
 
-    payload = decode_request(receipt.text)
+    payload = decode_request(receipt.request.text)
     assert payload["kind"] == "deactivate"
     assert payload["license_id"] == verified.bundle.license_id
     assert payload["machine_id"] == verified.bundle.machine_id
@@ -696,7 +696,7 @@ def test_deactivation_removes_the_bundle_before_returning_the_receipt() -> None:
     assert status.state is OfflineState.TOMBSTONED
     assert status.receipt_outstanding is True
     [listed] = activator.pending_receipts()
-    assert listed.request == receipt
+    assert listed == receipt
     assert listed.jti == verified.bundle.jti
 
 
@@ -732,7 +732,7 @@ def test_deactivate_then_activate_then_deactivate_keeps_both_receipts() -> None:
     listed = activator.pending_receipts()
 
     assert [r.jti for r in listed] == [first.bundle.jti, second.bundle.jti]
-    assert [r.request for r in listed] == [first_receipt, second_receipt]
+    assert listed == [first_receipt, second_receipt]
     with pytest.raises(StateMissing):
         activator.verify_installed()
     assert activator.create_deactivation_receipt() == second_receipt
@@ -746,7 +746,7 @@ def test_activation_is_allowed_while_a_receipt_is_outstanding_and_leaves_it_alon
 
     activator.create_request(RequestKind.ACTIVATE)
 
-    assert [r.request for r in activator.pending_receipts()] == [receipt]
+    assert activator.pending_receipts() == [receipt]
     assert activator.status().state is OfflineState.PENDING
 
 
@@ -1122,8 +1122,8 @@ def test_a_receipt_older_than_a_week_is_re_minted_when_shown_again() -> None:
     flow.clock.now = T0 + WEEK + 1
     [shown] = activator.pending_receipts()
 
-    assert shown.request.text != first.text
-    assert shown.request.nonce != first.nonce
+    assert shown.request.text != first.request.text
+    assert shown.request.nonce != first.request.nonce
     assert shown.jti == installed.bundle.jti
     assert shown.license_id == installed.bundle.license_id
     assert shown.machine_id == installed.bundle.machine_id
@@ -1146,7 +1146,7 @@ def test_a_receipt_exactly_a_week_old_is_shown_unchanged() -> None:
     stores = flow.backend.stores
     [shown] = activator.pending_receipts()
 
-    assert shown.request == first
+    assert shown == first
     assert shown.created == T0
     assert flow.backend.stores == stores
 
@@ -1160,8 +1160,8 @@ def test_asking_for_the_receipt_again_with_nothing_installed_re_mints_a_stale_on
     flow.clock.now = T0 + WEEK + 5
     again = activator.create_deactivation_receipt()
 
-    assert again.nonce != first.nonce
-    assert decode_request(again.text)["iat"] == T0 + WEEK + 5
+    assert again.request.nonce != first.request.nonce
+    assert decode_request(again.request.text)["iat"] == T0 + WEEK + 5
     assert activator.create_deactivation_receipt() == again
 
 
@@ -1177,8 +1177,8 @@ def test_only_the_stale_receipts_of_a_list_are_re_minted() -> None:
     flow.clock.now = T0 + WEEK + 1
     first, second = activator.pending_receipts()
 
-    assert first.request != old
-    assert second.request == fresh
+    assert first != old
+    assert second == fresh
 
 
 def test_a_pending_activation_is_never_re_minted() -> None:
@@ -1345,3 +1345,47 @@ def test_activation_recovers_when_the_state_path_is_a_symbolic_link(tmp_path: Pa
 
     assert activator.status().state is OfflineState.INSTALLED
     assert target.read_bytes() == b"outside"
+
+
+# --- PY-8: a receipt names its bundle and does not share a file name with the others ---------
+
+
+def test_the_deactivation_receipt_carries_the_jti_of_the_bundle_it_released() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    _, verified = flow.activate(activator)
+
+    receipt = activator.create_deactivation_receipt()
+
+    assert receipt.jti == verified.bundle.jti
+    assert receipt.license_id == verified.bundle.license_id
+    assert receipt.machine_id == verified.bundle.machine_id
+    assert receipt.request.kind is RequestKind.DEACTIVATE
+    assert receipt == activator.pending_receipts()[0]
+    activator.clear_deactivation_receipt(receipt.jti)
+    assert activator.pending_receipts() == []
+
+
+def test_receipts_of_different_bundles_have_different_file_names() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    first = activator.create_deactivation_receipt()
+    flow.clock.now += 10
+    flow.activate(activator, jti="second-bundle")
+    second = activator.create_deactivation_receipt()
+
+    assert first.request.file_name != second.request.file_name
+    assert first.request.file_name.startswith("tamga-deactivate-")
+    assert first.request.file_name.endswith(".req")
+    assert [r.request.file_name for r in activator.pending_receipts()] == [
+        first.request.file_name,
+        second.request.file_name,
+    ]
+
+
+def test_an_activation_request_keeps_the_documented_file_name() -> None:
+    request = Flow().activator().create_request(RequestKind.ACTIVATE)
+
+    assert request.file_name.startswith("tamga-activate-")
+    assert request.file_name.count("-") == 2

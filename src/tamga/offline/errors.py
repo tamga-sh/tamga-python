@@ -159,13 +159,21 @@ class StateMissing(OfflineError):
 
 
 class StateBackendError(OfflineError):
-    """The state backend failed to read or write (an I/O error, not tampering)."""
+    """The state backend failed to read, write or lock (an I/O error, not tampering).
+
+    Like every offline error it is a ``ValueError``: a bare ``except ValueError`` around an
+    activation also catches a full disk, so branch on ``code`` when the difference matters.
+    """
 
     code = "STATE_BACKEND_ERROR"
 
 
 class OfflineConfigError(OfflineError):
-    """The activator's configuration is unusable."""
+    """The activator's configuration is unusable.
+
+    A ``ValueError`` like the rest of the module, which is what a caller who validates its
+    own settings already expects.
+    """
 
     code = "OFFLINE_CONFIG_INVALID"
 

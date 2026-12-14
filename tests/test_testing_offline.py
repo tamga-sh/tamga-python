@@ -64,7 +64,7 @@ def test_a_deactivation_receipt_has_no_answer() -> None:
     receipt = activator.create_deactivation_receipt()
 
     with pytest.raises(ValueError, match="deactivate"):
-        OfflineBundleParams.answering(flow.key, receipt.text)
+        OfflineBundleParams.answering(flow.key, receipt.request.text)
 
 
 def test_a_non_request_text_is_refused() -> None:

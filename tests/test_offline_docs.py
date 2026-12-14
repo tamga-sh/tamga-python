@@ -62,3 +62,12 @@ def test_the_documented_flow_recovers_from_a_damaged_record() -> None:
     _, verified = flow.activate(activator)
 
     assert activator.verify_installed().bundle.jti == verified.bundle.jti
+
+
+def test_every_offline_error_is_a_value_error_and_the_two_that_surprise_say_so() -> None:
+    from tamga.offline import OfflineConfigError, StateBackendError
+
+    assert issubclass(StateBackendError, ValueError)
+    assert issubclass(OfflineConfigError, ValueError)
+    assert "ValueError" in (StateBackendError.__doc__ or "")
+    assert "ValueError" in (OfflineConfigError.__doc__ or "")

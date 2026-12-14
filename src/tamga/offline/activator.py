@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import hmac
 import threading
 from collections.abc import Iterator
@@ -103,7 +104,8 @@ class OfflineReceipt:
     """One deactivation receipt that has not been delivered yet.
 
     Attributes:
-        request: The receipt to carry to the offline activation page.
+        request: The receipt to carry to the offline activation page. Its ``file_name`` ends
+            in a digest of ``jti``, so two receipts never overwrite each other on disk.
         jti: The id of the bundle the receipt released; it keys
             :meth:`OfflineActivator.clear_deactivation_receipt`.
         license_id: The licence the released bundle was for.
@@ -349,22 +351,28 @@ class OfflineActivator:
     def pending_receipts(self) -> list[OfflineReceipt]:
         """Every deactivation receipt still waiting to be delivered, oldest first.
 
-        A receipt older than 7 days is re-minted first (fresh nonce and time, same bundle id,
-        licence and machine) and the record is replaced, because the server refuses a request
-        older than 30 days: a receipt must never be shown stale.
+        A receipt older than 7 days, or dated more than 5 minutes ahead of the trusted time,
+        is re-minted first (fresh nonce and time, same bundle id, licence and machine) and the
+        record is replaced, because the server refuses a request older than 30 days: a receipt
+        must never be shown stale.
         """
         with self._exclusive():
             record = self._refresh_receipts(self._load())
-            return [
-                OfflineReceipt(
-                    request=self._show_again(RequestKind.DEACTIVATE, r.text, r.nonce),
-                    jti=r.jti,
-                    license_id=r.license_id,
-                    machine_id=r.machine_id,
-                    created=r.created,
-                )
-                for r in record.receipts
-            ]
+            return [self._receipt_view(r) for r in record.receipts]
+
+    def _receipt_view(self, receipt: Receipt) -> OfflineReceipt:
+        request = self._show_again(RequestKind.DEACTIVATE, receipt.text, receipt.nonce)
+        # The default name is per fingerprint, so two receipts would overwrite each other on
+        # disk: tell them apart by a digest of the bundle id they release.
+        tag = hashlib.sha256(receipt.jti.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+        stem = request.file_name.removesuffix(".req")
+        return OfflineReceipt(
+            request=replace(request, file_name=f"{stem}-{tag}.req"),
+            jti=receipt.jti,
+            license_id=receipt.license_id,
+            machine_id=receipt.machine_id,
+            created=receipt.created,
+        )
 
     def _refresh_receipts(self, record: StateRecord) -> StateRecord:
         """Re-mint every receipt that is too old or dated ahead; store once if any changed.
@@ -518,7 +526,7 @@ class OfflineActivator:
             )
             return request
 
-    def create_deactivation_receipt(self) -> OfflineRequest:
+    def create_deactivation_receipt(self) -> OfflineReceipt:
         """Hand this machine's seat back.
 
         With a bundle installed it first records the deactivation locally (the bundle's id
@@ -533,14 +541,18 @@ class OfflineActivator:
         installed the most recent outstanding receipt is returned again, and with no receipt
         either it is :class:`StateMissing`. A renewal still pending is dropped, since
         nothing is left to renew.
+
+        Returns:
+            The receipt: ``request`` is what to carry to the page, ``jti`` keys
+            :meth:`clear_deactivation_receipt`. Its ``request.file_name`` carries a digest of
+            the bundle id, so the receipts of several bundles never share a file name.
         """
         with self._exclusive():
             record = self._without_revoked(self._load())
             installed = record.installed
             if installed is None:
                 if record.receipts:
-                    last = self._refresh_receipts(record).receipts[-1]
-                    return self._show_again(RequestKind.DEACTIVATE, last.text, last.nonce)
+                    return self._receipt_view(self._refresh_receipts(record).receipts[-1])
                 raise StateMissing("there is no installed bundle to deactivate")
             if len(record.receipts) >= MAX_RECEIPTS:
                 raise OfflineReceiptLimit
@@ -574,7 +586,7 @@ class OfflineActivator:
                     pending=pending,
                 )
             )
-            return request
+            return self._receipt_view(receipt)
 
     # -- import and verify ------------------------------------------------------------
 
