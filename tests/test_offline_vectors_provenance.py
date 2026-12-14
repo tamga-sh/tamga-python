@@ -10,8 +10,18 @@ import pytest
 from tests.offline_support import FIXTURES, load_vectors
 
 PROVENANCE = (FIXTURES / "PROVENANCE.md").read_text(encoding="utf-8")
-ROW = re.compile(r"\| `(?P<name>[^`]+)` \| `[^`]+` \| `(?P<sha>[0-9a-f]{64})` \|")
-FILES = ("offline-request-v1.json", "offline-bundle-v1.json")
+ROW = re.compile(r"\| `(?P<name>[^`]+)` \| [^|]+ \| `(?P<sha>[0-9a-f]{64})` \|")
+FILES = (
+    "offline-request-v1.json",
+    "offline-bundle-v1.json",
+    "server-minted/activate_valid.req",
+    "server-minted/activate_valid.tamga",
+    "server-minted/manifest.json",
+    "server-minted/renew_older_than_activation.req",
+    "server-minted/renew_older_than_activation.tamga",
+    "server-minted/renew_valid.req",
+    "server-minted/renew_valid.tamga",
+)
 
 
 def pinned() -> dict[str, str]:
