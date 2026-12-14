@@ -449,3 +449,70 @@ def test_a_refused_call_leaves_a_missing_state_directory_missing(tmp_path: Path)
             call()
 
     assert not directory.exists()
+
+
+# --- what a call finds when it re-reads the record under the lock ---------------------------
+
+
+def test_a_receipt_re_minted_by_someone_else_meanwhile_is_not_re_minted_again() -> None:
+    flow = Flow()
+    activator = _installed(flow)
+    other = flow.activator()
+    activator.create_deactivation_receipt()
+    flow.clock.now += 8 * 24 * 3600
+    flow.backend.after_load = lambda: other.pending_receipts()
+    stores = flow.backend.stores
+
+    [shown] = activator.pending_receipts()
+
+    assert flow.backend.stores == stores + 1  # one re-mint, by the other activator
+    assert shown == other.pending_receipts()[0]
+
+
+def test_a_record_damaged_between_the_peek_and_the_lock_is_still_tampering_for_a_renewal() -> None:
+    from tamga.offline import StateTampered
+
+    flow = Flow()
+    activator = _installed(flow)
+    flow.backend.after_load = lambda: flow.backend.inner.store(b"damaged")
+    # the peek reads the good record and finds no pending renewal; the locked re-read is damaged
+
+    with pytest.raises(StateTampered):
+        activator.create_request(RequestKind.RENEW)
+
+
+def test_an_activation_refused_when_a_bundle_was_installed_meanwhile() -> None:
+    from tamga.offline import OfflineAlreadyInstalled
+
+    flow = Flow()
+    activator = flow.activator()
+    other = flow.activator()
+    flow.backend.after_load = lambda: flow.activate(other)
+
+    with pytest.raises(OfflineAlreadyInstalled):
+        activator.create_request(RequestKind.ACTIVATE)
+
+
+def test_a_renewal_refused_when_the_bundle_was_removed_meanwhile() -> None:
+    from tamga.offline import StateMissing
+
+    flow = Flow()
+    activator = _installed(flow)
+    other = flow.activator()
+    flow.backend.after_load = lambda: other.create_deactivation_receipt()
+
+    with pytest.raises(StateMissing):
+        activator.create_request(RequestKind.RENEW)
+
+
+def test_a_deactivation_that_finds_the_bundle_already_gone_returns_the_existing_receipt() -> None:
+    flow = Flow()
+    activator = _installed(flow)
+    other = flow.activator()
+    made: list[object] = []
+    flow.backend.after_load = lambda: made.append(other.create_deactivation_receipt())
+
+    receipt = activator.create_deactivation_receipt()
+
+    assert receipt == made[0]
+    assert len(flow.record().receipts) == 1
