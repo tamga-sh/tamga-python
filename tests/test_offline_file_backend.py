@@ -236,7 +236,7 @@ def test_a_failure_while_writing_removes_the_temp_file(
     def boom(_fd: int) -> None:
         raise OSError("io error")
 
-    monkeypatch.setattr(os, "fsync", boom)
+    monkeypatch.setattr(file_backend, "_fsync", boom)
 
     with pytest.raises(StateBackendError):
         FileStateBackend(tmp_path).store(b"data")
@@ -838,3 +838,28 @@ def test_a_lock_error_ends_the_wait_at_once_without_retrying(
         pass
 
     assert len(attempts) == 1
+
+
+def test_a_socket_that_open_refuses_with_eopnotsupp_is_tampering_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    backend = FileStateBackend(tmp_path)
+    (tmp_path / STATE_FILE_NAME).write_bytes(b"x")
+    monkeypatch.setattr(
+        os, "open", lambda *a, **k: (_ for _ in ()).throw(OSError(errno.EOPNOTSUPP, "socket"))
+    )
+    real_lstat = os.lstat
+    monkeypatch.setattr(
+        os,
+        "lstat",
+        lambda p, *a, **k: (
+            type("S", (), {"st_mode": stat.S_IFSOCK})()
+            if os.fspath(p) == backend.path
+            else real_lstat(p, *a, **k)
+        ),
+    )
+
+    with pytest.raises(StateTampered):
+        backend.load()

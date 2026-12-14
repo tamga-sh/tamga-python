@@ -45,6 +45,8 @@ TEMP_SUFFIX = ".tmp"
 # Windows error codes meaning another process briefly holds the file.
 _WIN_ACCESS_DENIED = 5
 _WIN_SHARING_VIOLATION = 32
+# What open(2) answers for a socket or device it cannot open: ENXIO on Linux, EOPNOTSUPP on macOS.
+_OPEN_ON_SPECIAL_FILE = {errno.EOPNOTSUPP, errno.ENOTSUP}
 _LOCK_UNSUPPORTED = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
 _NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _NON_BLOCK = getattr(os, "O_NONBLOCK", 0)
@@ -263,7 +265,7 @@ class FileStateBackend:
         """Classify a failed open: a link or a directory is damage, anything else is I/O."""
         if exc.errno in {errno.ELOOP, errno.EMLINK}:  # FreeBSD answers EMLINK
             return StateTampered("the state entry is a symbolic link")
-        if exc.errno in {errno.EISDIR, errno.EACCES, errno.ENXIO}:
+        if exc.errno in {errno.EISDIR, errno.EACCES, errno.ENXIO, *_OPEN_ON_SPECIAL_FILE}:
             # Windows cannot open a directory for reading and a socket answers ENXIO: the
             # path itself says whether this is damage or a plain I/O failure.
             try:
