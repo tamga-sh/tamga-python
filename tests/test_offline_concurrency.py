@@ -314,7 +314,7 @@ def test_a_writing_call_creates_the_directory_and_the_lock_file(tmp_path: Path) 
     activator.create_request(RequestKind.ACTIVATE)
 
     assert sorted(p.name for p in directory.iterdir()) == [
-        "offline-state.bin",
+        "offline-state-python-v1.bin",
         "offline-state.lock",
     ]
 
@@ -572,7 +572,7 @@ def _stale_receipt_with_a_second_seat(
     flow.activate(first)
     first.create_deactivation_receipt()
     flow.clock.now += 8 * 24 * 3600  # the stored receipt is now older than a week
-    flow.activate(first, jti="second-seat")
+    flow.activate(first, jti="second-seat", machine_id="018f2f3a-0000-7000-8000-0000000000e2")
     return flow, first, second, backend
 
 

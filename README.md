@@ -941,6 +941,12 @@ if verified is None:
   `.request` is what frees the seat on the page (its `file_name` carries a digest of the bundle id,
   so two receipts never overwrite each other) and `.jti` keys `clear_deactivation_receipt(jti)`.
   Receipts are a list (at most 16): keep `pending_receipts()` until the page confirmed each one.
+  A receipt the server answers with `404` (the seat is already gone) or with another non-retryable
+  `4xx` can never succeed: clear it with `clear_deactivation_receipt(jti)` exactly as after a
+  delivery, because every uncleared receipt counts toward the cap of 16 (`OFFLINE_RECEIPT_LIMIT`).
+  A receipt says "this device handed the seat back", so importing an `activate` or `renew` bundle
+  for the same machine removes that machine's pending receipts in the same locked write as the
+  import; receipts of other machines stay.
 - **Order of checks.** The envelope signature is checked against the compiled-in key set (only
   `active` keys for an import; pin rotated-out keys with `from_public_keys(..., retired=[...])`) before anything inside is decoded, and every failure up to there is
   the one opaque `OFFLINE_BUNDLE_INVALID`. A bundle already installed is later accepted from any
@@ -955,7 +961,10 @@ if verified is None:
   (hardware-dependent). Cache its result in a hot path.
 - **Where the state lives.** `FileStateBackend` in a per-user directory (`default_state_dir`: Linux
   `$XDG_DATA_HOME`/`~/.local/share`, macOS `~/Library/Application Support`, Windows
-  `%LOCALAPPDATA%`), file mode `0600`, directory `0700`, replaced atomically. There is no default on
+  `%LOCALAPPDATA%`, then `tamga/<account>/<product>/`), in the file `offline-state-python-v1.bin`
+  (each SDK has its own name, `offline-state-<sdk>-v1.bin`, so two SDKs on one host for the same
+  account and product never read each other's record; a path or backend you configure yourself is
+  unaffected), file mode `0600`, directory `0700`, replaced atomically. There is no default on
   iOS or Android: pass a `state=` backend (on Android the app's no-backup directory). Implement
   the two-method `StateBackend` protocol (plus an optional `lock()` context manager, held around
   every read-modify-write) to keep the sealed record in an OS keychain instead. Every write is
@@ -974,6 +983,19 @@ if verified is None:
   nonce and time, same bundle) when it is shown again, because the server refuses 30-day-old
   requests; so is one dated more than 5 minutes ahead of the trusted time. A pending activation or renewal is never re-minted; it expires after 30 days, and a
   request created more than 5 minutes ahead of the trusted time is treated as not pending.
+
+**Errors and recovery.** Every refusal is an `OfflineVerificationError` (a `ValueError`) with a
+stable `.code`; none of these codes is ever sent by the server except where a row says so.
+
+| Code (or error) | Meaning | What to do |
+|---|---|---|
+| `OFFLINE_REQUEST_EXPIRED` (page or server) | The request is more than 30 days old. | `discard_pending()`, then create a new request. |
+| `OFFLINE_REPLAY_EXPIRED` (page or server), or an import that fails because the bundle has already expired (`LicenseFileExpired`) | The request was answered before, but the bundle issued for it has expired. | Call `discard_pending()`, then create a new request. Importing the same bundle again cannot help. |
+| `FILE_NOT_YET_VALID` on import | The device clock is more than 60 s behind real time, so a freshly issued bundle looks issued in the future. | Correct the device clock and import again; a replay of the request returns the same bundle. |
+| `OFFLINE_RECEIPT_LIMIT` | 16 deactivation receipts are waiting. The installed bundle was left alone. | Deliver and `clear_deactivation_receipt(jti)` the ones the server accepted, and clear the ones it answered `404` or another non-retryable `4xx`. |
+| `OFFLINE_REQUEST_TOO_LARGE` (SDK only) | The built request is over 1536 bytes. | Shorten the machine name, hostname, platform or fingerprint. |
+| `OFFLINE_CONFIG_INVALID` (SDK only) | A request field or a setting is not acceptable (a refused request never reached the server; the server's own `OFFLINE_REQUEST_INVALID` is a different, wire-side error). | Fix the field the message names. |
+| `TRANSFER_LIMIT_EXCEEDED` | `max_transfers_per_year` is reached (offline deactivation on the page, and an online `machines.delete` with a licence key). | The vendor raises the limit or frees the seat in the console. |
 
 **Residual risk, in plain words.** The local state is sealed with a key derived from the licence key
 and the machine fingerprint. That makes it tamper-evident to anyone without them and bound to one
@@ -1201,6 +1223,13 @@ What it provides:
   `scope` and `TamgaConfig.product_id`) and keeps the seat only on `VALID`; any other verdict
   deletes the machine and raises, and a failed delete is reported with both failures
   (`ActivationRejected.rollback_error`) instead of swallowed.
+- **Deactivating with a licence key can be refused with `422 TRANSFER_LIMIT_EXCEEDED`.**
+  `machines.delete(machine_id)` made with a licence key counts as a seat transfer, and a policy with
+  `max_transfers_per_year` refuses it once the yearly limit is used up. The SDK has no dedicated
+  class for the code, so it arrives as a `TamgaError` with `status == 422` and
+  `code == "TRANSFER_LIMIT_EXCEEDED"`: branch on `code`, and never swallow it, because the seat is
+  still taken. A machine created less than 15 minutes ago that was never used (no validation, check-out or
+  heartbeat) is not charged, so the SDK's own `activate_machine` rollback needs no handling here.
 - **`except TamgaError:` catches everything raised against the server.** That includes
   `MachineOverLimitError` from `activate_machine`, which reports a licence at its machine / core /
   memory / disk limit. It also subclasses `ValueError`, deliberately and permanently, because both

@@ -179,9 +179,21 @@ class OfflineConfigError(OfflineError):
 
 
 class InvalidOfflineRequest(OfflineError):
-    """The request would not be accepted by the server, or does not fit the QR budget.
+    """A request this SDK refused to build: the server would not accept it.
 
-    The message names the problem, never a value.
+    The message names the problem, never a value. The code is the SDK-local
+    ``OFFLINE_CONFIG_INVALID``, never the server's wire code ``OFFLINE_REQUEST_INVALID``: a
+    refused request never reached the server (A47).
     """
 
-    code = "OFFLINE_REQUEST_INVALID"
+    code = "OFFLINE_CONFIG_INVALID"
+
+
+class OfflineRequestTooLarge(InvalidOfflineRequest):
+    """The built request is longer than the 1536 bytes the server and the QR budget allow.
+
+    An SDK-only name (``OFFLINE_REQUEST_TOO_LARGE``), never sent by the server. It is an
+    :class:`InvalidOfflineRequest`, so a handler for every refused request still catches it.
+    """
+
+    code = "OFFLINE_REQUEST_TOO_LARGE"

@@ -21,7 +21,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import Enum
 
-from tamga.offline.errors import InvalidOfflineRequest
+from tamga.offline.errors import InvalidOfflineRequest, OfflineRequestTooLarge
 
 REQUEST_PREFIX = "tor1."
 """Every request text starts with this."""
@@ -346,7 +346,7 @@ def encode_request(fields: RequestFields, page_base_url: str | None) -> OfflineR
     document = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     text = REQUEST_PREFIX + base64.urlsafe_b64encode(document).rstrip(b"=").decode("ascii")
     if len(text) > MAX_REQUEST_BYTES:
-        raise InvalidOfflineRequest("request is longer than 1536 bytes")
+        raise OfflineRequestTooLarge("request is longer than 1536 bytes")
     return wrap_request(
         fields.kind, text, fields.nonce, fields.account_id, fingerprint, page_base_url
     )

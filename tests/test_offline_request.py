@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from tamga.offline.errors import InvalidOfflineRequest
+from tamga.offline.errors import InvalidOfflineRequest, OfflineRequestTooLarge
 from tamga.offline.request import (
     MAX_REQUEST_BYTES,
     REQUEST_PREFIX,
@@ -193,8 +193,23 @@ def test_the_text_is_ascii_even_when_a_member_is_not() -> None:
 def test_an_oversized_request_is_refused() -> None:
     big = MachineInfo(name="n" * 255, hostname="h" * 255, platform="p" * 255)
 
-    with pytest.raises(InvalidOfflineRequest, match="1536"):
+    with pytest.raises(OfflineRequestTooLarge, match="1536") as caught:
         encode_request(base_fields(machine=big, fingerprint="f" * 255), None)
+
+    # A47: a local size failure has its own SDK-only name, not the server's wire code.
+    assert caught.value.code == "OFFLINE_REQUEST_TOO_LARGE"
+    assert isinstance(caught.value, InvalidOfflineRequest)
+
+
+def test_a_local_field_failure_never_carries_the_servers_wire_code() -> None:
+    # A47: OFFLINE_REQUEST_INVALID is the server's 400; a request this SDK refuses to build
+    # never reached the server, so it reports the SDK-local OFFLINE_CONFIG_INVALID instead.
+    with pytest.raises(InvalidOfflineRequest) as caught:
+        encode_request(base_fields(fingerprint="has\x00nul"), None)
+
+    assert caught.value.code == "OFFLINE_CONFIG_INVALID"
+    assert caught.value.code != "OFFLINE_REQUEST_INVALID"
+    assert not isinstance(caught.value, OfflineRequestTooLarge)
 
 
 @pytest.mark.parametrize(
@@ -345,5 +360,10 @@ def test_every_invalid_vector_that_a_builder_can_express_is_refused(name: str) -
     assert case["expect"] == "OFFLINE_REQUEST_INVALID"
     payload = decode(case["text"])
 
-    with pytest.raises(InvalidOfflineRequest):
+    with pytest.raises(InvalidOfflineRequest) as caught:
         encode_request(fields_from(payload), None)
+
+    expected = (
+        "OFFLINE_REQUEST_TOO_LARGE" if name.startswith("over_size") else "OFFLINE_CONFIG_INVALID"
+    )
+    assert caught.value.code == expected

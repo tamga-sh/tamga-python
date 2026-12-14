@@ -71,3 +71,16 @@ def test_every_offline_error_is_a_value_error_and_the_two_that_surprise_say_so()
     assert issubclass(OfflineConfigError, ValueError)
     assert "ValueError" in (StateBackendError.__doc__ or "")
     assert "ValueError" in (OfflineConfigError.__doc__ or "")
+
+
+def test_the_readme_documents_the_follow_up_recovery_paths() -> None:
+    from tamga.offline.file_backend import STATE_FILE_NAME
+
+    assert STATE_FILE_NAME in README  # A43
+    assert "OFFLINE_REPLAY_EXPIRED" in README  # A42
+    assert "discard_pending()" in README
+    assert "FILE_NOT_YET_VALID" in README  # A44
+    assert "correct the device clock" in README.lower()
+    assert "TRANSFER_LIMIT_EXCEEDED" in README  # A39
+    assert "clear_deactivation_receipt(jti)" in README  # A45
+    assert "OFFLINE_REQUEST_TOO_LARGE" in README  # A47

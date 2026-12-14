@@ -1587,7 +1587,14 @@ class MachinesClient:
         return _parse_machine_resource(data)
 
     def delete(self, machine_id: UUID) -> None:
-        """Standard resource deletion. Used by ``activate_machine``'s rollback path."""
+        """Standard resource deletion. Used by ``activate_machine``'s rollback path.
+
+        Made with a licence key (an online deactivation), it counts as a seat transfer and can
+        be refused with ``422 TRANSFER_LIMIT_EXCEEDED`` once the policy's
+        ``max_transfers_per_year`` is used up. It is raised as a :class:`TamgaError` whose
+        ``code`` is that string (never swallowed); a machine created less than 15 minutes ago
+        and never used is not charged.
+        """
         _send_request(self._http, self._config, "DELETE", f"/machines/{machine_id}")
 
     def get(self, machine_id: UUID) -> MachineResource:

@@ -523,7 +523,10 @@ class OfflineActivator:
             OfflineAlreadyInstalled: Activation while a bundle is installed.
             StateMissing: Renewal with nothing installed.
             StateTampered: A damaged record (renewal only; activation recovers).
-            InvalidOfflineRequest: If the request would not be accepted by the server.
+            InvalidOfflineRequest: If the request would not be accepted by the server
+                (``OFFLINE_CONFIG_INVALID``).
+            OfflineRequestTooLarge: If the built request is over 1536 bytes
+                (``OFFLINE_REQUEST_TOO_LARGE``, an :class:`InvalidOfflineRequest`).
         """
         if kind not in (RequestKind.ACTIVATE, RequestKind.RENEW):
             raise OfflineConfigError(
@@ -754,6 +757,10 @@ class OfflineActivator:
             verified = self._verify_pair(opened, now)
             with self._exclusive():
                 record = self._gate_import(self._load(), info, system_now)
+                kept = tuple(r for r in record.receipts if not _same(r.machine_id, info.machine_id))
+                for voided in record.receipts:
+                    if voided not in kept:
+                        self._reminted.pop(voided.jti, None)
                 self._save(
                     replace(
                         record,
@@ -766,6 +773,9 @@ class OfflineActivator:
                             machine_id=info.machine_id,
                         ),
                         pending=None,
+                        # The device now holds a seat for this machine again, so a receipt
+                        # that says it handed that seat back is false (A40).
+                        receipts=kept,
                         high_water=now,
                     ),
                     reset_mark=True,
