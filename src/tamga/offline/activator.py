@@ -220,7 +220,7 @@ class OfflineActivator:
         """This activator's mutex plus the backend's lock, held across a read-modify-write."""
         with self._lock:
             lock = getattr(self._state, "lock", None)
-            if self._holding or lock is None:
+            if self._holding or not callable(lock):
                 yield
                 return
             try:

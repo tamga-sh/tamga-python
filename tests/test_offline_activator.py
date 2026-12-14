@@ -1502,3 +1502,37 @@ def test_a_signed_payload_of_another_kind_account_or_product_is_the_bundle_inval
 
     assert caught.value.code == "OFFLINE_BUNDLE_INVALID"
     assert activator.status().state is OfflineState.PENDING
+
+
+# --- R2-PY-L2 / L5: a non-callable lock attribute, and Secret equality -----------------------
+
+
+def test_a_backend_whose_lock_attribute_is_not_callable_is_treated_as_lockless() -> None:
+    flow = Flow()
+
+    class Odd:
+        lock = "not a method"
+
+        def load(self) -> bytes | None:
+            return flow.backend.load()
+
+        def store(self, data: bytes) -> None:
+            flow.backend.inner.store(data)
+
+    activator = flow.activator(state=Odd())
+
+    flow.activate(activator)
+
+    assert activator.verify_installed().bundle.jti
+
+
+def test_secrets_compare_by_value_without_ever_showing_it() -> None:
+    from tamga.offline.config import Secret
+
+    assert Secret("a") == Secret("a")
+    assert Secret("a") != Secret("b")
+    assert Secret("a") != "a"
+    assert hash(Secret("a")) == hash(Secret("a"))
+    flow = Flow()
+    assert flow.config() == flow.config()
+    assert flow.config() != flow.config(license_key="OTHER-KEY-0000-1111")

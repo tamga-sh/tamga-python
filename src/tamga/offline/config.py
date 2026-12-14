@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -35,6 +36,19 @@ class Secret:
     def reveal(self) -> str:
         """The secret itself. Call it only where it is used."""
         return self._value
+
+    def __eq__(self, other: object) -> bool:
+        """Equal to another ``Secret`` with the same value, compared in constant time."""
+        if not isinstance(other, Secret):
+            return NotImplemented
+        return hmac.compare_digest(
+            self._value.encode("utf-8", "surrogatepass"),
+            other._value.encode("utf-8", "surrogatepass"),
+        )
+
+    def __hash__(self) -> int:
+        """A hash that is stable within the process and reveals nothing printable."""
+        return hash(self._value)
 
     def __repr__(self) -> str:
         """Never the value."""
