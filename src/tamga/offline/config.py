@@ -65,7 +65,9 @@ class OfflineConfig:
     Attributes:
         account_id: The account this application belongs to, a lower-case canonical UUID.
         product_id: The product, a lower-case canonical UUID.
-        license_key: The customer's licence key.
+        license_key: The customer's licence key, as text or a :class:`Secret`. Text is wrapped
+            in a :class:`Secret` as the config is built, so ``repr``, ``pickle`` and
+            ``dataclasses.asdict`` can never show (or copy) it.
         fingerprint: This machine's fingerprint: a detected
             :class:`~tamga.fingerprint.HardwareFingerprint` (its provenance goes into the
             request) or a plain string (scheme ``custom``). The same value the application
@@ -89,7 +91,7 @@ class OfflineConfig:
 
     account_id: UUID | str
     product_id: UUID | str
-    license_key: str = field(repr=False)
+    license_key: str | Secret = field(repr=False)
     fingerprint: str | HardwareFingerprint = field(repr=False)
     trusted_keys: SigningKeySet
     license_id: UUID | str | None = None
@@ -98,6 +100,11 @@ class OfflineConfig:
     rollback_tolerance: int = DEFAULT_ROLLBACK_TOLERANCE
     clock: Callable[[], int] = _system_clock
     verify_options: LicenseVerifyOptions | None = None
+
+    def __post_init__(self) -> None:
+        """Wrap a text licence key in a :class:`Secret`."""
+        if isinstance(self.license_key, str) and self.license_key:
+            object.__setattr__(self, "license_key", Secret(self.license_key))
 
 
 @dataclass(frozen=True)
@@ -173,7 +180,9 @@ def resolve_config(config: OfflineConfig) -> ResolvedConfig:
     account_id = _uuid_text(config.account_id, "account_id")
     product_id = _uuid_text(config.product_id, "product_id")
     license_id = None if config.license_id is None else _uuid_text(config.license_id, "license_id")
-    if not isinstance(config.license_key, str) or not config.license_key:
+    license_key = config.license_key
+    key_text = license_key.reveal() if isinstance(license_key, Secret) else license_key
+    if not isinstance(key_text, str) or not key_text:
         raise OfflineConfigError("license_key is required")
     if not isinstance(config.trusted_keys, SigningKeySet) or len(config.trusted_keys) == 0:
         raise OfflineConfigError("trusted_keys must hold at least one ML-DSA-87 key")
@@ -185,7 +194,7 @@ def resolve_config(config: OfflineConfig) -> ResolvedConfig:
         account_id=account_id,
         product_id=product_id,
         license_id=license_id,
-        license_key=Secret(config.license_key),
+        license_key=Secret(key_text),
         fingerprint=value,
         scheme=scheme,
         source=source,

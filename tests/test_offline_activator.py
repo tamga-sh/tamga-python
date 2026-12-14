@@ -1389,3 +1389,41 @@ def test_an_activation_request_keeps_the_documented_file_name() -> None:
 
     assert request.file_name.startswith("tamga-activate-")
     assert request.file_name.count("-") == 2
+
+
+# --- PY-9: the licence key is a Secret from the moment the config exists ---------------------
+
+
+def test_the_config_holds_the_licence_key_as_a_secret_that_no_dump_can_show() -> None:
+    import dataclasses
+
+    from tamga.offline.config import Secret
+
+    config = Flow().config()
+
+    assert isinstance(config.license_key, Secret)
+    assert SECRET_KEY not in repr(config)
+    assert SECRET_KEY not in str(config.license_key)
+    with pytest.raises(TypeError):
+        pickle.dumps(config)
+    with pytest.raises(TypeError):
+        dataclasses.asdict(config)
+
+
+def test_a_secret_licence_key_is_accepted_and_works() -> None:
+    from tamga.offline.config import Secret
+
+    flow = Flow()
+    activator = flow.activator(license_key=Secret(SECRET_KEY))
+
+    flow.activate(activator)
+
+    assert activator.verify_installed().bundle.license_id
+
+
+def test_an_empty_licence_key_is_still_refused() -> None:
+    from tamga.offline.config import Secret
+
+    for empty in ("", Secret("")):
+        with pytest.raises(OfflineConfigError, match="license_key"):
+            Flow().activator(license_key=empty)
