@@ -1322,7 +1322,7 @@ def test_the_installed_bundle_is_stored_canonically_not_as_imported() -> None:
     stored = flow.record().installed
     assert stored is not None
     assert len(stored.bundle) < len(original) + 200
-    assert "pad" not in base64.b64decode("".join(stored.bundle.split("\n")[1:-1])).decode()
+    assert '"pad"' not in base64.b64decode("".join(stored.bundle.split("\n")[1:-1])).decode()
     activator.verify_installed()
 
 

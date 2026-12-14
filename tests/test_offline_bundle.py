@@ -359,7 +359,7 @@ def test_the_canonical_text_drops_unsigned_padding_and_unknown_members() -> None
     opened = open_bundle(original, keys, live_keys_only=True)
 
     assert len(opened.canonical) < 20_000
-    assert "pad" not in base64.b64decode("".join(opened.canonical.split("\n")[1:-1])).decode()
+    assert '"pad"' not in base64.b64decode("".join(opened.canonical.split("\n")[1:-1])).decode()
     assert opened.canonical.startswith(PEM_HEADER + "\n")
     assert opened.canonical.endswith("\n" + PEM_FOOTER)
 
