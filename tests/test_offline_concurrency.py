@@ -131,3 +131,43 @@ def test_a_lock_that_cannot_be_taken_is_a_backend_error() -> None:
 
     with pytest.raises(StateBackendError):
         activator.create_request(RequestKind.ACTIVATE)
+
+
+# --- A26: a revoked bundle never verifies, however it came back ------------------------------
+
+
+def _restored_after_deactivation(flow: Flow) -> OfflineActivator:
+    activator = _installed(flow)
+    installed = flow.record().installed
+    activator.create_deactivation_receipt()
+    flow.inject(replace(flow.record(), installed=installed))  # a lost update brings it back
+    return activator
+
+
+def test_verify_installed_refuses_a_bundle_whose_id_is_tombstoned() -> None:
+    from tamga.offline import OfflineBundleRevoked
+
+    activator = _restored_after_deactivation(Flow())
+
+    with pytest.raises(OfflineBundleRevoked):
+        activator.verify_installed()
+
+
+def test_status_refuses_a_bundle_whose_id_is_tombstoned() -> None:
+    from tamga.offline import OfflineBundleRevoked
+
+    activator = _restored_after_deactivation(Flow())
+
+    with pytest.raises(OfflineBundleRevoked):
+        activator.status()
+
+
+def test_a_revoked_bundle_does_not_block_a_fresh_activation() -> None:
+    flow = Flow()
+    activator = _restored_after_deactivation(flow)
+
+    _, verified = flow.activate(activator)
+
+    assert flow.record().installed is not None
+    assert verified.bundle.jti not in flow.record().tombstones
+    assert activator.verify_installed().bundle.jti == verified.bundle.jti

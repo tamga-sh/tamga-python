@@ -241,6 +241,19 @@ class OfflineActivator:
             return StateRecord()
         return self._sealer.open(blob)
 
+    @staticmethod
+    def _refuse_revoked(record: StateRecord) -> None:
+        """A bundle whose id is on the tombstone list is gone, whatever restored it (A26)."""
+        if record.installed is not None and record.installed.jti in record.tombstones:
+            raise OfflineBundleRevoked
+
+    @staticmethod
+    def _without_revoked(record: StateRecord) -> StateRecord:
+        """The record with a revoked installed bundle treated as absent, for the writers."""
+        if record.installed is not None and record.installed.jti in record.tombstones:
+            return replace(record, installed=None)
+        return record
+
     def _save(self, record: StateRecord, *, reset_mark: bool = False) -> StateRecord:
         """Store ``record``. The time mark only rises, except on ``reset_mark`` (an import)."""
         written = replace(record, writes=record.writes + 1)
@@ -290,6 +303,7 @@ class OfflineActivator:
         """
         with self._lock:
             record = self._load()
+            self._refuse_revoked(record)
             system_now = self._cfg.clock()
             pending = _live_pending(record, system_now, self._seen_now(record, system_now))
             if record.installed is not None:
@@ -461,6 +475,7 @@ class OfflineActivator:
                     raise
                 record = StateRecord()
                 self._memo_hw = 0
+            record = self._without_revoked(record)
             if kind is RequestKind.ACTIVATE and record.installed is not None:
                 raise OfflineAlreadyInstalled
             now = self._cfg.clock()
@@ -507,7 +522,7 @@ class OfflineActivator:
         nothing is left to renew.
         """
         with self._exclusive():
-            record = self._load()
+            record = self._without_revoked(self._load())
             installed = record.installed
             if installed is None:
                 if record.receipts:
@@ -625,6 +640,7 @@ class OfflineActivator:
             # "no request pending".
             if info.jti in record.tombstones:
                 raise OfflineBundleRevoked
+            record = self._without_revoked(record)
             system_now = self._cfg.clock()  # the one clock read of this call
             pending = _live_pending(record, system_now, self._seen_now(record, system_now))
             if pending is None:
@@ -706,6 +722,7 @@ class OfflineActivator:
         """
         with self._lock:
             record = self._load()
+            self._refuse_revoked(record)
             installed = record.installed
             if installed is None:
                 raise StateMissing("no bundle is installed")
