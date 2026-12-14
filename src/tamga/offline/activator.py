@@ -744,32 +744,53 @@ class OfflineActivator:
             )
             return verified
 
-    def _raise_stored_mark(self, system_now: int, verified_jti: str) -> None:
+    def _verify_record(self, record: StateRecord, system_now: int) -> VerifiedOffline:
+        """Verify the installed bundle of ``record`` at the trusted time; writes nothing."""
+        self._refuse_revoked(record)
+        installed = record.installed
+        if installed is None:
+            raise StateMissing("no bundle is installed")
+        opened = self._open(installed.bundle, live_keys_only=False)
+        now = self._trusted_now(record, system_now)
+        if opened.info.iat > now + BUNDLE_ISSUED_SKEW_SECONDS:
+            raise FileNotYetValid("the installed bundle was issued after the trusted time")
+        return self._verify_pair(opened, now)
+
+    def _raise_stored_mark(self, system_now: int, verified: VerifiedOffline) -> VerifiedOffline:
         """Raise the stored time mark on a freshly loaded record, never on the one verified.
 
         Verification is slow; writing back the record loaded before it would undo a change
         another activator or process made meanwhile (a deactivation, say). So the record is
         read again under the lock and only ``high_water`` moves, and only upwards. What the
-        call is about to report is re-checked on that fresh record (A34): the same bundle must
-        still be installed and not revoked, and a record is never created from nothing.
+        call is about to report is re-checked on that fresh record (A34, A34b): the same
+        bundle must still be installed, and a record is never created from nothing. When a
+        different bundle is installed (a concurrent renewal), the fresh record is verified
+        once more, under the lock, and that result is returned: one retry, no loop.
+
+        Returns:
+            ``verified``, or the result for the bundle that replaced it.
 
         Raises:
             OfflineBundleRevoked: The bundle was deactivated while it was being verified.
-            StateMissing: The bundle was removed or replaced meanwhile.
+            StateMissing: The bundle was removed meanwhile.
         """
+        jti = verified.bundle.jti
         with self._exclusive():
             fresh = self._load()
             installed = fresh.installed
-            if verified_jti in fresh.tombstones:
-                raise OfflineBundleRevoked
             if installed is None:
+                if jti in fresh.tombstones:
+                    raise OfflineBundleRevoked
                 raise StateMissing("the installed bundle was removed during verification")
-            if installed.jti != verified_jti:
-                raise StateMissing("the installed bundle changed during verification")
+            if installed.jti != jti:
+                verified = self._verify_record(fresh, system_now)
+            else:
+                self._refuse_revoked(fresh)
             if fresh.high_water < system_now:
                 self._save(replace(fresh, high_water=system_now))
             else:
                 self._memo_hw = max(self._memo_hw, system_now)
+            return verified
 
     def verify_installed(self) -> VerifiedOffline:
         """Re-verify the installed bundle: call it at every start and before a gated feature.
@@ -779,10 +800,14 @@ class OfflineActivator:
         back is :class:`ClockRollback`. A bundle signed by a retired key still verifies
         (any key of the set). A success raises the stored time mark to the system time,
         written at most once a minute. If that write fails the call fails too: a mark that
-        cannot be kept is a clock check that silently stopped working.
+        cannot be kept is a clock check that silently stopped working. If another process
+        deactivates the bundle while it is being verified the call reports
+        :class:`OfflineBundleRevoked`; if it renews it, the renewed bundle is verified and
+        returned.
 
         Raises:
             StateMissing: Nothing is installed.
+            OfflineBundleRevoked: The bundle was deactivated (here or meanwhile elsewhere).
             ClockRollback: The system clock is behind the highest time this device has seen.
             StateTampered: A damaged record.
             OfflineBundleInvalid: The installed bundle no longer verifies against the key set.
@@ -790,20 +815,11 @@ class OfflineActivator:
         """
         with self._lock:
             record = self._load()
-            self._refuse_revoked(record)
-            installed = record.installed
-            if installed is None:
-                raise StateMissing("no bundle is installed")
-            opened = self._open(installed.bundle, live_keys_only=False)
             system_now = self._cfg.clock()  # the one clock read of this call
-            now = self._trusted_now(record, system_now)
-            if opened.info.iat > now + BUNDLE_ISSUED_SKEW_SECONDS:
-                raise FileNotYetValid("the installed bundle was issued after the trusted time")
-            verified = self._verify_pair(opened, now)
+            verified = self._verify_record(record, system_now)
             if system_now - record.high_water >= HIGH_WATER_PERSIST_SECONDS:
-                self._raise_stored_mark(system_now, installed.jti)
-            else:
-                self._memo_hw = max(self._memo_hw, system_now)
+                return self._raise_stored_mark(system_now, verified)
+            self._memo_hw = max(self._memo_hw, system_now)
             return verified
 
 

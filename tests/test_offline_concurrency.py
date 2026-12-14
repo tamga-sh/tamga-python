@@ -41,21 +41,24 @@ def test_a_deactivation_between_verify_and_its_write_back_survives_and_is_report
     assert [r.jti for r in record.receipts] == [jti]
 
 
-def test_a_bundle_replaced_while_verifying_is_not_reported_as_installed() -> None:
-    from tamga.offline import StateMissing
-
+def test_a_bundle_renewed_while_verifying_is_verified_again_and_that_result_returned() -> None:
     flow = Flow()
     activator = _installed(flow)
-    stored = flow.record()
-    assert stored.installed is not None
+    other = flow.activator()
     flow.clock.now += 120
-    swapped = replace(stored.installed, jti="another-bundle")
-    flow.backend.after_load = lambda: flow.inject(replace(stored, installed=swapped))
 
-    with pytest.raises(StateMissing, match="changed"):
-        activator.verify_installed()
+    def renew_elsewhere() -> None:
+        request = other.create_request(RequestKind.RENEW)
+        other.import_bundle(flow.bundle_for(request, jti="renewed-bundle"))
 
-    assert flow.record().installed == swapped
+    flow.backend.after_load = renew_elsewhere
+
+    verified = activator.verify_installed()  # never STATE_MISSING for a valid newer bundle
+
+    assert verified.bundle.jti == "renewed-bundle"
+    assert flow.record().installed is not None
+    assert flow.record().installed.jti == "renewed-bundle"  # type: ignore[union-attr]
+    assert flow.record().high_water == flow.clock.now
 
 
 def test_a_record_that_vanished_while_verifying_is_not_created_from_nothing() -> None:
