@@ -140,7 +140,7 @@ def test_the_default_state_backend_is_the_file_backend(
     activator = flow.activator(state=None)
     activator.create_request(RequestKind.ACTIVATE)
 
-    assert any(tmp_path.rglob("offline-state.bin"))
+    assert any(tmp_path.rglob("offline-state-python-v1.bin"))
 
 
 def test_the_licence_key_and_fingerprint_never_appear_in_any_representation() -> None:
@@ -718,13 +718,13 @@ def test_a_receipt_is_asked_for_again_until_it_is_cleared() -> None:
         activator.create_deactivation_receipt()
 
 
-def test_deactivate_then_activate_then_deactivate_keeps_both_receipts() -> None:
+def test_deactivate_then_activate_then_deactivate_keeps_both_receipts_of_two_machines() -> None:
     flow = Flow()
     activator = flow.activator()
     _, first = flow.activate(activator)
     first_receipt = activator.create_deactivation_receipt()
     flow.clock.now += 10
-    _, second = flow.activate(activator)
+    _, second = flow.activate(activator, machine_id=OTHER_MACHINE_ID)
     assert activator.status().receipt_outstanding is True
     second_receipt = activator.create_deactivation_receipt()
 
@@ -735,6 +735,86 @@ def test_deactivate_then_activate_then_deactivate_keeps_both_receipts() -> None:
     with pytest.raises(StateMissing):
         activator.verify_installed()
     assert activator.create_deactivation_receipt() == second_receipt
+
+
+OTHER_MACHINE_ID = "018f2f3a-0000-7000-8000-0000000000e2"
+
+
+def test_importing_an_activation_for_the_same_machine_voids_its_pending_receipt() -> None:
+    # A40: a receipt says "this device disabled itself"; once the device installs a bundle
+    # for the same machine that is false, so the receipt must not stay submittable.
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    receipt = activator.create_deactivation_receipt()
+    assert activator.pending_receipts() == [receipt]
+
+    flow.clock.now += 10
+    _, second = flow.activate(activator)
+
+    assert second.bundle.machine_id == receipt.machine_id
+    assert activator.pending_receipts() == []
+    assert activator.status().receipt_outstanding is False
+    assert flow.record().receipts == ()
+
+
+def test_importing_an_activation_keeps_the_receipts_of_other_machines() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    receipt = activator.create_deactivation_receipt()
+
+    flow.clock.now += 10
+    flow.activate(activator, machine_id=OTHER_MACHINE_ID)
+
+    assert activator.pending_receipts() == [receipt]
+    assert activator.status().receipt_outstanding is True
+
+
+def test_importing_a_renewal_voids_the_pending_receipts_of_that_machine() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    _, installed = flow.activate(activator)
+    other = Receipt(
+        jti="other-jti",
+        nonce="n",
+        digest="d",
+        text="tor1.x",
+        created=flow.clock.now,
+        license_id="l",
+        machine_id=OTHER_MACHINE_ID,
+    )
+    same = replace(
+        other,
+        jti="same-jti",
+        license_id=installed.bundle.license_id,
+        machine_id=installed.bundle.machine_id,
+    )
+    record = flow.record()
+    flow.inject(replace(record, receipts=(same, other)))
+
+    flow.clock.now += 10
+    request = activator.create_request(RequestKind.RENEW)
+    activator.import_bundle(flow.bundle_for(request))
+
+    assert [r.jti for r in flow.record().receipts] == ["other-jti"]
+
+
+def test_voiding_the_receipts_is_part_of_the_one_locked_write_of_the_import() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    activator.create_deactivation_receipt()
+    flow.clock.now += 10
+    request = activator.create_request(RequestKind.ACTIVATE)
+    bundle = flow.bundle_for(request)
+    stores = flow.backend.stores
+
+    activator.import_bundle(bundle)
+
+    assert flow.backend.stores == stores + 1
+    assert flow.backend.unlocked_stores == 0
+    assert flow.record().receipts == ()
 
 
 def test_activation_is_allowed_while_a_receipt_is_outstanding_and_leaves_it_alone() -> None:
@@ -1170,7 +1250,7 @@ def test_only_the_stale_receipts_of_a_list_are_re_minted() -> None:
     flow.activate(activator)
     old = activator.create_deactivation_receipt()
     flow.clock.now = T0 + 6 * DAY
-    flow.activate(activator)
+    flow.activate(activator, machine_id=OTHER_MACHINE_ID)
     fresh = activator.create_deactivation_receipt()
 
     flow.clock.now = T0 + WEEK + 1
@@ -1384,7 +1464,7 @@ def test_activation_recovers_when_the_state_path_is_a_symbolic_link(tmp_path: Pa
     target.write_bytes(b"outside")
     directory = tmp_path / "state"
     directory.mkdir()
-    (directory / "offline-state.bin").symlink_to(target)
+    (directory / "offline-state-python-v1.bin").symlink_to(target)
     activator = flow.activator(state=FileStateBackend(directory))
     with pytest.raises(StateTampered):
         activator.status()
@@ -1421,7 +1501,7 @@ def test_receipts_of_different_bundles_have_different_file_names() -> None:
     flow.activate(activator)
     first = activator.create_deactivation_receipt()
     flow.clock.now += 10
-    flow.activate(activator, jti="second-bundle")
+    flow.activate(activator, jti="second-bundle", machine_id=OTHER_MACHINE_ID)
     second = activator.create_deactivation_receipt()
 
     assert first.request.file_name != second.request.file_name

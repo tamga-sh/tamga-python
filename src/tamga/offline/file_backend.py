@@ -29,7 +29,10 @@ from pathlib import Path
 from tamga.offline.errors import OfflineConfigError, StateBackendError, StateTampered
 from tamga.offline.request import is_canonical_uuid
 
-STATE_FILE_NAME = "offline-state.bin"
+STATE_FILE_NAME = "offline-state-python-v1.bin"
+"""One name per SDK (``offline-state-<sdk>-v1.bin``): the plaintext layout is each SDK's own, so
+two SDKs sharing a directory must not open each other's record (it would authenticate, then
+fail to parse, and read as ``STATE_TAMPERED``). The key derivation and AAD are unchanged."""
 MAX_STATE_FILE_BYTES = 2 * 1024 * 1024
 """A sealed record is a few KB; anything larger is not one, and an unbounded read of a file
 an attacker can replace would be a memory bomb."""
@@ -186,7 +189,7 @@ def _sync_directory(directory: str) -> None:
 
 
 class FileStateBackend:
-    """Keeps the sealed record in ``<directory>/offline-state.bin``.
+    """Keeps the sealed record in ``<directory>/offline-state-python-v1.bin``.
 
     Nothing is touched on disk until the first :meth:`store`.
     """

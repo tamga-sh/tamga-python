@@ -44,6 +44,13 @@ def test_store_then_load_round_trips_and_replaces(tmp_path: Path) -> None:
     assert sorted(p.name for p in (tmp_path / "a" / "b" / "c").iterdir()) == [STATE_FILE_NAME]
 
 
+def test_the_default_state_file_name_is_pinned_and_belongs_to_this_sdk() -> None:
+    # A43: every SDK has its own file, so two SDKs on one host for the same account and
+    # product never open (and misread) each other's record.
+    assert STATE_FILE_NAME == "offline-state-python-v1.bin"
+    assert FileStateBackend("somewhere").path.endswith(os.sep + "offline-state-python-v1.bin")
+
+
 def test_an_empty_directory_name_is_a_config_error() -> None:
     with pytest.raises(OfflineConfigError):
         FileStateBackend("")
