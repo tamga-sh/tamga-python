@@ -209,3 +209,37 @@ def test_a_receipt_only_slightly_ahead_is_kept() -> None:
     activator.pending_receipts()
 
     assert flow.record().receipts[0] == before
+
+
+def test_a_backend_without_a_lock_still_works_for_one_activator() -> None:
+    flow = Flow()
+
+    class Bare:
+        def load(self) -> bytes | None:
+            return flow.backend.load()
+
+        def store(self, data: bytes) -> None:
+            flow.backend.inner.store(data)
+
+    activator = flow.activator(state=Bare())
+
+    flow.activate(activator)
+
+    assert activator.verify_installed().bundle.jti
+
+
+def test_an_oserror_from_the_lock_is_a_backend_error() -> None:
+    flow = Flow()
+
+    class Failing:
+        def lock(self) -> None:
+            raise OSError(5, "I/O error")
+
+        def load(self) -> bytes | None:
+            return None
+
+        def store(self, data: bytes) -> None:
+            raise AssertionError("nothing may be written without the lock")
+
+    with pytest.raises(StateBackendError, match="lock"):
+        flow.activator(state=Failing()).create_request(RequestKind.ACTIVATE)
