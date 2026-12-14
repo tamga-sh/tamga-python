@@ -171,9 +171,11 @@ class OfflineActivator:
     custom backend without a ``lock()`` is only safe for one activator.
 
     Residual risk: whoever holds the licence key and the fingerprint can forge the sealed
-    state; the real bounds are the server's ``offline_ttl`` and its seat limits. ``verify_installed`` re-verifies two ML-DSA-87 signatures and two AES-GCM
-    decryptions on every call (a few ms, hardware-dependent); cache its result yourself if you
-    call it in a hot path.
+    state; the real bounds are the server's ``offline_ttl`` and its seat limits.
+
+    ``verify_installed`` checks three ML-DSA-87 signatures (the bundle's and the two files')
+    and opens three AES-GCM blobs (the state record and the two files) on every call: a few
+    ms, hardware-dependent. Cache its result yourself if you call it in a hot path.
 
     ``repr`` and ``str`` never show the licence key or the fingerprint.
     """

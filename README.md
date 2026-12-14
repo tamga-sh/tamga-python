@@ -937,8 +937,9 @@ else:
   renewal is the documented way out of a clock that was once set far forward. The mark is
   written at most once a minute; if it cannot be written, `verify_installed` fails rather than
   silently stop checking the clock.
-- **Cost.** `verify_installed` re-verifies two ML-DSA-87 signatures and two AES-GCM decryptions on
-  every call, a few ms (hardware-dependent). Cache its result in a hot path.
+- **Cost.** `verify_installed` checks three ML-DSA-87 signatures (the bundle's and the two files')
+  and opens three AES-GCM blobs (the state record and the two files) on every call, a few ms
+  (hardware-dependent). Cache its result in a hot path.
 - **Where the state lives.** `FileStateBackend` in a per-user directory (`default_state_dir`: Linux
   `$XDG_DATA_HOME`/`~/.local/share`, macOS `~/Library/Application Support`, Windows
   `%LOCALAPPDATA%`), file mode `0600`, directory `0700`, replaced atomically. There is no default on
