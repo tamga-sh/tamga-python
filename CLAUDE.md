@@ -777,6 +777,12 @@ wrong — these replace it.
 - Round-4 rules (A21-A24): `pending_receipts()` re-mints a receipt older than 7 days; the state file is
   checked on the opened handle only (no lstat comparison: a concurrent store is not tampering); a pending
   request more than 300 s ahead of the trusted time is not live; every refused vector is the bare opaque error.
+- Round-5 rules (A39-A47): importing an `activate`/`renew` bundle removes the pending receipts of that
+  bundle's `machine_id` in the same locked write; the default state file is
+  `offline-state-python-v1.bin` (`offline-state-<sdk>-v1.bin` per SDK, key derivation and AAD unchanged);
+  a request this SDK refuses to build is `OFFLINE_CONFIG_INVALID` (`InvalidOfflineRequest`) or, over
+  1536 bytes, `OFFLINE_REQUEST_TOO_LARGE` (`OfflineRequestTooLarge`), never the server's wire code
+  `OFFLINE_REQUEST_INVALID`; a refused receipt is cleared with `clear_deactivation_receipt(jti)`.
 - The licence key lives only in a `Secret` and the sealing key; a test greps every repr, str and error
   for it. Do not add a field that holds it in the clear.
 
