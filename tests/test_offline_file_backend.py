@@ -489,3 +489,65 @@ def test_the_windows_lock_retries_while_another_process_holds_it(
         pass
 
     assert calls == [2, 2]
+
+
+# --- A30: a link is replaced on store, every other non-regular entry is left alone ------------
+
+
+@posix_only
+def test_a_store_replaces_a_symbolic_link_itself_and_never_follows_it(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"outside")
+    (tmp_path / STATE_FILE_NAME).symlink_to(target)
+    backend = FileStateBackend(tmp_path)
+
+    backend.store(b"record")
+
+    assert not (tmp_path / STATE_FILE_NAME).is_symlink()
+    assert backend.load() == b"record"
+    assert target.read_bytes() == b"outside"
+
+
+@posix_only
+def test_a_dangling_symbolic_link_is_replaced_too(tmp_path: Path) -> None:
+    (tmp_path / STATE_FILE_NAME).symlink_to(tmp_path / "missing")
+    backend = FileStateBackend(tmp_path)
+
+    backend.store(b"record")
+
+    assert backend.load() == b"record"
+    assert not (tmp_path / "missing").exists()
+
+
+@posix_only
+def test_a_fifo_survives_a_refused_store(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / STATE_FILE_NAME)
+
+    with pytest.raises(StateBackendError, match="remove it"):
+        FileStateBackend(tmp_path).store(b"data")
+
+    assert stat.S_ISFIFO(os.lstat(tmp_path / STATE_FILE_NAME).st_mode)
+
+
+@posix_only
+def test_a_socket_at_the_state_path_is_tampering_not_an_io_error(tmp_path: Path) -> None:
+    import shutil
+    import socket
+    import tempfile
+
+    short = tempfile.mkdtemp(prefix="tg")
+    try:
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.bind(os.path.join(short, STATE_FILE_NAME))
+            backend = FileStateBackend(short)
+
+            with pytest.raises(StateTampered):
+                backend.load()
+            with pytest.raises(StateBackendError, match="remove it"):
+                backend.store(b"data")
+            assert stat.S_ISSOCK(os.lstat(os.path.join(short, STATE_FILE_NAME)).st_mode)
+        finally:
+            sock.close()
+    finally:
+        shutil.rmtree(short)

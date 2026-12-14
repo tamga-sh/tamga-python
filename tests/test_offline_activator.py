@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import pickle
 import random
+import sys
+from pathlib import Path
 from dataclasses import replace
 from typing import Any
 
@@ -1322,3 +1324,24 @@ def test_the_installed_bundle_is_stored_canonically_not_as_imported() -> None:
     assert len(stored.bundle) < len(original) + 200
     assert "pad" not in base64.b64decode("".join(stored.bundle.split("\n")[1:-1])).decode()
     activator.verify_installed()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symbolic links")
+def test_activation_recovers_when_the_state_path_is_a_symbolic_link(tmp_path: Path) -> None:
+    from tamga.offline import FileStateBackend, StateTampered
+
+    flow = Flow()
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"outside")
+    directory = tmp_path / "state"
+    directory.mkdir()
+    (directory / "offline-state.bin").symlink_to(target)
+    activator = flow.activator(state=FileStateBackend(directory))
+    with pytest.raises(StateTampered):
+        activator.status()
+
+    activator.create_request(RequestKind.ACTIVATE)
+    flow.activate(activator)
+
+    assert activator.status().state is OfflineState.INSTALLED
+    assert target.read_bytes() == b"outside"

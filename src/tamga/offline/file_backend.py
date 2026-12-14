@@ -8,7 +8,9 @@ write in flight in another process is safe).
 The file mode is ``0600`` and a directory the backend creates is ``0700`` (POSIX; Windows
 applies the directory's ACL). A directory that already exists is never re-chmodded: its mode
 is the caller's. Reads refuse a symbolic link, a file that is not regular and anything over
-2 MiB. A directory or other non-regular entry at the state path is damage the backend never
+2 MiB (``StateTampered``). ``store`` replaces a symbolic link at the state path (the rename
+lands on the link itself, its target is never touched), so a damaged state recovers. A
+directory or other non-regular entry (FIFO, socket, device) is damage the backend never
 deletes: ``store`` names the path and asks for its removal.
 """
 
@@ -226,13 +228,14 @@ class FileStateBackend:
         """Classify a failed open: a link or a directory is damage, anything else is I/O."""
         if exc.errno == errno.ELOOP:
             return StateTampered("the state entry is a symbolic link")
-        if exc.errno in {errno.EISDIR, errno.EACCES}:
-            # Windows cannot open a directory for reading; the path decides on the error path.
+        if exc.errno in {errno.EISDIR, errno.EACCES, errno.ENXIO}:
+            # Windows cannot open a directory for reading and a socket answers ENXIO: the
+            # path itself says whether this is damage or a plain I/O failure.
             try:
                 mode = os.lstat(self._path).st_mode
             except OSError:
                 return StateBackendError("could not read the offline state")
-            if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+            if not stat.S_ISREG(mode):
                 return StateTampered("the state entry is not a regular file")
         return StateBackendError("could not read the offline state")
 
@@ -268,7 +271,10 @@ class FileStateBackend:
             info = os.lstat(self._path)
         except FileNotFoundError:
             return
-        if not stat.S_ISREG(info.st_mode):
+        # A symbolic link is replaced itself, never followed: the rename lands on the link,
+        # which is how a state path an attacker linked elsewhere is recovered from. Anything
+        # else that is not a regular file (a directory, FIFO, socket, device) is left alone.
+        if not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
             raise StateBackendError(f"{self._path} is not a regular file; remove it and try again")
 
     def _write_temp(self, data: bytes) -> str:
