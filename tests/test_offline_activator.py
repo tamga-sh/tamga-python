@@ -6,8 +6,8 @@ import json
 import pickle
 import random
 import sys
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
