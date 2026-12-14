@@ -1,0 +1,389 @@
+"""The file state backend: atomic replace, modes, hostile entries, temp sweep, defaults."""
+
+from __future__ import annotations
+
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tamga.offline import file_backend
+from tamga.offline.errors import OfflineConfigError, StateBackendError, StateTampered
+from tamga.offline.file_backend import (
+    MAX_STATE_FILE_BYTES,
+    STATE_FILE_NAME,
+    FileStateBackend,
+    default_state_dir,
+    retry_rename,
+)
+
+POSIX = sys.platform != "win32"
+posix_only = pytest.mark.skipif(not POSIX, reason="POSIX modes and symlinks")
+ACCOUNT = "01936f3e-0000-7000-8000-00000000a001"
+PRODUCT = "01936f3e-0000-7000-8000-00000000d001"
+
+
+def test_nothing_is_touched_until_the_first_store(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path / "state")
+
+    assert backend.load() is None
+    assert not (tmp_path / "state").exists()
+
+
+def test_store_then_load_round_trips_and_replaces(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path / "a" / "b" / "c")
+
+    backend.store(b"one")
+    backend.store(b"two")
+
+    assert backend.load() == b"two"
+    assert sorted(p.name for p in (tmp_path / "a" / "b" / "c").iterdir()) == [STATE_FILE_NAME]
+
+
+def test_an_empty_directory_name_is_a_config_error() -> None:
+    with pytest.raises(OfflineConfigError):
+        FileStateBackend("")
+
+
+@posix_only
+def test_the_file_is_0600_and_created_directories_are_0700(tmp_path: Path) -> None:
+    previous = os.umask(0o000)
+    try:
+        backend = FileStateBackend(tmp_path / "x" / "y")
+        backend.store(b"data")
+    finally:
+        os.umask(previous)
+
+    assert stat.S_IMODE(os.stat(tmp_path / "x").st_mode) == 0o700
+    assert stat.S_IMODE(os.stat(tmp_path / "x" / "y").st_mode) == 0o700
+    assert stat.S_IMODE(os.stat(tmp_path / "x" / "y" / STATE_FILE_NAME).st_mode) == 0o600
+
+
+@posix_only
+def test_an_existing_directory_is_never_rechmodded(tmp_path: Path) -> None:
+    directory = tmp_path / "shared"
+    directory.mkdir()
+    directory.chmod(0o755)
+
+    FileStateBackend(directory).store(b"data")
+
+    assert stat.S_IMODE(os.stat(directory).st_mode) == 0o755
+
+
+@posix_only
+def test_a_symbolic_link_at_the_state_path_is_tampering_and_is_not_followed(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.write_bytes(b"secret")
+    (tmp_path / STATE_FILE_NAME).symlink_to(target)
+
+    with pytest.raises(StateTampered):
+        FileStateBackend(tmp_path).load()
+
+
+@posix_only
+def test_a_symlink_swapped_in_between_the_check_and_the_open_is_refused(
+    tmp_path: Path,
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"real")
+    other = tmp_path / "other"
+    other.write_bytes(b"swapped")
+
+    def swap() -> None:
+        os.unlink(backend.path)
+        os.symlink(other, backend.path)
+
+    backend._after_lstat = swap
+
+    with pytest.raises(StateTampered):
+        backend.load()
+
+
+def test_a_file_replaced_by_another_regular_file_between_check_and_open_is_refused(
+    tmp_path: Path,
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"real")
+
+    def swap() -> None:
+        (tmp_path / "decoy").write_bytes(b"decoy")
+        os.replace(tmp_path / "decoy", backend.path)
+
+    backend._after_lstat = swap
+
+    with pytest.raises(StateTampered):
+        backend.load()
+
+
+def test_a_directory_at_the_state_path_is_tampering_on_load(tmp_path: Path) -> None:
+    (tmp_path / STATE_FILE_NAME).mkdir()
+
+    with pytest.raises(StateTampered):
+        FileStateBackend(tmp_path).load()
+
+
+def test_store_refuses_a_directory_at_the_state_path_and_never_deletes_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / STATE_FILE_NAME).mkdir()
+    (tmp_path / STATE_FILE_NAME / "keep").write_bytes(b"x")
+
+    with pytest.raises(StateBackendError, match="remove it") as caught:
+        FileStateBackend(tmp_path).store(b"data")
+
+    assert str(tmp_path / STATE_FILE_NAME) in str(caught.value)
+    assert (tmp_path / STATE_FILE_NAME / "keep").read_bytes() == b"x"
+
+
+@posix_only
+def test_a_fifo_at_the_state_path_is_not_a_regular_file(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / STATE_FILE_NAME)
+
+    with pytest.raises(StateTampered):
+        FileStateBackend(tmp_path).load()
+    with pytest.raises(StateBackendError):
+        FileStateBackend(tmp_path).store(b"data")
+
+
+def test_an_oversized_file_is_tampering_and_the_limit_is_exact(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path)
+    (tmp_path / STATE_FILE_NAME).write_bytes(b"a" * MAX_STATE_FILE_BYTES)
+    assert backend.load() == b"a" * MAX_STATE_FILE_BYTES
+
+    (tmp_path / STATE_FILE_NAME).write_bytes(b"a" * (MAX_STATE_FILE_BYTES + 1))
+    with pytest.raises(StateTampered):
+        backend.load()
+
+
+def test_a_path_through_a_regular_file_loads_as_nothing(tmp_path: Path) -> None:
+    (tmp_path / "file").write_bytes(b"x")
+
+    assert FileStateBackend(tmp_path / "file" / "sub").load() is None
+
+
+def test_a_directory_that_cannot_be_created_is_a_backend_error(tmp_path: Path) -> None:
+    (tmp_path / "file").write_bytes(b"x")
+
+    with pytest.raises(StateBackendError):
+        FileStateBackend(tmp_path / "file" / "sub").store(b"data")
+
+
+def test_a_failing_directory_sync_does_not_fail_the_store(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path)
+
+    def boom(_directory: str) -> None:
+        raise OSError("fsync of a directory is not supported here")
+
+    backend._sync_dir = boom
+    backend.store(b"data")
+
+    assert backend.load() == b"data"
+
+
+def test_the_real_directory_sync_runs_on_this_platform(tmp_path: Path) -> None:
+    file_backend._sync_directory(str(tmp_path))
+
+
+def test_stale_temp_files_of_this_backend_are_swept_and_fresh_ones_are_not(
+    tmp_path: Path,
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    old, fresh, other, directory = (
+        tmp_path / ".state-aaaa.tmp",
+        tmp_path / ".state-bbbb.tmp",
+        tmp_path / "unrelated.tmp",
+        tmp_path / ".state-dir.tmp",
+    )
+    for path in (old, fresh, other):
+        path.write_bytes(b"x")
+    directory.mkdir()
+    now = 2_000_000_000.0
+    os.utime(old, (now - 61, now - 61))
+    os.utime(fresh, (now - 59, now - 59))
+    os.utime(other, (now - 600, now - 600))
+    os.utime(directory, (now - 600, now - 600))
+    backend._now = lambda: now
+
+    backend.store(b"data")
+
+    assert not old.exists()
+    assert fresh.exists()
+    assert other.exists()
+    assert directory.exists()
+    assert backend.load() == b"data"
+
+
+def test_an_interrupted_write_leaves_the_previous_record_and_a_leftover_that_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"old")
+
+    def crash(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", crash)
+    with pytest.raises(StateBackendError):
+        backend.store(b"new")
+
+    assert backend.load() == b"old"
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".state-")]
+
+
+def test_a_failure_while_writing_removes_the_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(_fd: int) -> None:
+        raise OSError("io error")
+
+    monkeypatch.setattr(os, "fsync", boom)
+
+    with pytest.raises(StateBackendError):
+        FileStateBackend(tmp_path).store(b"data")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_leftover_temp_file_does_not_disturb_load(tmp_path: Path) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend.store(b"real")
+    (tmp_path / ".state-dead.tmp").write_bytes(b"half")
+
+    assert backend.load() == b"real"
+
+
+class _Denied(PermissionError):
+    def __init__(self, winerror: int) -> None:
+        super().__init__(winerror, "denied")
+        self.winerror = winerror
+
+
+def test_a_transient_windows_rename_refusal_is_retried_up_to_five_times() -> None:
+    calls: list[int] = []
+    sleeps: list[float] = []
+
+    def rename() -> None:
+        calls.append(1)
+        if len(calls) < 5:
+            raise _Denied(32)
+
+    retry_rename(rename, "win32", sleeps.append)
+
+    assert len(calls) == 5
+    assert sleeps == [0.05] * 4
+
+
+def test_the_rename_retry_gives_up_after_five_attempts() -> None:
+    calls: list[int] = []
+
+    def rename() -> None:
+        calls.append(1)
+        raise _Denied(5)
+
+    with pytest.raises(PermissionError):
+        retry_rename(rename, "win32", lambda _s: None)
+
+    assert len(calls) == 5
+
+
+def test_other_errors_and_other_platforms_are_not_retried() -> None:
+    calls: list[int] = []
+
+    def refuse() -> None:
+        calls.append(1)
+        raise PermissionError("no")
+
+    with pytest.raises(PermissionError):
+        retry_rename(refuse, "linux", lambda _s: None)
+    assert len(calls) == 1
+
+    def other() -> None:
+        calls.append(1)
+        raise FileNotFoundError("gone")
+
+    with pytest.raises(FileNotFoundError):
+        retry_rename(other, "win32", lambda _s: None)
+    assert len(calls) == 2
+
+
+def test_store_retries_a_windows_rename_through_the_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FileStateBackend(tmp_path)
+    backend._platform = "win32"
+    backend._sleep = lambda _s: None
+    real = os.replace
+    attempts: list[int] = []
+
+    def flaky(src: Any, dst: Any) -> None:
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise _Denied(32)
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    backend.store(b"data")
+
+    assert backend.load() == b"data"
+    assert len(attempts) == 3
+
+
+def test_the_repr_names_the_directory_only(tmp_path: Path) -> None:
+    assert repr(FileStateBackend(tmp_path)) == f"FileStateBackend({str(tmp_path)!r})"
+
+
+@pytest.mark.parametrize(
+    ("platform", "environ", "expected"),
+    [
+        ("linux", {"XDG_DATA_HOME": "/xdg"}, f"/xdg/tamga/{ACCOUNT}/{PRODUCT}"),
+        ("linux", {"XDG_DATA_HOME": "relative"}, f"/h/.local/share/tamga/{ACCOUNT}/{PRODUCT}"),
+        ("linux", {}, f"/h/.local/share/tamga/{ACCOUNT}/{PRODUCT}"),
+        (
+            "darwin",
+            {"XDG_DATA_HOME": "/xdg"},
+            f"/h/Library/Application Support/tamga/{ACCOUNT}/{PRODUCT}",
+        ),
+        ("win32", {"LOCALAPPDATA": "C:\\L"}, os.path.join("C:\\L", "tamga", ACCOUNT, PRODUCT)),
+    ],
+)
+def test_the_default_directory_per_platform(
+    platform: str, environ: dict[str, str], expected: str
+) -> None:
+    got = default_state_dir(
+        ACCOUNT, PRODUCT, platform=platform, environ=environ, home=lambda: Path("/h")
+    )
+
+    assert got == expected
+
+
+@pytest.mark.parametrize(
+    ("platform", "environ"),
+    [("ios", {}), ("android", {}), ("win32", {}), ("win32", {"LOCALAPPDATA": ""})],
+)
+def test_platforms_without_a_default_ask_for_a_directory(
+    platform: str, environ: dict[str, str]
+) -> None:
+    with pytest.raises(OfflineConfigError):
+        default_state_dir(ACCOUNT, PRODUCT, platform=platform, environ=environ)
+
+
+def test_the_default_directory_needs_canonical_ids_and_a_home() -> None:
+    with pytest.raises(OfflineConfigError):
+        default_state_dir(ACCOUNT.upper(), PRODUCT, platform="linux", environ={})
+    with pytest.raises(OfflineConfigError):
+        default_state_dir(ACCOUNT, "../x", platform="linux", environ={})
+
+    def no_home() -> Path:
+        raise RuntimeError("no home")
+
+    with pytest.raises(OfflineConfigError):
+        default_state_dir(ACCOUNT, PRODUCT, platform="linux", environ={}, home=no_home)
+
+
+def test_the_default_directory_uses_the_running_platform_when_none_is_given() -> None:
+    assert default_state_dir(ACCOUNT, PRODUCT).endswith(os.path.join("tamga", ACCOUNT, PRODUCT))
