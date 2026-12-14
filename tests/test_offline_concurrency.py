@@ -516,3 +516,81 @@ def test_a_deactivation_that_finds_the_bundle_already_gone_returns_the_existing_
 
     assert receipt == made[0]
     assert len(flow.record().receipts) == 1
+
+
+# --- A36c: a path that holds the lock never takes it again ------------------------------------
+
+
+class _HookedFileBackend:
+    """A real file backend (a second ``flock`` on a new descriptor would block) with a hook."""
+
+    def __init__(self, directory: Path) -> None:
+        from tamga.offline import FileStateBackend
+
+        self.inner = FileStateBackend(directory)
+        self.inner._lock_timeout = 5.0
+        self.after_load: object = None
+
+    def lock(self):  # type: ignore[no-untyped-def]
+        return self.inner.lock()
+
+    def load(self) -> bytes | None:
+        data = self.inner.load()
+        hook, self.after_load = self.after_load, None
+        if callable(hook):
+            hook()
+        return data
+
+    def store(self, data: bytes) -> None:
+        self.inner.store(data)
+
+
+def _returns_within_two_seconds(call: object) -> object:
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(call())  # type: ignore[operator]
+        except BaseException as exc:
+            outcome.append(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(2)
+    assert not thread.is_alive(), "the call is stuck waiting for a lock its own path holds"
+    assert not isinstance(outcome[0], BaseException), outcome[0]
+    return outcome[0]
+
+
+def _stale_receipt_with_a_second_seat(
+    tmp_path: Path,
+) -> tuple[Flow, OfflineActivator, OfflineActivator, _HookedFileBackend]:
+    flow = Flow()
+    backend = _HookedFileBackend(tmp_path / "state")
+    first = flow.activator(state=backend)
+    second = flow.activator(state=_HookedFileBackend(tmp_path / "state"))
+    flow.activate(first)
+    first.create_deactivation_receipt()
+    flow.clock.now += 8 * 24 * 3600  # the stored receipt is now older than a week
+    flow.activate(first, jti="second-seat")
+    return flow, first, second, backend
+
+
+def test_create_deactivation_receipt_does_not_wait_on_its_own_lock(tmp_path: Path) -> None:
+    flow, first, second, backend = _stale_receipt_with_a_second_seat(tmp_path)
+    backend.after_load = second.create_deactivation_receipt  # a concurrent hand-back
+
+    receipt = _returns_within_two_seconds(first.create_deactivation_receipt)
+
+    assert receipt.created == flow.clock.now  # type: ignore[attr-defined]
+
+
+def test_pending_receipts_does_not_wait_on_its_own_lock(tmp_path: Path) -> None:
+    flow, first, second, backend = _stale_receipt_with_a_second_seat(tmp_path)
+    second.create_deactivation_receipt()
+    backend.after_load = None
+
+    receipts = _returns_within_two_seconds(first.pending_receipts)
+
+    assert len(receipts) == 2  # type: ignore[arg-type]
+    assert all(r.created == flow.clock.now for r in receipts)  # type: ignore[attr-defined,union-attr]
