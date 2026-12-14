@@ -112,8 +112,6 @@ def _parse_envelope(text: object) -> tuple[str, bytes]:
     trimmed = text.strip(_ASCII_WHITESPACE)
     if not (trimmed.startswith(PEM_HEADER) and trimmed.endswith(PEM_FOOTER)):
         raise OfflineBundleInvalid
-    if len(trimmed) < len(PEM_HEADER) + len(PEM_FOOTER):
-        raise OfflineBundleInvalid
     # Any wrapping is accepted: 64 columns, or one line like a `.lic`.
     body = trimmed[len(PEM_HEADER) : len(trimmed) - len(PEM_FOOTER)].translate(_WHITESPACE_TABLE)
     envelope = _json_object(_b64(body))

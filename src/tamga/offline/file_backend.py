@@ -244,14 +244,8 @@ def _remove_quietly(path: str) -> None:
 
 def _make_private_dirs(directory: str) -> None:
     """Create ``directory`` and missing ancestors with mode 0700; existing ones are untouched."""
-    missing: list[str] = []
-    current = os.path.abspath(directory)
-    while not os.path.isdir(current):
-        missing.append(current)
-        parent = os.path.dirname(current)
-        if parent == current:
-            break
-        current = parent
+    absolute = Path(os.path.abspath(directory))
+    missing = [str(path) for path in (absolute, *absolute.parents) if not path.is_dir()]
     for path in reversed(missing):
         try:
             os.mkdir(path, 0o700)

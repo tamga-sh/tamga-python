@@ -193,8 +193,6 @@ class OfflineActivator:
     def _load(self) -> StateRecord:
         try:
             blob = self._state.load()
-        except (StateTampered, StateBackendError):
-            raise
         except OSError as exc:
             raise StateBackendError("could not read the offline state") from exc
         if blob is None:
@@ -209,8 +207,6 @@ class OfflineActivator:
         blob = self._sealer.seal(written)
         try:
             self._state.store(blob)
-        except StateBackendError:
-            raise
         except OSError as exc:
             raise StateBackendError("could not write the offline state") from exc
         self._memo_hw = written.high_water if reset_mark else max(self._memo_hw, written.high_water)

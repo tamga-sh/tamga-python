@@ -50,12 +50,6 @@ class Secret:
         """A secret is never serialised."""
         raise TypeError("a Secret cannot be pickled")
 
-    def __eq__(self, other: object) -> bool:
-        """Secrets compare by identity: equality would be a timing oracle."""
-        return self is other
-
-    __hash__ = object.__hash__
-
 
 def _system_clock() -> int:
     return int(time.time())

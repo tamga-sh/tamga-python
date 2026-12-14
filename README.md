@@ -900,10 +900,10 @@ from tamga.offline import OfflineActivator, OfflineConfig, OfflineState, Request
 
 activator = OfflineActivator(
     OfflineConfig(
-        account_id=ACCOUNT_ID,                 # lower-case canonical UUIDs
+        account_id=ACCOUNT_ID,  # lower-case canonical UUIDs
         product_id=PRODUCT_ID,
-        license_key=license_key,               # never shown by repr/str, never written anywhere
-        fingerprint=detect(ACCOUNT_ID),        # or any stable string
+        license_key=license_key,  # never shown by repr/str, never written anywhere
+        fingerprint=detect(ACCOUNT_ID),  # or any stable string
         trusted_keys=SigningKeySet.from_public_keys([PUBLIC_KEY_B64]),  # compiled into the build
         page_base_url="https://console.example.com",
     )
@@ -911,10 +911,10 @@ activator = OfflineActivator(
 
 status = activator.status()
 if status.state is OfflineState.INSTALLED:
-    verified = activator.verify_installed()    # at every start; raises, never returns False
+    verified = activator.verify_installed()  # at every start; raises, never returns False
 else:
-    request = activator.create_request(RequestKind.ACTIVATE)   # the same request after a restart
-    print(request.url)                         # or write request.file_bytes to request.file_name
+    request = activator.create_request(RequestKind.ACTIVATE)  # the same request after a restart
+    print(request.url)  # or write request.file_bytes to request.file_name
     # ... the customer opens the page, downloads the bundle and brings it back ...
     verified = activator.import_bundle(open("licence.tamga", encoding="utf-8").read())
 ```

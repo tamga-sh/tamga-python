@@ -72,9 +72,11 @@ def record_for(case: dict[str, Any]) -> StateRecord:
     )
 
 
-# The vector's note says its machine file has no exp, but the inner files are the activate
-# vector's (exp 1796083200) while meta carries none: it is valid as an envelope only, and the
-# step-7 "bundle exp is the machine file's exp" rule refuses it. Reported to the contract owner.
+# Named defects in the vendored vectors, pinned until the API repository regenerates them (PR-A1).
+# `valid_renew_without_exp` is a valid envelope, but its machine file carries exp 1796083200 while
+# `meta.exp` is absent, so the "bundle exp is the machine file's exp" cross-check correctly
+# refuses it. The pin below FAILS once the vector is fixed: then re-copy the fixtures, delete this
+# set and let the case join the ordinary valid-import test.
 ENVELOPE_ONLY = {"valid_renew_without_exp"}
 
 
@@ -95,8 +97,11 @@ def test_every_valid_server_bundle_imports_and_verifies(case: dict[str, Any]) ->
     assert activator.verify_installed().bundle == verified.bundle
 
 
-def test_the_envelope_only_vector_is_refused_for_disagreeing_with_its_machine_file() -> None:
-    case = next(c for c in OK if c["name"] in ENVELOPE_ONLY)
+@pytest.mark.parametrize("name", sorted(ENVELOPE_ONLY))
+def test_a_known_defective_vector_is_still_refused_for_disagreeing_with_its_machine_file(
+    name: str,
+) -> None:
+    case = next(c for c in OK if c["name"] == name)
     activator = activator_for(case, case["payload"]["meta"]["iat"] + 10, record_for(case))
 
     with pytest.raises(OfflineBundleInvalid):
