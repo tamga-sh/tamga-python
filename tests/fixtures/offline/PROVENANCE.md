@@ -18,11 +18,12 @@ this SDK.
 | `server-minted/renew_valid.tamga` | generated, see below | `a1b9a5bd33080021a889acac6cadf447674b64b14278aba36ebb7039eedd32cd` |
 
 - **Source repository:** `tamga-api-internal`
-- **Branch:** `feat/offline-activation-contract`
-- **Commit:** `c7fb0aeab97ae33968c0bc517ad54e3746cea048`
-- **Status:** provisional. The PR-A1 merge commit on the API's `main` replaces this entry once the
-  orchestrator announces it; the byte-equality test (`tests/test_offline_vectors_provenance.py`)
-  then pins the hashes above to that commit's files.
+- **Branch:** `main` (the PR-A1 merge)
+- **Commit:** `75d878416fa127e7bcaafadb7d57d39adb5365db`
+- **Status:** final. Both `offline-*-v1.json` files were re-copied from that commit with
+  `git archive` and are byte-identical (`cmp`) to the ones that were first vendored from the
+  contract branch (`c7fb0aeab97ae33968c0bc517ad54e3746cea048`); the hashes above are unchanged.
+  `tests/test_offline_vectors_provenance.py` pins them.
 
 The wire contract these vectors pin is `docs/sdk.md` section 19 and
 `docs/plans/21-offline-activation.md` section 3 in the API repository.
