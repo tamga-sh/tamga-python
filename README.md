@@ -904,7 +904,9 @@ activator = OfflineActivator(
         product_id=PRODUCT_ID,
         license_key=license_key,  # never shown by repr/str, never written anywhere
         fingerprint=detect(ACCOUNT_ID),  # or any stable string
-        trusted_keys=SigningKeySet.from_public_keys([PUBLIC_KEY_B64]),  # compiled into the build
+        # Compiled into the build. Keys the account has rotated out go in `retired=`: a bundle
+        # signed by one is refused at import but still verifies once installed.
+        trusted_keys=SigningKeySet.from_public_keys([PUBLIC_KEY_B64], retired=[OLD_KEY_B64]),
         page_base_url="https://console.example.com",
     )
 )
@@ -927,7 +929,7 @@ else:
   frees the seat on the page. Receipts are a list (at most 16): keep `pending_receipts()` until
   the page confirmed each one, then `clear_deactivation_receipt(jti)`.
 - **Order of checks.** The envelope signature is checked against the compiled-in key set (only
-  `active` keys for an import) before anything inside is decoded, and every failure up to there is
+  `active` keys for an import; pin rotated-out keys with `from_public_keys(..., retired=[...])`) before anything inside is decoded, and every failure up to there is
   the one opaque `OFFLINE_BUNDLE_INVALID`. A bundle already installed is later accepted from any
   key of the set, so a rotation shipped in a later release cannot brick a device.
 - **Time.** Verification runs at `max(system clock, highest time seen)`. A system clock behind that

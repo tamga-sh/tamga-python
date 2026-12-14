@@ -1234,3 +1234,30 @@ def test_a_request_300_seconds_ahead_is_live_and_301_is_not() -> None:
     flow.clock.now = T0 - 1
     with pytest.raises(OfflineNoPendingRequest):
         activator.pending_request()
+
+
+# --- PSEC-1: the documented key-set constructor can mark a key retired ----------------------
+
+
+def test_a_key_pinned_as_retired_through_the_public_constructor_is_refused_at_import() -> None:
+    flow = Flow()
+    new_key = MlDsaTestKey.generate()
+    public = {"old": flow.key.signing_key().public_key, "new": new_key.signing_key().public_key}
+    keys = SigningKeySet.from_public_keys([public["new"]], retired=[public["old"]])
+    activator = flow.activator(trusted_keys=keys)
+    request = activator.create_request(RequestKind.ACTIVATE)
+
+    with pytest.raises(OfflineBundleInvalid):
+        activator.import_bundle(flow.bundle_for(request))
+
+
+def test_a_bundle_of_a_key_pinned_as_retired_still_verifies_once_installed() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    flow.activate(activator)
+    new_key = MlDsaTestKey.generate()
+    keys = SigningKeySet.from_public_keys(
+        [new_key.signing_key().public_key], retired=[flow.key.signing_key().public_key]
+    )
+
+    assert flow.activator(trusted_keys=keys).verify_installed().bundle.kind is RequestKind.ACTIVATE

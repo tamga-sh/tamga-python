@@ -43,7 +43,13 @@ def build_activator() -> OfflineActivator:
             product_id=os.environ["TAMGA_PRODUCT_ID"],
             license_key=license_key,
             fingerprint=detect(account_id=os.environ["TAMGA_ACCOUNT_ID"]),
-            trusted_keys=SigningKeySet.from_public_keys([base64.b64encode(public_key).decode()]),
+            trusted_keys=SigningKeySet.from_public_keys(
+                [base64.b64encode(public_key).decode()],
+                # Keys the account rotated out: refused at import, accepted once installed.
+                retired=[
+                    k for k in os.environ.get("TAMGA_RETIRED_PUBLIC_KEYS_B64", "").split(",") if k
+                ],
+            ),
             page_base_url=os.environ.get("TAMGA_PAGE_BASE_URL"),
         )
     )
