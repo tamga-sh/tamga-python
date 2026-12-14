@@ -171,3 +171,41 @@ def test_a_revoked_bundle_does_not_block_a_fresh_activation() -> None:
     assert flow.record().installed is not None
     assert verified.bundle.jti not in flow.record().tombstones
     assert activator.verify_installed().bundle.jti == verified.bundle.jti
+
+
+# --- A28: a receipt made while the clock ran ahead is re-minted ------------------------------
+
+
+def _with_receipt_created_at(flow: Flow, created: int) -> OfflineActivator:
+    activator = _installed(flow)
+    activator.create_deactivation_receipt()
+    record = flow.record()
+    flow.inject(replace(record, receipts=(replace(record.receipts[0], created=created),)))
+    return activator
+
+
+def test_a_receipt_dated_far_in_the_future_is_re_minted_with_the_current_time() -> None:
+    from tamga.offline.state import PENDING_FUTURE_SKEW_SECONDS as limit  # noqa: N811
+
+    flow = Flow()
+    activator = _with_receipt_created_at(flow, flow.clock.now + limit + 1)
+    before = flow.record().receipts[0]
+
+    (shown,) = activator.pending_receipts()
+
+    after = flow.record().receipts[0]
+    assert shown.created == flow.clock.now
+    assert after.created == flow.clock.now
+    assert after.jti == before.jti
+    assert after.nonce != before.nonce
+    assert after.text != before.text
+
+
+def test_a_receipt_only_slightly_ahead_is_kept() -> None:
+    flow = Flow()
+    activator = _with_receipt_created_at(flow, flow.clock.now + 300)
+    before = flow.record().receipts[0]
+
+    activator.pending_receipts()
+
+    assert flow.record().receipts[0] == before

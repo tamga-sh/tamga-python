@@ -367,13 +367,26 @@ class OfflineActivator:
             ]
 
     def _refresh_receipts(self, record: StateRecord) -> StateRecord:
-        """Re-mint every receipt older than a week; store once if any changed."""
+        """Re-mint every receipt that is too old or dated ahead; store once if any changed.
+
+        Older than a week would near the server's 30-day window; dated more than 300 s ahead
+        of the trusted time was made while the clock ran fast and would be refused as not yet
+        valid (A21, A28).
+        """
         now = self._cfg.clock()
-        if not any(now - r.created > RECEIPT_MAX_AGE_SECONDS for r in record.receipts):
+        trusted = self._seen_now(record, now)
+
+        def stale(receipt: Receipt) -> bool:
+            return (
+                now - receipt.created > RECEIPT_MAX_AGE_SECONDS
+                or receipt.created - trusted > PENDING_FUTURE_SKEW_SECONDS
+            )
+
+        if not any(stale(r) for r in record.receipts):
             return record
         renewed = []
         for receipt in record.receipts:
-            if now - receipt.created <= RECEIPT_MAX_AGE_SECONDS:
+            if not stale(receipt):
                 renewed.append(receipt)
                 continue
             fields = self._fields(
