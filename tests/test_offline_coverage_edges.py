@@ -16,6 +16,7 @@ from tamga.checkout.errors import LicenseMismatch
 from tamga.offline import (
     OfflineBundleInvalid,
     OfflineConfigError,
+    OfflineNoPendingRequest,
     OfflineState,
     RequestKind,
     StateBackendError,
@@ -86,7 +87,7 @@ def test_a_licence_file_for_another_licence_than_the_configured_one_is_refused()
         activator.import_bundle(bundle)
 
 
-def test_a_pending_renewal_with_nothing_installed_cannot_be_imported() -> None:
+def test_a_pending_renewal_with_nothing_installed_is_no_pending_request() -> None:
     flow = Flow()
     activator = flow.activator()
     flow.activate(activator)
@@ -96,7 +97,7 @@ def test_a_pending_renewal_with_nothing_installed_cannot_be_imported() -> None:
     flow.inject(replace(record, installed=None))
     flow.clock.now = T0 + 10
 
-    with pytest.raises(StateMissing):
+    with pytest.raises(OfflineNoPendingRequest):
         activator.import_bundle(bundle)
 
 
@@ -304,3 +305,20 @@ def test_a_directory_that_cannot_be_listed_does_not_stop_the_sweep_or_the_write(
     backend.store(b"second")
 
     assert backend.load() == b"second"
+
+
+def test_a25_the_three_no_state_cases_answer_their_own_codes() -> None:
+    flow = Flow()
+    activator = flow.activator()
+    bundle = flow.bundle_for(Flow(key=flow.key).activator().create_request(RequestKind.ACTIVATE))
+
+    with pytest.raises(OfflineNoPendingRequest) as no_record:
+        activator.import_bundle(bundle)
+    with pytest.raises(StateMissing) as no_renewal:
+        activator.create_request(RequestKind.RENEW)
+    with pytest.raises(StateMissing) as no_install:
+        activator.verify_installed()
+
+    assert no_record.value.code == "OFFLINE_NO_PENDING_REQUEST"
+    assert no_renewal.value.code == "STATE_MISSING"
+    assert no_install.value.code == "STATE_MISSING"

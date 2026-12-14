@@ -167,7 +167,8 @@ class OfflineActivator:
     not coordinated. Residual risk: whoever holds the licence key and the fingerprint can
     forge the sealed state; the real bounds are the server's ``offline_ttl`` and its seat
     limits. ``verify_installed`` re-verifies two ML-DSA-87 signatures and two AES-GCM
-    decryptions on every call; cache its result yourself if you call it in a hot path.
+    decryptions on every call (a few ms, hardware-dependent); cache its result yourself if you
+    call it in a hot path.
 
     ``repr`` and ``str`` never show the licence key or the fingerprint.
     """
@@ -612,7 +613,8 @@ class OfflineActivator:
                 raise OfflineAlreadyInstalled
             if info.kind is RequestKind.RENEW:
                 if installed is None:
-                    raise StateMissing("a renewal needs an installed bundle")
+                    # A25: import never answers STATE_MISSING; nothing is left to renew.
+                    raise OfflineNoPendingRequest
                 if (
                     not _same(installed.license_id, info.license_id)
                     or not _same(installed.machine_id, info.machine_id)

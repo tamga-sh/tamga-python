@@ -936,7 +936,7 @@ else:
   written at most once a minute; if it cannot be written, `verify_installed` fails rather than
   silently stop checking the clock.
 - **Cost.** `verify_installed` re-verifies two ML-DSA-87 signatures and two AES-GCM decryptions on
-  every call. Cache its result in a hot path.
+  every call, a few ms (hardware-dependent). Cache its result in a hot path.
 - **Where the state lives.** `FileStateBackend` in a per-user directory (`default_state_dir`: Linux
   `$XDG_DATA_HOME`/`~/.local/share`, macOS `~/Library/Application Support`, Windows
   `%LOCALAPPDATA%`), file mode `0600`, directory `0700`, replaced atomically. There is no default on
