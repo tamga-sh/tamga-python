@@ -85,6 +85,7 @@ def test_a_symbolic_link_at_the_state_path_is_tampering_and_is_not_followed(
         FileStateBackend(tmp_path).load()
 
 
+@posix_only  # Windows refuses to rename over a file that is held open
 def test_a_file_replaced_by_a_concurrent_store_is_not_tampering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
