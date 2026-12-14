@@ -107,14 +107,6 @@ def test_a_file_replaced_by_a_concurrent_store_is_not_tampering(
     assert backend.load() == b"new"
 
 
-@posix_only
-def test_a_fifo_at_the_state_path_does_not_block_a_load(tmp_path: Path) -> None:
-    os.mkfifo(tmp_path / STATE_FILE_NAME)
-
-    with pytest.raises(StateTampered):
-        FileStateBackend(tmp_path).load()
-
-
 def test_a_directory_at_the_state_path_is_tampering_on_load(tmp_path: Path) -> None:
     (tmp_path / STATE_FILE_NAME).mkdir()
 
@@ -139,8 +131,7 @@ def test_store_refuses_a_directory_at_the_state_path_and_never_deletes_it(
 def test_a_fifo_at_the_state_path_is_not_a_regular_file(tmp_path: Path) -> None:
     os.mkfifo(tmp_path / STATE_FILE_NAME)
 
-    with pytest.raises(StateTampered):
-        FileStateBackend(tmp_path).load()
+    # (the load of a FIFO is tested with a hang guard: test_a_fifo_as_the_state_file_...)
     with pytest.raises(StateBackendError):
         FileStateBackend(tmp_path).store(b"data")
 
@@ -863,3 +854,75 @@ def test_a_socket_that_open_refuses_with_eopnotsupp_is_tampering_too(
 
     with pytest.raises(StateTampered):
         backend.load()
+
+
+# --- R2-PY-L1 / L4: only a busy lock is retried, and a hanging open fails the test -----------
+
+
+def test_the_windows_lock_treats_only_a_refusal_as_busy_and_reports_real_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    def locking(fd: int, mode: int, nbytes: int) -> None:
+        raise OSError(5, "I/O error")  # EIO is a failure, not contention
+
+    monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(locking=locking, LK_NBLCK=2))
+    monkeypatch.setattr(sys, "platform", "win32")
+    backend = FileStateBackend(tmp_path)
+    backend._sleep = lambda _seconds: pytest.fail("a real error must not be retried")
+
+    with pytest.raises(StateBackendError, match="could not lock"), backend.lock():
+        pass
+
+
+def _returns_within(seconds: float, call: Any, unblock: Any) -> list[BaseException]:
+    """Run ``call`` on a thread; fail if it is still blocked after ``seconds``."""
+    import threading
+
+    outcome: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            call()
+        except BaseException as exc:
+            outcome.append(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        unblock()
+        thread.join(5)
+        pytest.fail("the call blocked on a FIFO: the open is no longer non-blocking")
+    return outcome
+
+
+@posix_only
+def test_a_fifo_as_the_lock_file_never_blocks_the_open(tmp_path: Path) -> None:
+    fifo = tmp_path / file_backend.LOCK_FILE_NAME
+    os.mkfifo(fifo)
+
+    def lock() -> None:
+        with FileStateBackend(tmp_path).lock():
+            pass
+
+    def unblock() -> None:
+        os.close(os.open(fifo, os.O_RDWR))
+
+    [error] = _returns_within(5, lock, unblock)
+
+    assert isinstance(error, StateBackendError)
+
+
+@posix_only
+def test_a_fifo_as_the_state_file_never_blocks_the_read(tmp_path: Path) -> None:
+    fifo = tmp_path / STATE_FILE_NAME
+    os.mkfifo(fifo)
+
+    def unblock() -> None:
+        os.close(os.open(fifo, os.O_RDWR))
+
+    [error] = _returns_within(5, FileStateBackend(tmp_path).load, unblock)
+
+    assert isinstance(error, StateTampered)
