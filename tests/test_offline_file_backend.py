@@ -551,3 +551,23 @@ def test_a_socket_at_the_state_path_is_tampering_not_an_io_error(tmp_path: Path)
             sock.close()
     finally:
         shutil.rmtree(short)
+
+
+# --- A32: the directory is absolute from the moment of construction ---------------------------
+
+
+def test_a_relative_directory_is_resolved_once_so_a_chdir_cannot_move_the_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "first").mkdir()
+    (tmp_path / "second").mkdir()
+    monkeypatch.chdir(tmp_path / "first")
+    backend = FileStateBackend("state")
+
+    monkeypatch.chdir(tmp_path / "second")
+    backend.store(b"record")
+
+    assert os.path.isabs(backend.path)
+    assert (tmp_path / "first" / "state" / STATE_FILE_NAME).read_bytes() == b"record"
+    assert not (tmp_path / "second" / "state").exists()
+    assert repr(backend) == f"FileStateBackend({str(tmp_path / 'first' / 'state')!r})"

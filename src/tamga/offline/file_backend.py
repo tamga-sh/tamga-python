@@ -128,9 +128,9 @@ class FileStateBackend:
         text = os.fspath(directory)
         if not text:
             raise OfflineConfigError("the state directory is empty")
-        self._dir = text
-        self._path = os.path.join(text, STATE_FILE_NAME)
-        self._lock_path = os.path.join(text, LOCK_FILE_NAME)
+        self._dir = os.path.abspath(text)  # a later chdir must not move the state (A32)
+        self._path = os.path.join(self._dir, STATE_FILE_NAME)
+        self._lock_path = os.path.join(self._dir, LOCK_FILE_NAME)
         self._lock_timeout = LOCK_TIMEOUT_SECONDS
         # Seams for tests: a failing directory sync, the
         # clock and the platform the rename retry keys on.
