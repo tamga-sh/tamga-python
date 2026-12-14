@@ -473,6 +473,7 @@ def test_the_windows_lock_retries_while_another_process_holds_it(
     fake = types.SimpleNamespace(locking=locking, LK_NBLCK=2)
     monkeypatch.setitem(sys.modules, "msvcrt", fake)
     monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(file_backend, "_open_windows", os.open, raising=False)
     backend = FileStateBackend(tmp_path)
     backend._sleep = lambda _seconds: None
 
@@ -564,18 +565,22 @@ def test_a_relative_directory_is_resolved_once_so_a_chdir_cannot_move_the_state(
     assert repr(backend) == f"FileStateBackend({str(tmp_path / 'first' / 'state')!r})"
 
 
-# --- PSEC-7: a Windows junction or symlink is seen on the opened handle's path ---------------
+# --- PSEC-7 / R2-PY-3: a link is detected on the handle that was opened, lock file included ----
 
 
-def _fake_reparse(monkeypatch: pytest.MonkeyPatch, path: str, attributes: int) -> None:
-    real = os.lstat
+def _pretend_windows(monkeypatch: pytest.MonkeyPatch, attributes: int) -> None:
+    """Run the Windows branch of the open on any platform, with ``attributes`` on the handle."""
+    real_fstat = os.fstat
 
-    def lstat(target: Any, *args: Any, **kwargs: Any) -> Any:
-        if os.fspath(target) == path:
-            return type("Stat", (), {"st_mode": stat.S_IFREG, "st_file_attributes": attributes})()
-        return real(target, *args, **kwargs)
+    def fstat(fd: int) -> Any:
+        info = real_fstat(fd)
+        return type("Stat", (), {"st_mode": info.st_mode, "st_file_attributes": attributes})()
 
-    monkeypatch.setattr(os, "lstat", lstat)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        file_backend, "_open_windows", lambda path, flags: os.open(path, flags), raising=False
+    )
+    monkeypatch.setattr(os, "fstat", fstat)
 
 
 def test_a_reparse_point_at_the_state_path_is_tampering_on_windows(
@@ -583,38 +588,65 @@ def test_a_reparse_point_at_the_state_path_is_tampering_on_windows(
 ) -> None:
     backend = FileStateBackend(tmp_path)
     backend.store(b"record")
-    backend._platform = "win32"
-    _fake_reparse(monkeypatch, backend.path, stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    _pretend_windows(monkeypatch, stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
-    with pytest.raises(StateTampered, match="reparse"):
+    with pytest.raises(StateTampered, match="symbolic link"):
         backend.load()
 
 
-def test_a_plain_file_passes_the_windows_reparse_check(
+def test_a_reparse_point_as_the_lock_file_is_refused_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _pretend_windows(monkeypatch, stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    monkeypatch.setattr(file_backend, "_try_lock", lambda fd: True)
+    ran: list[bool] = []
+
+    with (
+        pytest.raises(StateBackendError, match="open the offline state lock"),
+        FileStateBackend(tmp_path).lock(),
+    ):
+        ran.append(True)
+    assert not ran
+
+
+def test_a_plain_file_passes_the_windows_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     backend = FileStateBackend(tmp_path)
     backend.store(b"record")
-    backend._platform = "win32"
-    _fake_reparse(monkeypatch, backend.path, stat.FILE_ATTRIBUTE_ARCHIVE)
+    _pretend_windows(monkeypatch, stat.FILE_ATTRIBUTE_ARCHIVE)
 
     assert backend.load() == b"record"
 
 
-def test_a_file_that_vanishes_after_the_open_is_not_a_reparse_point(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS junctions exist only on Windows")
+def test_a_junction_at_the_state_path_or_the_lock_file_is_refused(tmp_path: Path) -> None:
+    import subprocess
+
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    state = tmp_path / "state"
+    state.mkdir()
+    for name in (STATE_FILE_NAME, file_backend.LOCK_FILE_NAME):
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(state / name), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    backend = FileStateBackend(state)
+
+    with pytest.raises(StateTampered):
+        backend.load()
+    with pytest.raises(StateBackendError), backend.lock():
+        pass
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real Windows open")
+def test_the_real_windows_open_reads_writes_and_locks_a_regular_file(tmp_path: Path) -> None:
     backend = FileStateBackend(tmp_path)
-    backend.store(b"record")
-    backend._platform = "win32"
-    real = os.lstat
 
-    def gone(target: Any, *args: Any, **kwargs: Any) -> Any:
-        if os.fspath(target) == backend.path:
-            raise FileNotFoundError(target)
-        return real(target, *args, **kwargs)
-
-    monkeypatch.setattr(os, "lstat", gone)
+    with backend.lock():
+        backend.store(b"record")
 
     assert backend.load() == b"record"
 
@@ -869,6 +901,7 @@ def test_the_windows_lock_treats_only_a_refusal_as_busy_and_reports_real_errors(
 
     monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(locking=locking, LK_NBLCK=2))
     monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(file_backend, "_open_windows", os.open, raising=False)
     backend = FileStateBackend(tmp_path)
     backend._sleep = lambda _seconds: pytest.fail("a real error must not be retried")
 

@@ -81,6 +81,60 @@ def retry_rename(
             return
 
 
+if sys.platform == "win32":
+    import ctypes
+    import ctypes.wintypes as wt
+    import msvcrt
+
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _SHARE_ALL = 0x00000007  # read, write and delete: a rename over an open file is allowed
+    _CREATE_NEW_OR_OPEN = 4  # OPEN_ALWAYS
+    _OPEN_EXISTING = 3
+    _FILE_ATTRIBUTE_NORMAL = 0x00000080
+    _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    _INVALID_HANDLE = wt.HANDLE(-1).value
+
+    def _open_windows(path: str, flags: int) -> int:
+        """Open ``path`` itself: a symbolic link or junction is not followed (``os.open`` does)."""
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel32.CreateFileW
+        create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
+        create.restype = wt.HANDLE
+        writable = bool(flags & (os.O_WRONLY | os.O_RDWR))
+        handle = create(
+            path,
+            _GENERIC_READ | (_GENERIC_WRITE if writable else 0),
+            _SHARE_ALL,
+            None,
+            _CREATE_NEW_OR_OPEN if flags & os.O_CREAT else _OPEN_EXISTING,
+            _FILE_ATTRIBUTE_NORMAL | _FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+        if handle in (None, _INVALID_HANDLE):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+
+
+def _open_unfollowed(path: str, flags: int, mode: int = 0o600) -> int:
+    """``os.open`` that never follows a link, checked on the handle that was opened.
+
+    POSIX uses ``O_NOFOLLOW``. Windows opens the entry itself (``FILE_FLAG_OPEN_REPARSE_POINT``)
+    and refuses it when the handle says it is a reparse point, so symbolic links and junctions
+    are seen without a separate path lookup that could be raced.
+
+    Raises:
+        OSError: ``ELOOP`` for a link or junction; whatever the open raises otherwise.
+    """
+    if sys.platform == "win32":
+        fd = _open_windows(path, flags)
+        if getattr(os.fstat(fd), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            os.close(fd)
+            raise OSError(errno.ELOOP, "the entry is a symbolic link or junction", path)
+        return fd
+    return os.open(path, flags | _NO_FOLLOW, mode)
+
+
 def _try_lock(fd: int) -> bool:
     """Take an exclusive lock on ``fd`` without blocking; ``False`` when another holder has it."""
     if sys.platform == "win32":
@@ -182,10 +236,9 @@ class FileStateBackend:
         """
         try:
             _make_private_dirs(self._dir)
-            fd = os.open(
+            fd = _open_unfollowed(
                 self._lock_path,
-                os.O_RDWR | os.O_CREAT | _NO_FOLLOW | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY,
-                0o600,
+                os.O_RDWR | os.O_CREAT | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY,
             )
         except OSError as exc:
             raise StateBackendError("could not open the offline state lock") from exc
@@ -224,13 +277,8 @@ class FileStateBackend:
             StateTampered: If the entry is a symbolic link, not a regular file or over 2 MiB.
             StateBackendError: On any other I/O failure.
         """
-        if not _NO_FOLLOW and os.path.islink(self._path):
-            # No O_NOFOLLOW on this platform (Windows): a link is refused before the open.
-            raise StateTampered("the state entry is a symbolic link")
         try:
-            fd = os.open(
-                self._path, os.O_RDONLY | _NO_FOLLOW | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY
-            )
+            fd = _open_unfollowed(self._path, os.O_RDONLY | _NON_BLOCK | _CLOSE_ON_EXEC | _BINARY)
         except (FileNotFoundError, NotADirectoryError):
             return None
         except OSError as exc:
@@ -239,7 +287,6 @@ class FileStateBackend:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
                 raise StateTampered("the state entry is not a regular file")
-            self._refuse_reparse_point()
             with os.fdopen(fd, "rb", closefd=False) as handle:
                 data = handle.read(MAX_STATE_FILE_BYTES + 1)
         except OSError as exc:
@@ -249,19 +296,6 @@ class FileStateBackend:
         if len(data) > MAX_STATE_FILE_BYTES:
             raise StateTampered(f"the state file is larger than {MAX_STATE_FILE_BYTES} bytes")
         return data
-
-    def _refuse_reparse_point(self) -> None:
-        """Refuse a Windows link or junction at the state path, read after the open."""
-        # Windows follows a link on open and ``islink`` cannot see a junction; the path's own
-        # reparse attribute can be read.
-        if self._platform != "win32":
-            return
-        try:
-            attributes = getattr(os.lstat(self._path), "st_file_attributes", 0)
-        except OSError:
-            return  # replaced or removed since the open: the handle is what was read
-        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise StateTampered("the state entry is a reparse point (link or junction)")
 
     def _open_failure(self, exc: OSError) -> StateTampered | StateBackendError:
         """Classify a failed open: a link or a directory is damage, anything else is I/O."""

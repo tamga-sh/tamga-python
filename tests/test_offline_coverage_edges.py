@@ -166,18 +166,6 @@ def test_a_plain_file_that_cannot_be_opened_is_a_backend_error(
         backend.load()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
-def test_a_link_is_refused_up_front_where_the_platform_cannot_refuse_it_on_open(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "elsewhere").write_bytes(b"x")
-    (tmp_path / STATE_FILE_NAME).symlink_to(tmp_path / "elsewhere")
-    monkeypatch.setattr(backend_module, "_NO_FOLLOW", 0)
-
-    with pytest.raises(StateTampered):
-        FileStateBackend(tmp_path).load()
-
-
 def test_a_state_file_that_cannot_be_opened_is_a_backend_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
