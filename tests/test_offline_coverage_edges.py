@@ -119,14 +119,14 @@ def test_the_directory_sync_is_skipped_on_windows(monkeypatch: pytest.MonkeyPatc
 
 
 def _deny_open(monkeypatch: pytest.MonkeyPatch, path: str, code: int) -> None:
-    real = os.open
+    real = backend_module._open_unfollowed
 
     def deny(target: Any, flags: int, *args: Any, **kwargs: Any) -> int:
         if str(target) == path:
             raise OSError(code, "refused")
         return real(target, flags, *args, **kwargs)
 
-    monkeypatch.setattr(os, "open", deny)
+    monkeypatch.setattr(backend_module, "_open_unfollowed", deny)
 
 
 def test_a_refused_open_whose_classification_also_fails_is_a_backend_error(
@@ -171,14 +171,14 @@ def test_a_state_file_that_cannot_be_opened_is_a_backend_error(
 ) -> None:
     backend = FileStateBackend(tmp_path)
     backend.store(b"x")
-    real = os.open
+    real = backend_module._open_unfollowed
 
     def deny(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
         if str(path) == backend.path:
             raise PermissionError(errno.EACCES, "denied")
         return real(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(os, "open", deny)
+    monkeypatch.setattr(backend_module, "_open_unfollowed", deny)
 
     with pytest.raises(StateBackendError):
         backend.load()
@@ -204,14 +204,14 @@ def test_a_symlink_loop_error_on_open_is_tampering(
 ) -> None:
     backend = FileStateBackend(tmp_path)
     backend.store(b"x")
-    real = os.open
+    real = backend_module._open_unfollowed
 
     def loop(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
         if str(path) == backend.path:
             raise OSError(errno.ELOOP, "too many levels of symbolic links")
         return real(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(os, "open", loop)
+    monkeypatch.setattr(backend_module, "_open_unfollowed", loop)
 
     with pytest.raises(StateTampered):
         backend.load()

@@ -662,7 +662,7 @@ def test_freebsd_reports_a_symbolic_link_as_emlink_and_that_is_tampering(
     def refuse(*_args: Any, **_kwargs: Any) -> int:
         raise OSError(errno.EMLINK, "Too many links")
 
-    monkeypatch.setattr(os, "open", refuse)
+    monkeypatch.setattr(file_backend, "_open_unfollowed", refuse)
 
     with pytest.raises(StateTampered, match="symbolic link"):
         FileStateBackend(tmp_path).load()
@@ -871,7 +871,9 @@ def test_a_socket_that_open_refuses_with_eopnotsupp_is_tampering_too(
     backend = FileStateBackend(tmp_path)
     (tmp_path / STATE_FILE_NAME).write_bytes(b"x")
     monkeypatch.setattr(
-        os, "open", lambda *a, **k: (_ for _ in ()).throw(OSError(errno.EOPNOTSUPP, "socket"))
+        file_backend,
+        "_open_unfollowed",
+        lambda *a, **k: (_ for _ in ()).throw(OSError(errno.EOPNOTSUPP, "socket")),
     )
     real_lstat = os.lstat
     monkeypatch.setattr(
@@ -959,3 +961,84 @@ def test_a_fifo_as_the_state_file_never_blocks_the_read(tmp_path: Path) -> None:
     [error] = _returns_within(5, FileStateBackend(tmp_path).load, unblock)
 
     assert isinstance(error, StateTampered)
+
+
+# --- the Windows open, exercised on every platform against a fake kernel32 --------------------
+
+
+def _windows_variant(
+    monkeypatch: pytest.MonkeyPatch, handle: Any
+) -> tuple[Any, list[Any], list[Any]]:
+    """Load ``file_backend`` again as if on Windows, with a fake ``CreateFileW``."""
+    import ctypes
+    import importlib.util
+    import types
+
+    calls: list[Any] = []
+
+    def create_file(*args: Any) -> Any:
+        calls.append(args)
+        return handle
+
+    opened: list[Any] = []
+    fake_msvcrt = types.SimpleNamespace(
+        open_osfhandle=lambda h, flags: opened.append((h, flags)) or 99,
+        locking=lambda fd, mode, n: None,
+        LK_NBLCK=2,
+    )
+    kernel32 = types.SimpleNamespace(CreateFileW=create_file)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, use_last_error: kernel32, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 2, raising=False)
+    monkeypatch.setattr(ctypes, "WinError", lambda code: FileNotFoundError(code), raising=False)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    monkeypatch.setattr(sys, "platform", "win32")
+    spec = importlib.util.spec_from_file_location(
+        "tamga_file_backend_as_windows", file_backend.__file__
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module, calls, opened
+
+
+def test_the_windows_open_asks_for_the_entry_itself_and_shares_it_fully(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module, calls, opened = _windows_variant(monkeypatch, 1234)
+
+    fd = module._open_windows("C:\\state\\offline-state.lock", os.O_RDWR | os.O_CREAT)
+
+    path, access, share, security, disposition, attributes, template = calls[0]
+    assert path == "C:\\state\\offline-state.lock"
+    assert access == 0x80000000 | 0x40000000  # read and write
+    assert share == 0x7  # a rename over an open file is allowed
+    assert security is None and template is None
+    assert disposition == 4  # open or create
+    assert attributes & 0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT: never follow
+    assert opened == [(1234, os.O_RDONLY)]
+    assert fd == 99
+
+
+def test_the_windows_open_of_a_reader_asks_for_read_access_of_an_existing_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module, calls, _ = _windows_variant(monkeypatch, 1234)
+
+    module._open_windows("C:\\state\\offline-state.bin", os.O_RDONLY)
+
+    _, access, _, _, disposition, _, _ = calls[0]
+    assert access == 0x80000000
+    assert disposition == 3  # open existing only
+
+
+@pytest.mark.parametrize("invalid", ["none", "invalid_handle_value"])
+def test_the_windows_open_raises_what_the_system_reports_for_an_invalid_handle(
+    monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    import ctypes.wintypes as wt
+
+    handle = None if invalid == "none" else wt.HANDLE(-1).value
+    module, _, _ = _windows_variant(monkeypatch, handle)
+
+    with pytest.raises(FileNotFoundError):
+        module._open_windows("C:\\state\\offline-state.bin", os.O_RDONLY)

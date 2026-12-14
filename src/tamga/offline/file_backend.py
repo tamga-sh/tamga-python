@@ -47,6 +47,8 @@ _WIN_ACCESS_DENIED = 5
 _WIN_SHARING_VIOLATION = 32
 # What open(2) answers for a socket or device it cannot open: ENXIO on Linux, EOPNOTSUPP on macOS.
 _OPEN_ON_SPECIAL_FILE = {errno.EOPNOTSUPP, errno.ENOTSUP}
+# msvcrt.locking: EACCES when another process holds the range, EDEADLOCK after its retries.
+_LOCK_BUSY = {errno.EACCES, getattr(errno, "EDEADLOCK", errno.EDEADLK)}
 _LOCK_UNSUPPORTED = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
 _NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _NON_BLOCK = getattr(os, "O_NONBLOCK", 0)
@@ -143,7 +145,7 @@ def _try_lock(fd: int) -> bool:
         try:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         except OSError as exc:
-            if exc.errno in {errno.EACCES, errno.EDEADLOCK}:  # held by someone else
+            if exc.errno in _LOCK_BUSY:  # held by someone else
                 return False
             raise
         return True
