@@ -64,7 +64,12 @@ from collections.abc import Callable, Iterable, Iterator
 
 from cryptography.exceptions import InvalidSignature
 
-from tamga.models.signing_key import ML_DSA_87_PUBLIC_KEY_LENGTH, SigningKey
+from tamga.models.signing_key import (
+    ACTIVE_STATUS,
+    ML_DSA_87_PUBLIC_KEY_LENGTH,
+    RETIRED_STATUS,
+    SigningKey,
+)
 
 
 class SigningKeyError(ValueError):
@@ -138,15 +143,21 @@ class SigningKeySet:
         self._keys: tuple[SigningKey, ...] = tuple(keys)
 
     @classmethod
-    def from_public_keys(cls, public_keys: Iterable[str]) -> SigningKeySet:
+    def from_public_keys(
+        cls, public_keys: Iterable[str], *, retired: Iterable[str] = ()
+    ) -> SigningKeySet:
         """Build a set from public keys the caller holds, deriving each ``kid`` locally.
 
         **This is the trust anchor for an installed application**: pass keys
-        compiled into the build, keep the retired ones, and never merge keys
-        fetched at runtime into the result (a rogue host or a TLS-intercepting
-        proxy could inject its own). No network access, and no need to be told
-        each key's id, since the id is a pure function of the key. Each entry is marked
-        ``ACTIVE_STATUS``, which nothing in verification reads.
+        compiled into the build, keep the retired ones (as ``retired``), and never
+        merge keys fetched at runtime into the result (a rogue host or a
+        TLS-intercepting proxy could inject its own). No network access, and no
+        need to be told each key's id, since the id is a pure function of the
+        key. Keys in ``public_keys`` are marked ``ACTIVE_STATUS`` and keys in
+        ``retired`` are marked ``RETIRED_STATUS``. File verification does not read
+        the status; offline *activation* does: a bundle being imported must be
+        signed by an active key, while one already installed is accepted from any
+        key, so a rotation shipped in a later release cannot brick a device.
 
         **Strict, unlike the constructor**, and for the opposite reason: a key
         pinned into an application binary or a config file is hand-entered, so a
@@ -155,27 +166,37 @@ class SigningKeySet:
 
         Args:
             public_keys: Standard base64 of the 2614-byte SPKI DER, exactly as
-                the server publishes each key.
+                the server publishes each key. These are the current keys.
+            retired: The same form, for keys the account has since rotated out.
 
         Returns:
-            The key set.
+            The key set: ``public_keys`` first, then ``retired``.
 
         Raises:
             ValueError: If any entry is not base64 of an ML-DSA-87 SPKI.
                 Reported with the offending entry's index, since the value
                 itself may be long and near-identical to its neighbours.
         """
-        keys = []
-        for index, public_key in enumerate(public_keys):
-            key = SigningKey.ml_dsa_87(public_key)
-            if key.public_key_bytes is None:
-                raise ValueError(
-                    f"signing key at index {index} is not standard base64 of a "
-                    f"{ML_DSA_87_PUBLIC_KEY_LENGTH}-byte ML-DSA-87 SubjectPublicKeyInfo, so it "
-                    "cannot be an ML-DSA-87 public key"
-                )
-            keys.append(key)
+        keys = [
+            cls._strict_key(public_key, index, "signing key", ACTIVE_STATUS)
+            for index, public_key in enumerate(public_keys)
+        ]
+        keys.extend(
+            cls._strict_key(public_key, index, "retired signing key", RETIRED_STATUS)
+            for index, public_key in enumerate(retired)
+        )
         return cls(keys)
+
+    @staticmethod
+    def _strict_key(public_key: str, index: int, label: str, status: str) -> SigningKey:
+        key = SigningKey.ml_dsa_87(public_key, status=status)
+        if key.public_key_bytes is None:
+            raise ValueError(
+                f"{label} at index {index} is not standard base64 of a "
+                f"{ML_DSA_87_PUBLIC_KEY_LENGTH}-byte ML-DSA-87 SubjectPublicKeyInfo, so it "
+                "cannot be an ML-DSA-87 public key"
+            )
+        return key
 
     @property
     def keys(self) -> tuple[SigningKey, ...]:

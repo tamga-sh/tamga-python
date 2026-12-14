@@ -1,2 +1,6 @@
 # The vendored contract vectors are byte-pinned by MANIFEST.sha256: never convert line endings.
 tests/fixtures/hardware/** -text
+
+# The offline-activation vectors are hashed in PROVENANCE.md and compared byte for byte: no
+# checkout may rewrite their line endings.
+tests/fixtures/offline/** -text

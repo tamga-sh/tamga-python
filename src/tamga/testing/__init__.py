@@ -32,6 +32,13 @@ from tamga.testing._builders import (
     build_signed_validation_response,
 )
 from tamga.testing._key import SEED_LENGTH, MlDsaTestKey, build_signing_key_set
+from tamga.testing._offline import (
+    OfflineBundleParams,
+    build_offline_bundle,
+    offline_bundle_armour,
+    offline_bundle_from_json,
+    offline_bundle_payload,
+)
 from tamga.testing._payloads import (
     DEFAULT_ACCOUNT_ID,
     DEFAULT_FINGERPRINT,
@@ -57,14 +64,19 @@ __all__ = [
     "DEFAULT_PRODUCT_ID",
     "SEED_LENGTH",
     "MlDsaTestKey",
+    "OfflineBundleParams",
     "PayloadLike",
     "build_license_file",
+    "build_offline_bundle",
     "build_machine_file",
     "build_offline_proof",
     "build_signed_validation_response",
     "build_signing_key_set",
     "license_payload",
     "machine_payload",
+    "offline_bundle_armour",
+    "offline_bundle_from_json",
+    "offline_bundle_payload",
     "offline_proof_payload",
     "validation_response_body",
 ]

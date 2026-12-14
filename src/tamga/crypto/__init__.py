@@ -15,10 +15,15 @@ derivation is not a special case and is not a bare/naive transform.
 from __future__ import annotations
 
 from tamga.crypto.aes_gcm import decrypt as aes_gcm_decrypt
-from tamga.crypto.hkdf import derive_license_file_key, derive_machine_file_key
+from tamga.crypto.hkdf import (
+    derive_license_file_key,
+    derive_machine_file_key,
+    derive_offline_state_key,
+)
 from tamga.crypto.ml_dsa import (
     LICENSE_FILE_CONTEXT,
     MACHINE_FILE_CONTEXT,
+    OFFLINE_BUNDLE_CONTEXT,
     OFFLINE_PROOF_CONTEXT,
     VALIDATION_RESPONSE_CONTEXT,
     UnsupportedBackendError,
@@ -29,12 +34,14 @@ from tamga.crypto.ml_dsa import verify as ml_dsa_verify
 __all__ = [
     "LICENSE_FILE_CONTEXT",
     "MACHINE_FILE_CONTEXT",
+    "OFFLINE_BUNDLE_CONTEXT",
     "OFFLINE_PROOF_CONTEXT",
     "VALIDATION_RESPONSE_CONTEXT",
     "UnsupportedBackendError",
     "aes_gcm_decrypt",
     "derive_license_file_key",
     "derive_machine_file_key",
+    "derive_offline_state_key",
     "key_id",
     "ml_dsa_verify",
 ]

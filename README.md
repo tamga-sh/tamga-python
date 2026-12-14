@@ -884,6 +884,105 @@ hex. So a caller holding a public key never needs to be told its id;
 `SigningKey.ml_dsa_87(public_key)` derives it.
 
 
+## Offline (air-gapped) activation
+
+For a device that can never reach the Tamga API. `tamga.offline.OfflineActivator` does no
+networking: it builds a **request**, the customer carries it to the offline activation page on a
+connected machine, and brings the signed **`.tamga` bundle** back. The bundle holds an encrypted
+`.lic` and machine file; it is verified at every start.
+
+```python
+import base64
+import contextlib
+
+from tamga.checkout import SigningKeySet
+from tamga.fingerprint import detect
+from tamga.offline import (
+    OfflineActivator,
+    OfflineBundleRevoked,
+    OfflineConfig,
+    OfflineState,
+    RequestKind,
+    StateTampered,
+)
+
+activator = OfflineActivator(
+    OfflineConfig(
+        account_id=ACCOUNT_ID,  # lower-case canonical UUIDs
+        product_id=PRODUCT_ID,
+        license_key=license_key,  # never shown by repr/str, never written anywhere
+        fingerprint=detect(ACCOUNT_ID),  # or any stable string
+        # Compiled into the build. Keys the account has rotated out go in `retired=`: a bundle
+        # signed by one is refused at import but still verifies once installed.
+        trusted_keys=SigningKeySet.from_public_keys([PUBLIC_KEY_B64], retired=[OLD_KEY_B64]),
+        page_base_url="https://console.example.com",
+    )
+)
+
+verified = None
+# A damaged record (STATE_TAMPERED) or a bundle deactivated here (OFFLINE_BUNDLE_REVOKED) is not
+# repaired by status() or verify_installed(): fall through to a new activation, which recovers.
+with contextlib.suppress(StateTampered, OfflineBundleRevoked):
+    if activator.status().state is OfflineState.INSTALLED:
+        verified = activator.verify_installed()  # at every start; raises, never returns False
+
+if verified is None:
+    request = activator.create_request(RequestKind.ACTIVATE)  # the same request after a restart
+    print(request.url)  # or write request.file_bytes to request.file_name
+    # ... the customer opens the page, downloads the bundle and brings it back ...
+    verified = activator.import_bundle(open("licence.tamga", encoding="utf-8").read())
+```
+
+`examples/offline_activation.py` is the same flow as a runnable script.
+
+- **Renewal and deactivation.** `create_request(RequestKind.RENEW)` asks for a fresh bundle for the
+  installed one (a renewal that is not newer, or is for another seat, is `OFFLINE_BUNDLE_OUTDATED`).
+  `create_deactivation_receipt()` removes the bundle locally first and returns an `OfflineReceipt`:
+  `.request` is what frees the seat on the page (its `file_name` carries a digest of the bundle id,
+  so two receipts never overwrite each other) and `.jti` keys `clear_deactivation_receipt(jti)`.
+  Receipts are a list (at most 16): keep `pending_receipts()` until the page confirmed each one.
+- **Order of checks.** The envelope signature is checked against the compiled-in key set (only
+  `active` keys for an import; pin rotated-out keys with `from_public_keys(..., retired=[...])`) before anything inside is decoded, and every failure up to there is
+  the one opaque `OFFLINE_BUNDLE_INVALID`. A bundle already installed is later accepted from any
+  key of the set, so a rotation shipped in a later release cannot brick a device.
+- **Time.** Verification runs at `max(system clock, highest time seen)`. A system clock behind that
+  by more than `rollback_tolerance` (60 to 3600 s, default 300) is `CLOCK_ROLLBACK`. Importing a
+  renewal is the documented way out of a clock that was once set far forward. The mark is
+  written at most once a minute; if it cannot be written, `verify_installed` fails rather than
+  silently stop checking the clock.
+- **Cost.** `verify_installed` checks three ML-DSA-87 signatures (the bundle's and the two files')
+  and opens three AES-GCM blobs (the state record and the two files) on every call, a few ms
+  (hardware-dependent). Cache its result in a hot path.
+- **Where the state lives.** `FileStateBackend` in a per-user directory (`default_state_dir`: Linux
+  `$XDG_DATA_HOME`/`~/.local/share`, macOS `~/Library/Application Support`, Windows
+  `%LOCALAPPDATA%`), file mode `0600`, directory `0700`, replaced atomically. There is no default on
+  iOS or Android: pass a `state=` backend (on Android the app's no-backup directory). Implement
+  the two-method `StateBackend` protocol (plus an optional `lock()` context manager, held around
+  every read-modify-write) to keep the sealed record in an OS keychain instead. Every write is
+  locked (`flock`/`LockFileEx` on a sibling `offline-state.lock`), so two processes or two
+  activators sharing the directory never lose each other's change. A symbolic link at the state
+  path is replaced on the next write (so recovery works); a directory, FIFO or socket there is
+  never deleted and the write fails naming the path.
+- **Recovery.** A damaged state record is `STATE_TAMPERED`, raised by `status()` and
+  `verify_installed()` alike (the example above catches it). A new `create_request(ACTIVATE)` starts
+  over from an empty record and the server adopts the same machine, so no seat is lost. The time mark,
+  the list of deactivated bundles and every outstanding receipt are lost with it, exactly as if the
+  file had been deleted. A record that fails to open under the configured licence key or
+  fingerprint is indistinguishable from damage, so a mis-set licence key also reads as
+  `STATE_TAMPERED` and an activation request recovers from it the same way: check the key first.
+- **Receipts do not go stale.** A stored deactivation receipt older than 7 days is re-minted (fresh
+  nonce and time, same bundle) when it is shown again, because the server refuses 30-day-old
+  requests; so is one dated more than 5 minutes ahead of the trusted time. A pending activation or renewal is never re-minted; it expires after 30 days, and a
+  request created more than 5 minutes ahead of the trusted time is treated as not pending.
+
+**Residual risk, in plain words.** The local state is sealed with a key derived from the licence key
+and the machine fingerprint. That makes it tamper-evident to anyone without them and bound to one
+machine, but the licence holder has both: they can forge the state, restore an older copy of it, or
+move the clock and the file together. This module does not stop a determined licence holder. The
+real bounds are server side: the policy's `offline_ttl` (how long a bundle is valid) and the seat and
+transfer limits. A keychain backend narrows the "restored an older state file" case; nothing local
+closes it.
+
 ## Testing your integration
 
 `tamga.testing` is a **test-only** signer. It generates a throwaway ML-DSA-87 key and builds the
