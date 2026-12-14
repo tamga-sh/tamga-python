@@ -317,3 +317,44 @@ def test_a_writing_call_creates_the_directory_and_the_lock_file(tmp_path: Path) 
         "offline-state.bin",
         "offline-state.lock",
     ]
+
+
+# --- R2: what a concurrent replacement may turn out to be ------------------------------------
+
+
+def _swap_installed_during_verify(flow: Flow, **changes: object) -> OfflineActivator:
+    activator = _installed(flow)
+    stored = flow.record()
+    assert stored.installed is not None
+    flow.clock.now += 120
+    replacement = replace(stored.installed, **changes)
+    tombstones = stored.tombstones
+    if changes.get("jti") == "revoked-replacement":
+        tombstones = (*tombstones, "revoked-replacement")
+    flow.backend.after_load = lambda: flow.inject(
+        replace(stored, installed=replacement, tombstones=tombstones)
+    )
+    return activator
+
+
+def test_a_replacement_whose_id_is_tombstoned_is_revoked_not_missing() -> None:
+    from tamga.offline import OfflineBundleRevoked
+
+    flow = Flow()
+    activator = _swap_installed_during_verify(flow, jti="revoked-replacement")
+
+    with pytest.raises(OfflineBundleRevoked):
+        activator.verify_installed()
+
+
+def test_a_replacement_that_does_not_verify_reports_that_failure_once() -> None:
+    from tamga.offline import OfflineBundleInvalid
+
+    flow = Flow()
+    activator = _swap_installed_during_verify(flow, jti="garbage", bundle="not a bundle")
+    stores = flow.backend.stores
+
+    with pytest.raises(OfflineBundleInvalid):
+        activator.verify_installed()
+
+    assert flow.backend.stores == stores  # a refused verification writes nothing
