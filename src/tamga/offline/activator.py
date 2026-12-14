@@ -714,15 +714,28 @@ class OfflineActivator:
             )
             return verified
 
-    def _raise_stored_mark(self, system_now: int) -> None:
+    def _raise_stored_mark(self, system_now: int, verified_jti: str) -> None:
         """Raise the stored time mark on a freshly loaded record, never on the one verified.
 
         Verification is slow; writing back the record loaded before it would undo a change
         another activator or process made meanwhile (a deactivation, say). So the record is
-        read again under the lock and only ``high_water`` moves, and only upwards.
+        read again under the lock and only ``high_water`` moves, and only upwards. What the
+        call is about to report is re-checked on that fresh record (A34): the same bundle must
+        still be installed and not revoked, and a record is never created from nothing.
+
+        Raises:
+            OfflineBundleRevoked: The bundle was deactivated while it was being verified.
+            StateMissing: The bundle was removed or replaced meanwhile.
         """
         with self._exclusive():
             fresh = self._load()
+            installed = fresh.installed
+            if verified_jti in fresh.tombstones:
+                raise OfflineBundleRevoked
+            if installed is None:
+                raise StateMissing("the installed bundle was removed during verification")
+            if installed.jti != verified_jti:
+                raise StateMissing("the installed bundle changed during verification")
             if fresh.high_water < system_now:
                 self._save(replace(fresh, high_water=system_now))
             else:
@@ -758,7 +771,7 @@ class OfflineActivator:
                 raise FileNotYetValid("the installed bundle was issued after the trusted time")
             verified = self._verify_pair(opened, now)
             if system_now - record.high_water >= HIGH_WATER_PERSIST_SECONDS:
-                self._raise_stored_mark(system_now)
+                self._raise_stored_mark(system_now, installed.jti)
             else:
                 self._memo_hw = max(self._memo_hw, system_now)
             return verified

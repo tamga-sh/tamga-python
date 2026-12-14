@@ -9,7 +9,6 @@ import pytest
 
 from tamga.offline import (
     OfflineActivator,
-    OfflineRequest,
     RequestKind,
     StateBackendError,
 )
@@ -22,21 +21,56 @@ def _installed(flow: Flow) -> OfflineActivator:
     return activator
 
 
-def test_a_deactivation_between_verify_and_its_write_back_survives() -> None:
+def test_a_deactivation_between_verify_and_its_write_back_survives_and_is_reported() -> None:
+    from tamga.offline import OfflineBundleRevoked
+
     flow = Flow()
     activator = _installed(flow)
+    jti = flow.record().installed.jti  # type: ignore[union-attr]
     other = flow.activator()
     flow.clock.now += 120  # past the 60 s spacing, so verify_installed writes the time mark
-    receipts: list[OfflineRequest] = []
-    flow.backend.after_load = lambda: receipts.append(other.create_deactivation_receipt())
+    flow.backend.after_load = lambda: other.create_deactivation_receipt()
 
-    verified = activator.verify_installed()
+    with pytest.raises(OfflineBundleRevoked):  # the call must not report a deactivated bundle
+        activator.verify_installed()
 
     record = flow.record()
-    assert verified.bundle.jti in record.tombstones
+    assert jti in record.tombstones
     assert record.installed is None
-    assert [r.jti for r in record.receipts] == [verified.bundle.jti]
-    assert record.high_water == flow.clock.now
+    assert [r.jti for r in record.receipts] == [jti]
+
+
+def test_a_bundle_replaced_while_verifying_is_not_reported_as_installed() -> None:
+    from tamga.offline import StateMissing
+
+    flow = Flow()
+    activator = _installed(flow)
+    stored = flow.record()
+    assert stored.installed is not None
+    flow.clock.now += 120
+    swapped = replace(stored.installed, jti="another-bundle")
+    flow.backend.after_load = lambda: flow.inject(replace(stored, installed=swapped))
+
+    with pytest.raises(StateMissing, match="changed"):
+        activator.verify_installed()
+
+    assert flow.record().installed == swapped
+
+
+def test_a_record_that_vanished_while_verifying_is_not_created_from_nothing() -> None:
+    from tamga.offline import StateMissing
+
+    flow = Flow()
+    activator = _installed(flow)
+    flow.clock.now += 120
+    flow.backend.after_load = lambda: setattr(flow.backend.inner, "_data", None)
+    stores = flow.backend.stores
+
+    with pytest.raises(StateMissing):
+        activator.verify_installed()
+
+    assert flow.backend.stores == stores
+    assert flow.backend.inner.load() is None
 
 
 def test_verify_installed_only_raises_the_mark_on_the_fresh_record() -> None:
