@@ -1,10 +1,11 @@
 {
   "version": 1,
-  "description": "Offline-activation request vectors (docs/sdk.md section 19). `text` is the request exactly as transmitted; `digest` is the lower-case hex SHA-256 of its bytes. For `expect: ok` a server parses `text` into `inputs` (member order is wire order) and checks freshness against `now`; an SDK builds `inputs` and gets `text` byte for byte unless `build_exact` is false. For any other `expect` the value is the JSON:API `code` the endpoint answers with. Built by an implementation independent of the server.",
+  "description": "Offline-activation request vectors (docs/sdk.md section 19). `text` is the request exactly as transmitted; `digest` is the lower-case hex SHA-256 of its bytes. For `expect: ok` a server parses `text` into `inputs` (member order is wire order) and checks freshness against `now` (`iat` may lead it by `max_future_skew_secs`, or by `max_future_skew_deactivate_secs` for a deactivate); an SDK builds `inputs` and gets `text` byte for byte unless `build_exact` is false. For any other `expect` the value is the JSON:API `code` the endpoint answers with. Built by an implementation independent of the server.",
   "now": 1796000100,
   "max_text_bytes": 1536,
   "max_age_secs": 2592000,
   "max_future_skew_secs": 300,
+  "max_future_skew_deactivate_secs": 3600,
   "cases": [
     {
       "name": "valid_activate",
@@ -217,6 +218,38 @@
         },
         "nonce": "lYP3uVvmU9al0yT9aa_yUaYwokQp-qQKaDE1QcxuiWA",
         "iat": 1796000400,
+        "sdk": "tamga-vector/1.0.0"
+      },
+      "build_exact": true,
+      "expect": "ok"
+    },
+    {
+      "name": "valid_deactivate_iat_at_the_furthest_accepted",
+      "note": "a deactivation may be dated up to 3600 s ahead of `now`: accepted",
+      "text": "tor1.eyJ2IjoxLCJraW5kIjoiZGVhY3RpdmF0ZSIsImFjY291bnRfaWQiOiIwMTkzNmYzZS0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGEwMDEiLCJwcm9kdWN0X2lkIjoiMDE5MzZmM2UtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBkMDAxIiwibGljZW5zZV9pZCI6IjAxOTM2ZjNlLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwYjAwMSIsIm1hY2hpbmVfaWQiOiIwMTkzNmYzZS0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGUwMDEiLCJmaW5nZXJwcmludCI6ImZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmYiLCJmaW5nZXJwcmludF9tZXRhIjp7InNjaGVtZSI6InRhbWdhLWh3LXYxIiwic291cmNlIjoic21iaW9zLXN5c3RlbS11dWlkIn0sIm1hY2hpbmUiOnsibmFtZSI6InZlY3Rvci1tYWNoaW5lIiwiaG9zdG5hbWUiOiJ2ZWN0b3ItaG9zdCIsInBsYXRmb3JtIjoibGludXgiLCJjb3JlcyI6OCwibWVtb3J5IjoxNzE3OTg2OTE4NCwiZGlzayI6NTEyMDAwMDAwMDAwfSwibm9uY2UiOiJ4TGx6R1Fud3ZDS1BwTm1TbUgxMUVoUHNkcnNmODJWZjItT1BsZ1RFTzNZIiwiaWF0IjoxNzk2MDAzNzAwLCJzZGsiOiJ0YW1nYS12ZWN0b3IvMS4wLjAifQ",
+      "digest": "dae7a13c3786c0a58c6dcc7020e118a8e630d9b3bcf066206e9afbf657c6ba51",
+      "inputs": {
+        "v": 1,
+        "kind": "deactivate",
+        "account_id": "01936f3e-0000-7000-8000-00000000a001",
+        "product_id": "01936f3e-0000-7000-8000-00000000d001",
+        "license_id": "01936f3e-0000-7000-8000-00000000b001",
+        "machine_id": "01936f3e-0000-7000-8000-00000000e001",
+        "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "fingerprint_meta": {
+          "scheme": "tamga-hw-v1",
+          "source": "smbios-system-uuid"
+        },
+        "machine": {
+          "name": "vector-machine",
+          "hostname": "vector-host",
+          "platform": "linux",
+          "cores": 8,
+          "memory": 17179869184,
+          "disk": 512000000000
+        },
+        "nonce": "xLlzGQnwvCKPpNmSmH11EhPsdrsf82Vf2-OPlgTEO3Y",
+        "iat": 1796003700,
         "sdk": "tamga-vector/1.0.0"
       },
       "build_exact": true,
@@ -438,6 +471,18 @@
       "name": "not_yet_valid",
       "note": "iat 301 s after `now`",
       "text": "tor1.eyJ2IjoxLCJraW5kIjoiYWN0aXZhdGUiLCJhY2NvdW50X2lkIjoiMDE5MzZmM2UtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBhMDAxIiwicHJvZHVjdF9pZCI6IjAxOTM2ZjNlLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwZDAwMSIsImxpY2Vuc2VfaWQiOm51bGwsIm1hY2hpbmVfaWQiOm51bGwsImZpbmdlcnByaW50IjoiZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZiIsImZpbmdlcnByaW50X21ldGEiOnsic2NoZW1lIjoidGFtZ2EtaHctdjEiLCJzb3VyY2UiOiJzbWJpb3Mtc3lzdGVtLXV1aWQifSwibWFjaGluZSI6eyJuYW1lIjoidmVjdG9yLW1hY2hpbmUiLCJob3N0bmFtZSI6InZlY3Rvci1ob3N0IiwicGxhdGZvcm0iOiJsaW51eCIsImNvcmVzIjo4LCJtZW1vcnkiOjE3MTc5ODY5MTg0LCJkaXNrIjo1MTIwMDAwMDAwMDB9LCJub25jZSI6ImxZUDN1VnZtVTlhbDB5VDlhYV95VWFZd29rUXAtcVFLYURFMVFjeHVpV0EiLCJpYXQiOjE3OTYwMDA0MDEsInNkayI6InRhbWdhLXZlY3Rvci8xLjAuMCJ9",
+      "expect": "OFFLINE_REQUEST_NOT_YET_VALID"
+    },
+    {
+      "name": "not_yet_valid_renew",
+      "note": "a renew is bound like an activate: iat 301 s after `now`",
+      "text": "tor1.eyJ2IjoxLCJraW5kIjoicmVuZXciLCJhY2NvdW50X2lkIjoiMDE5MzZmM2UtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBhMDAxIiwicHJvZHVjdF9pZCI6IjAxOTM2ZjNlLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwZDAwMSIsImxpY2Vuc2VfaWQiOiIwMTkzNmYzZS0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGIwMDEiLCJtYWNoaW5lX2lkIjoiMDE5MzZmM2UtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBlMDAxIiwiZmluZ2VycHJpbnQiOiJmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmIiwiZmluZ2VycHJpbnRfbWV0YSI6eyJzY2hlbWUiOiJ0YW1nYS1ody12MSIsInNvdXJjZSI6InNtYmlvcy1zeXN0ZW0tdXVpZCJ9LCJtYWNoaW5lIjp7Im5hbWUiOiJ2ZWN0b3ItbWFjaGluZSIsImhvc3RuYW1lIjoidmVjdG9yLWhvc3QiLCJwbGF0Zm9ybSI6ImxpbnV4IiwiY29yZXMiOjgsIm1lbW9yeSI6MTcxNzk4NjkxODQsImRpc2siOjUxMjAwMDAwMDAwMH0sIm5vbmNlIjoiVGZoM05ub1Z4dUsyMzB1NkRZajNqVHA1NE0xOEdhQ0JYeHp0UV9aelJvWSIsImlhdCI6MTc5NjAwMDQwMSwic2RrIjoidGFtZ2EtdmVjdG9yLzEuMC4wIn0",
+      "expect": "OFFLINE_REQUEST_NOT_YET_VALID"
+    },
+    {
+      "name": "not_yet_valid_deactivate",
+      "note": "iat 3601 s after `now`",
+      "text": "tor1.eyJ2IjoxLCJraW5kIjoiZGVhY3RpdmF0ZSIsImFjY291bnRfaWQiOiIwMTkzNmYzZS0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGEwMDEiLCJwcm9kdWN0X2lkIjoiMDE5MzZmM2UtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBkMDAxIiwibGljZW5zZV9pZCI6IjAxOTM2ZjNlLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwYjAwMSIsIm1hY2hpbmVfaWQiOiIwMTkzNmYzZS0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGUwMDEiLCJmaW5nZXJwcmludCI6ImZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmYiLCJmaW5nZXJwcmludF9tZXRhIjp7InNjaGVtZSI6InRhbWdhLWh3LXYxIiwic291cmNlIjoic21iaW9zLXN5c3RlbS11dWlkIn0sIm1hY2hpbmUiOnsibmFtZSI6InZlY3Rvci1tYWNoaW5lIiwiaG9zdG5hbWUiOiJ2ZWN0b3ItaG9zdCIsInBsYXRmb3JtIjoibGludXgiLCJjb3JlcyI6OCwibWVtb3J5IjoxNzE3OTg2OTE4NCwiZGlzayI6NTEyMDAwMDAwMDAwfSwibm9uY2UiOiJ4TGx6R1Fud3ZDS1BwTm1TbUgxMUVoUHNkcnNmODJWZjItT1BsZ1RFTzNZIiwiaWF0IjoxNzk2MDAzNzAxLCJzZGsiOiJ0YW1nYS12ZWN0b3IvMS4wLjAifQ",
       "expect": "OFFLINE_REQUEST_NOT_YET_VALID"
     },
     {

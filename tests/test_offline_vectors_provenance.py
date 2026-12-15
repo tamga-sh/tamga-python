@@ -46,6 +46,6 @@ def test_the_vector_files_are_not_empty_and_carry_every_documented_case() -> Non
     requests = load_vectors("offline-request-v1.json")["cases"]
     bundles = load_vectors("offline-bundle-v1.json")["cases"]
 
-    assert len(requests) == 72
+    assert len(requests) == 75
     assert len(bundles) == 27
     assert all("name" in c and "expect" in c for c in [*requests, *bundles])
