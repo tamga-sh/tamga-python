@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.7.0](https://github.com/tamga-sh/tamga-python/compare/v1.6.1...v1.7.0) (2026-12-15)
+
+
+### Features
+
+* add offline activation (air-gapped request, bundle, sealed state, verify) ([d5e95fa](https://github.com/tamga-sh/tamga-python/commit/d5e95fad491708dfc4dfa4df0f346c65598c3a97))
+
+
+### Bug Fixes
+
+* offline G-INT follow-ups (A39-A47) ([8eec190](https://github.com/tamga-sh/tamga-python/commit/8eec19003e91af055c6892cda3221f7f41ac54ee))
+
 ## [1.6.1](https://github.com/tamga-sh/tamga-python/compare/v1.6.0...v1.6.1) (2026-12-11)
 
 
