@@ -1029,7 +1029,14 @@ def _request_with_retry(
     # An absolute URL is the server-root health probe, which is outside any environment.
     if config.environment is not None and not path.startswith(("http://", "https://")):
         request_headers["Tamga-Environment"] = config.environment
-    if body is not None and not any(name.lower() == "content-type" for name in request_headers):
+    has_content_type = any(name.lower() == "content-type" for name in request_headers)
+    if body is None:
+        # The server's optional-body routes parse whatever claims to be JSON, so a
+        # Content-Type on an empty request is a `400` there.
+        request_headers = {
+            name: value for name, value in request_headers.items() if name.lower() != "content-type"
+        }
+    elif not has_content_type:
         request_headers["Content-Type"] = "application/json"
     attempt = 0
     while True:
