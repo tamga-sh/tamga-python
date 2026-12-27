@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -99,7 +100,8 @@ def test_identity_is_created_once_and_persisted(tmp_path: Path) -> None:
     assert UUID(first).version == 4 and first == first.lower()
     assert InstallationIdentity.from_file(path).id() == first
     assert InstallationIdentity.from_file(path).fingerprint() == installation_fingerprint(first)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX mode: the directory's ACL applies
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in tmp_path.iterdir()) == ["identity.json", "identity.json.lock"]
 
 
@@ -362,7 +364,6 @@ def test_holders_of_one_file_never_present_the_same_value(tmp_path: Path) -> Non
     assert sent == [None, "s1", "s2"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="uses fcntl")
 def test_another_process_is_excluded_until_the_lock_is_released(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -372,7 +373,8 @@ def test_another_process_is_excluded_until_the_lock_is_released(
         [
             sys.executable,
             "-c",
-            "import fcntl,sys; f=open(sys.argv[1],'r+'); fcntl.flock(f, fcntl.LOCK_EX); "
+            "import os,sys; from tamga.offline.file_backend import _try_lock; "
+            "fd=os.open(sys.argv[1], os.O_RDWR); assert _try_lock(fd); "
             "print('held', flush=True); sys.stdin.read()",
             f"{path}.lock",
         ],
@@ -439,3 +441,82 @@ def test_the_identity_error_is_reported_even_if_the_fallback_ping_fails() -> Non
             scheduler.run_forever()
 
     assert errors == ["corrupt"]
+
+
+def test_a_storage_without_a_lock_still_works() -> None:
+    class Unlocked:
+        data: bytes | None = None
+
+        def load(self) -> bytes | None:
+            return self.data
+
+        def store(self, data: bytes) -> None:
+            self.data = data
+
+    identity = InstallationIdentity(cast(Any, Unlocked()))
+
+    assert identity.id() == identity.id()
+
+
+def test_an_error_from_releasing_the_lock_is_not_rewritten() -> None:
+    class FailingRelease(MemoryStateBackend):
+        @contextlib.contextmanager
+        def lock(self) -> Iterator[None]:
+            yield
+            raise RuntimeError("release failed")
+
+    with pytest.raises(RuntimeError, match="release failed"):
+        InstallationIdentity(FailingRelease()).id()
+
+
+def test_a_failing_load_is_typed() -> None:
+    class FailingLoad(MemoryStateBackend):
+        def load(self) -> bytes | None:
+            raise OSError("unreadable")
+
+    with pytest.raises(InstallationIdentityError, match="could not load.*unreadable"):
+        InstallationIdentity(FailingLoad()).id()
+
+
+def _refuse(code: int) -> Callable[..., None]:
+    def refuse(*_args: object) -> None:
+        raise OSError(code, "refused")
+
+    return refuse
+
+
+def test_a_volume_that_can_neither_link_nor_rename_reports_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tamga.installation.os.link", _refuse(errno.EPERM))
+    monkeypatch.setattr("tamga.installation.os.replace", _refuse(errno.EACCES))
+
+    with pytest.raises(InstallationIdentityError, match="could not save"):
+        InstallationIdentity.from_file(tmp_path / "identity").id()
+
+    assert [p.name for p in tmp_path.iterdir()] == ["identity.lock"]
+
+
+def test_a_record_written_while_linking_fails_is_adopted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "identity"
+    theirs = InstallationIdentity(MemoryStateBackend())
+    their_id = theirs.id()
+
+    def lose_the_race(_source: str, _target: Path) -> None:
+        path.write_text(json.dumps({"v": 1, "installation_id": their_id, "sequence": None}))
+        raise OSError(errno.EPERM, "no hard links")
+
+    monkeypatch.setattr("tamga.installation.os.link", lose_the_race)
+
+    assert InstallationIdentity.from_file(path).id() == their_id
+
+
+def test_a_record_that_vanishes_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tamga.installation.os.link", _refuse(errno.EEXIST))
+
+    with pytest.raises(InstallationIdentityError, match="vanished"):
+        InstallationIdentity.from_file(tmp_path / "identity").id()

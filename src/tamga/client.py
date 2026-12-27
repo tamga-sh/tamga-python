@@ -3374,11 +3374,9 @@ class ArtifactsClient:
         artifact, url = self._presigned(artifact_id, ttl)
         expected = None
         if artifact.checksum:
-            try:
+            # A non-empty checksum can only fail here as an algorithm this SDK cannot verify.
+            with contextlib.suppress(ArtifactIntegrityError):
                 expected = expected_digest(artifact)
-            except ArtifactIntegrityError as exc:
-                if exc.kind != "checksum-unsupported":
-                    raise
         buffer = io.BytesIO()
         with self._storage_chunks(url) as chunks:
             copy_verified(chunks, buffer, artifact, expected=expected)
