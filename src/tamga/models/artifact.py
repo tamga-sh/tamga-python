@@ -57,14 +57,10 @@ class ArtifactResource:
             upgrade check.
         filesize: Size in **bytes** — unlike a machine's ``memory``/``disk``,
             which are megabytes.
-        checksum: Lowercase-hex SHA-256 over the uploaded bytes, computed
-            server-side. Not caller-supplied: ``confirm_upload``
-            (``artifacts/queries.rs:188-210``) is the only writer of this
-            column, and neither create nor update touches it — so it is
-            ``None`` until the upload completes. This SDK does not verify it
-            against the downloaded bytes; the caller should, and it is the
-            reason to prefer ``get_download_url`` over ``download`` for a large
-            artifact.
+        checksum: SHA-256, SHA-384 or SHA-512 of the bytes, hex or base64;
+            ``None`` until the upload completes, or when the publisher only had a
+            weaker digest. ``ArtifactsClient.download`` and ``download_to``
+            verify the downloaded bytes against it.
         platform: Target platform string, e.g. ``"darwin-arm64"``.
         arch: Target architecture string.
         signature: Detached signature over the artifact, as published. Not

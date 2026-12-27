@@ -24,6 +24,7 @@ derived from the Rust struct rather than from this SDK's dataclass — see the
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from datetime import timezone
@@ -86,12 +87,16 @@ def test_download_never_sends_the_licence_key_to_the_storage_host(
     fails here.
     """
     seen: list[httpx.Request] = []
+    payload = b"MZ\x90\x00binary-payload"
+    body = _fixture("download_response.json")
+    body["data"]["attributes"]["filesize"] = len(payload)
+    body["data"]["attributes"]["checksum"] = hashlib.sha256(payload).hexdigest()
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.url.host == "api.tamga.sh":
-            return httpx.Response(200, json=_fixture("download_response.json"))
-        return httpx.Response(200, content=b"MZ\x90\x00binary-payload")
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, content=payload)
 
     with licensed_client(handler) as client:
         assert client.artifacts.download(ARTIFACT_ID) == b"MZ\x90\x00binary-payload"

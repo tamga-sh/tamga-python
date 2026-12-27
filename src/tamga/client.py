@@ -33,24 +33,33 @@ import builtins
 import contextlib
 import copy
 import hmac
+import io
 import json
+import os
 import random
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Generic, NoReturn, TypeVar
+from typing import Any, BinaryIO, Generic, NoReturn, TypeVar
 from uuid import UUID
 
 import httpx
 
+from tamga.artifact_integrity import (
+    copy_verified,
+    expected_digest,
+    write_file_verified,
+    write_stream_verified,
+)
 from tamga.checkout.key_set import SigningKeySet
 from tamga.errors import (
     ActivationRejected,
     ActivationRollbackFailed,
     ArtifactDownloadError,
     FingerprintTakenError,
+    InstallationIdentityError,
     MachineOverLimitError,
     NotFoundError,
     RateLimitedError,
@@ -60,6 +69,13 @@ from tamga.errors import (
     parse_error_envelope,
 )
 from tamga.fingerprint.hardware import HardwareFingerprint, Source, activation_metadata, detect
+from tamga.installation import (
+    HeartbeatSequence,
+    InstallationFingerprint,
+    InstallationIdentity,
+    is_sequence_value,
+    process_boot_nonce,
+)
 from tamga.models.artifact import ArtifactResource
 from tamga.models.health import HealthStatus
 from tamga.models.license import LicenseFileResource, LicenseResource, LicenseScope
@@ -289,6 +305,9 @@ def _parse_machine_resource(data: dict[str, Any]) -> MachineResource:
         fingerprint_source=attrs.get("fingerprint_source"),
         fingerprint_strength=parse_fingerprint_strength(attrs.get("fingerprint_strength")),
         fingerprint_below_minimum=bool(attrs.get("fingerprint_below_minimum", False)),
+        clone_status=attrs.get("clone_status") or "NONE",
+        clone_detected_at=_parse_datetime(attrs.get("clone_detected_at")),
+        sequence_duplicate_count=int(attrs.get("sequence_duplicate_count") or 0),
     )
 
 
@@ -619,6 +638,14 @@ class TamgaConfig:
     max_retries: int = 3
     product_id: UUID | str | None = None
     response_signing: ResponseSigning | None = None
+    environment: str | None = None
+    """Environment id or code sent as ``Tamga-Environment`` on every API request.
+
+    Environments are an EE server feature: a CE server answers ``402
+    EE_REQUIRED`` and an unknown value ``400 ENVIRONMENT_INVALID``. Unset means
+    unscoped reads and global writes. A license key inherits its own
+    environment without it; a bearer token bound to one does not.
+    """
 
 
 @dataclass(frozen=True)
@@ -997,6 +1024,9 @@ def _request_with_retry(
     signing = config.response_signing if is_validation_path(path) else None
     body = raw_body if raw_body is not None else _encode_json_body(json_body)
     request_headers = dict(headers)
+    # An absolute URL is the server-root health probe, which is outside any environment.
+    if config.environment is not None and not path.startswith(("http://", "https://")):
+        request_headers["Tamga-Environment"] = config.environment
     if body is not None and not any(name.lower() == "content-type" for name in request_headers):
         request_headers["Content-Type"] = "application/json"
     attempt = 0
@@ -1493,15 +1523,23 @@ class LicensesClient:
         return _parse_license_resource(data, entitlements_fetcher=fetcher)
 
 
+def _fingerprint_value(
+    fingerprint: str | HardwareFingerprint | InstallationFingerprint,
+) -> str:
+    if isinstance(fingerprint, str):
+        return fingerprint
+    return fingerprint.value
+
+
 def _fingerprint_and_attrs(
-    fingerprint: str | HardwareFingerprint, attrs: dict[str, Any]
+    fingerprint: str | HardwareFingerprint | InstallationFingerprint, attrs: dict[str, Any]
 ) -> tuple[str, dict[str, Any]]:
     """Split a fingerprint argument into the wire string and attrs carrying its metadata.
 
     Returns new objects; the caller's ``attrs`` and ``metadata`` are not modified.
     """
     metadata = activation_metadata(fingerprint, attrs.get("metadata"))
-    value = fingerprint.value if isinstance(fingerprint, HardwareFingerprint) else fingerprint
+    value = _fingerprint_value(fingerprint)
     return value, {**attrs, "metadata": metadata}
 
 
@@ -1821,7 +1859,7 @@ class MachinesClient:
     def activate_machine(
         self,
         license_id: UUID,
-        fingerprint: str | HardwareFingerprint,
+        fingerprint: str | HardwareFingerprint | InstallationFingerprint,
         *,
         scope: LicenseScope | None = None,
         **attrs: Any,
@@ -2118,7 +2156,7 @@ class MachinesClient:
     def activate_machine_idempotent(
         self,
         license_id: UUID,
-        fingerprint: str | HardwareFingerprint,
+        fingerprint: str | HardwareFingerprint | InstallationFingerprint,
         *,
         scope: LicenseScope | None = None,
         **attrs: Any,
@@ -2201,9 +2239,7 @@ class MachinesClient:
         try:
             return self.activate_machine(license_id, fingerprint, scope=scope, **attrs)
         except FingerprintTakenError as conflict:
-            fingerprint_value = (
-                fingerprint.value if isinstance(fingerprint, HardwareFingerprint) else fingerprint
-            )
+            fingerprint_value = _fingerprint_value(fingerprint)
             existing = self._resolve_taken_fingerprint(conflict, license_id, fingerprint_value)
             if existing is not None:
                 return existing
@@ -2284,6 +2320,41 @@ class MachinesClient:
             self._http, self._config, "POST", f"/machines/{machine_id}/actions/ping-heartbeat"
         )
         return _parse_machine_resource(data)
+
+    def ping_heartbeat_with_sequence(
+        self, machine_id: UUID, identity: InstallationIdentity
+    ) -> HeartbeatSequence:
+        """``ping_heartbeat`` carrying the installation's heartbeat sequence.
+
+        Sends the value stored in ``identity`` and a per-process boot nonce, and
+        **saves the server's next value before returning**.
+
+        Raises:
+            tamga.errors.InstallationIdentityError: If the identity cannot be read
+                or saved. A failed save carries the server's answer in
+                ``heartbeat``.
+        """
+        with identity.exclusive() as (record, save):
+            data, meta = _send_request_with_meta(
+                self._http,
+                self._config,
+                "POST",
+                f"/machines/{machine_id}/actions/ping-heartbeat",
+                json_body={"meta": {"sequence": record.sequence, "boot": process_boot_nonce()}},
+            )
+            result = HeartbeatSequence(
+                machine=_parse_machine_resource(data),
+                sequence_status=meta.get("sequence_status"),
+            )
+            sequence = meta.get("sequence")
+            if is_sequence_value(sequence) and sequence != record.sequence:
+                try:
+                    save(replace(record, sequence=sequence))
+                except InstallationIdentityError as exc:
+                    raise InstallationIdentityError(
+                        kind=exc.kind, detail=exc.detail, heartbeat=result
+                    ) from exc
+            return result
 
     def reset_heartbeat(self, machine_id: UUID) -> MachineResource:
         """``POST /machines/{id}/actions/reset-heartbeat``, no body. Rewinds to ``NOT_STARTED``.
@@ -3261,29 +3332,19 @@ class ArtifactsClient:
     def download(self, artifact_id: UUID, *, ttl: int | None = None) -> bytes:
         """Presign, then fetch the bytes from storage **with no credentials attached**.
 
-        Two requests: ``get_download_url`` against the Tamga API (authenticated),
-        then a plain ``GET`` of the presigned URL. The second deliberately does
-        **not** go through ``_send_raw_response``, which would apply
-        ``config.default_auth`` — the presigned URL already carries its own
-        signature in the query string, and adding a licence key to a request
-        bound for a third-party storage host is exactly the leak the
-        ``redirect=false`` handling exists to prevent. It reuses the same
-        ``httpx.Client`` only for its connection pool and injected transport;
-        the client itself holds no default headers, so "send no auth" is
-        achieved by not adding any, not by stripping one.
+        The second request deliberately does **not** go through
+        ``_send_raw_response``, which would apply ``config.default_auth``: the
+        presigned URL carries its own signature, and adding a licence key to a
+        request bound for a third-party storage host is exactly the leak the
+        ``redirect=false`` handling exists to prevent. Redirects are not followed.
 
-        Redirects are not followed here either. A storage host answering ``3xx``
-        surfaces as ``ArtifactDownloadError`` rather than being chased, because
-        a chased redirect is the mechanism by which a credential would escape.
-
-        Buffers the whole artifact in memory. For anything large, call
-        ``get_download_url`` and stream the URL yourself — and verify the
-        artifact's ``checksum``, which this method does not.
+        The bytes are checked against the artifact's published size and
+        ``checksum`` when it has them; one without a checksum is returned as
+        received. The whole artifact is held in memory: for anything large use
+        ``download_to``, which streams and refuses an unverifiable artifact.
 
         Note:
-            The read timeout is ``TamgaConfig.timeout_seconds`` (45s by
-            default), which is sized for API calls, not for pulling an
-            installer over a slow link.
+            ``TamgaConfig.timeout_seconds`` bounds each read, not the download.
 
         Args:
             artifact_id: The artifact to download.
@@ -3294,6 +3355,8 @@ class ArtifactsClient:
 
         Raises:
             ValueError: If ``ttl`` is out of range.
+            tamga.errors.ArtifactIntegrityError: If the bytes do not match the
+                published size or checksum.
             tamga.errors.ArtifactDownloadError: If the artifact has no
                 ``redirect_url`` (it was never uploaded, so the server had
                 nothing to presign), or the storage host answered anything
@@ -3301,6 +3364,52 @@ class ArtifactsClient:
             tamga.errors.TamgaError: Any error from the presign call itself;
                 see ``get_download_url``.
         """
+        artifact, url = self._presigned(artifact_id, ttl)
+        buffer = io.BytesIO()
+        with self._storage_chunks(url) as chunks:
+            copy_verified(chunks, buffer, artifact)
+        return buffer.getvalue()
+
+    def download_to(
+        self,
+        artifact_id: UUID,
+        destination: str | os.PathLike[str] | BinaryIO,
+        *,
+        ttl: int | None = None,
+    ) -> ArtifactResource:
+        """Stream an artifact to a file or a binary stream, verifying size and checksum.
+
+        Success means both matched. A path receives the data through a temporary
+        file that is renamed into place only then, so a failure leaves nothing
+        behind and keeps an existing file. A stream is written as the bytes
+        arrive; on failure a seekable one is truncated back, and a non-seekable
+        one holds partial data the caller must discard. The check proves the
+        bytes match what the API published, not who published them.
+
+        Args:
+            artifact_id: The artifact to download.
+            destination: A file path (its directory must exist) or a writable
+                binary stream.
+            ttl: Presigned-URL lifetime in seconds, ``[60, 604800]``.
+
+        Returns:
+            The artifact resource.
+
+        Raises:
+            tamga.errors.ArtifactIntegrityError: On a mismatch, or when the
+                artifact has no usable checksum (nothing is downloaded then).
+            tamga.errors.ArtifactDownloadError: As ``download``.
+        """
+        artifact, url = self._presigned(artifact_id, ttl)
+        expected_digest(artifact)
+        with self._storage_chunks(url) as chunks:
+            if isinstance(destination, (str, os.PathLike)):
+                write_file_verified(chunks, destination, artifact)
+            else:
+                write_stream_verified(chunks, destination, artifact)
+        return artifact
+
+    def _presigned(self, artifact_id: UUID, ttl: int | None) -> tuple[ArtifactResource, str]:
         artifact = self.get_download_url(artifact_id, ttl=ttl)
         url = artifact.redirect_url
         if not url:
@@ -3314,21 +3423,32 @@ class ArtifactsClient:
                 ),
                 pointer=None,
             )
-        # No `headers=` and no `apply_auth`: nothing bound for the storage host
-        # may carry the caller's credential.
-        response = _send(self._http, self._config, "GET", url)
-        if response.status_code < 200 or response.status_code >= 300:
-            raise ArtifactDownloadError(
-                status=response.status_code,
-                code="ARTIFACT_DOWNLOAD_FAILED",
-                detail=(
-                    f"Storage host answered {response.status_code} for the presigned "
-                    "URL. A presigned URL is short-lived; presign again rather than "
-                    "retrying the same URL."
-                ),
-                pointer=None,
-            )
-        return response.content
+        return artifact, url
+
+    @contextlib.contextmanager
+    def _storage_chunks(self, url: str) -> Iterator[Iterator[bytes]]:
+        """The body of a credential-free ``GET`` of ``url``, with transport errors scrubbed."""
+        failure: httpx.HTTPError
+        try:
+            # No `headers=` and no `apply_auth`: nothing bound for the storage host
+            # may carry the caller's credential.
+            with self._http.stream("GET", url) as response:
+                if response.status_code < 200 or response.status_code >= 300:
+                    raise ArtifactDownloadError(
+                        status=response.status_code,
+                        code="ARTIFACT_DOWNLOAD_FAILED",
+                        detail=(
+                            f"Storage host answered {response.status_code} for the presigned "
+                            "URL. A presigned URL is short-lived; presign again rather than "
+                            "retrying the same URL."
+                        ),
+                        pointer=None,
+                    )
+                yield response.iter_bytes()
+            return
+        except httpx.HTTPError as exc:
+            failure = _scrub_transport_error(exc, _credential_strings(self._config, {}, {}))
+        raise failure
 
 
 def _clamped_heartbeat_interval(interval: timedelta, default: timedelta) -> timedelta:
@@ -3410,12 +3530,22 @@ class HeartbeatScheduler:
             non-positive value is replaced by that same default and a
             positive sub-second one is raised to ``MIN_HEARTBEAT_INTERVAL``
             — see ``__post_init__``.
+        identity: When given, every ping carries the heartbeat sequence
+            (``ping_heartbeat_with_sequence``); without it pings have no body.
+        on_sequence_status: Called with the ``sequence_status`` and machine when
+            the status is not ``OK`` (``ENROLLED`` included).
+        on_sequence_error: Called when the identity cannot be read or saved, and
+            the loop goes on. Without it that error propagates like any other
+            ping failure.
     """
 
     machines: MachinesClient
     machine_id: UUID
     interval: timedelta = field(default=MACHINE_HEARTBEAT_RECOMMENDED_INTERVAL)
     _stop: bool = field(default=False, repr=False, compare=False)
+    identity: InstallationIdentity | None = None
+    on_sequence_status: Callable[[str, MachineResource], None] | None = None
+    on_sequence_error: Callable[[InstallationIdentityError], None] | None = None
 
     def __post_init__(self) -> None:
         """Hold ``interval`` at or above ``MIN_HEARTBEAT_INTERVAL``.
@@ -3466,6 +3596,10 @@ class HeartbeatScheduler:
         machines: MachinesClient,
         machine_id: UUID,
         policy: PolicyResource,
+        *,
+        identity: InstallationIdentity | None = None,
+        on_sequence_status: Callable[[str, MachineResource], None] | None = None,
+        on_sequence_error: Callable[[InstallationIdentityError], None] | None = None,
     ) -> HeartbeatScheduler:
         """Build a scheduler whose interval is sized from the license's actual policy.
 
@@ -3490,6 +3624,9 @@ class HeartbeatScheduler:
             machine_id: The machine to ping.
             policy: The policy governing that machine's license, from
                 ``TamgaClient.licenses.get_policy``.
+            identity: Carry the heartbeat sequence (see ``HeartbeatScheduler``).
+            on_sequence_status: As on ``HeartbeatScheduler``.
+            on_sequence_error: As on ``HeartbeatScheduler``.
 
         Returns:
             A scheduler whose ``interval`` is
@@ -3499,6 +3636,9 @@ class HeartbeatScheduler:
             machines=machines,
             machine_id=machine_id,
             interval=heartbeat_interval_for_policy(policy),
+            identity=identity,
+            on_sequence_status=on_sequence_status,
+            on_sequence_error=on_sequence_error,
         )
 
     def stop(self) -> None:
@@ -3531,8 +3671,26 @@ class HeartbeatScheduler:
         ``MachinesClient.activate_machine``. That is the only terminal signal.
         """
         while not self._stop:
-            self.machines.ping_heartbeat(self.machine_id)
+            if self.identity is None:
+                self.machines.ping_heartbeat(self.machine_id)
+            else:
+                self._ping_with_sequence(self.identity)
             time.sleep(self.interval.total_seconds())
+
+    def _ping_with_sequence(self, identity: InstallationIdentity) -> None:
+        try:
+            answer = self.machines.ping_heartbeat_with_sequence(self.machine_id, identity)
+        except InstallationIdentityError as exc:
+            # Without a handler it propagates, like every other ping failure.
+            if self.on_sequence_error is None:
+                raise
+            self.on_sequence_error(exc)
+            if exc.heartbeat is None:
+                return
+            answer = exc.heartbeat
+        status = answer.sequence_status
+        if status is not None and status != "OK" and self.on_sequence_status is not None:
+            self.on_sequence_status(status, answer.machine)
 
 
 @dataclass
@@ -3695,6 +3853,8 @@ class TamgaClient:
                 ``httpx.Client`` internals. ``None`` (default) uses real
                 network I/O via ``httpx``'s default transport.
         """
+        if config.environment is not None and not config.environment.strip():
+            raise ValueError("TamgaConfig.environment must be a non-empty environment id or code")
         self.config = config
         base_url = build_base_url(config.host, config.account_id)
         self._http = httpx.Client(

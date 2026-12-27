@@ -213,6 +213,40 @@ class ArtifactDownloadError(TamgaError):
     """
 
 
+class ArtifactIntegrityError(ArtifactDownloadError):
+    """A downloaded artifact does not match what the server published for it.
+
+    Nothing is left behind for a file destination. ``status`` is ``0``: the
+    refusal is the SDK's own, not a server response.
+
+    Attributes:
+        kind: ``"checksum-mismatch"``, ``"size-mismatch"``,
+            ``"checksum-missing"`` or ``"checksum-unsupported"``.
+    """
+
+    def __init__(self, *, kind: str, detail: str) -> None:
+        """Build the error for one ``kind`` of failure."""
+        super().__init__(status=0, code="ARTIFACT_INTEGRITY_FAILED", detail=detail)
+        self.kind = kind
+
+
+class InstallationIdentityError(TamgaError):
+    """The installation identity could not be read or saved.
+
+    Attributes:
+        kind: ``"corrupt"`` (the stored blob is not one this SDK wrote; it is
+            never replaced silently) or ``"storage"`` (``load``/``store`` failed).
+        heartbeat: Set when the server answered a heartbeat but the new sequence
+            could not be saved: the ``HeartbeatSequence`` it answered with.
+    """
+
+    def __init__(self, *, kind: str, detail: str, heartbeat: Any = None) -> None:
+        """Build the error for one ``kind`` of failure."""
+        super().__init__(status=0, code=f"INSTALLATION_IDENTITY_{kind.upper()}", detail=detail)
+        self.kind = kind
+        self.heartbeat = heartbeat
+
+
 class BodyInvalidError(TamgaError):
     """422 ``BODY_INVALID`` — the server rejected the request body.
 
