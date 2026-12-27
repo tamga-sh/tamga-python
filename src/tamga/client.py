@@ -3701,12 +3701,14 @@ class HeartbeatScheduler:
             # Without a handler it propagates, like every other ping failure.
             if self.on_sequence_error is None:
                 raise
-            if exc.heartbeat is None:
-                # Nothing was sent: keep the machine alive while the caller hears why.
-                self.machines.ping_heartbeat(self.machine_id)
+            try:
                 self.on_sequence_error(exc)
+            finally:
+                # Nothing was sent: keep the machine alive.
+                if exc.heartbeat is None:
+                    self.machines.ping_heartbeat(self.machine_id)
+            if exc.heartbeat is None:
                 return
-            self.on_sequence_error(exc)
             answer = exc.heartbeat
         status = answer.sequence_status
         if status is not None and status != "OK" and self.on_sequence_status is not None:

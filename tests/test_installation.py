@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import stat
 import subprocess
@@ -22,6 +23,7 @@ from tamga import (
     InstallationIdentityError,
     TamgaClient,
     TamgaConfig,
+    TamgaError,
     installation_fingerprint,
 )
 from tamga.client import HeartbeatScheduler
@@ -404,3 +406,36 @@ def test_a_record_that_appears_during_creation_wins(
     monkeypatch.setattr(Path, "read_bytes", read_once_empty)
 
     assert InstallationIdentity.from_file(path).id() == theirs
+
+
+@pytest.mark.parametrize("code", [errno.EINVAL, errno.EPERM])
+def test_a_volume_without_hard_links_still_creates_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    def no_link(_source: str, _target: str) -> None:
+        raise OSError(code, "no hard links here")
+
+    monkeypatch.setattr("tamga.installation.os.link", no_link)
+    path = tmp_path / "identity"
+
+    first = InstallationIdentity.from_file(path).id()
+
+    assert InstallationIdentity.from_file(path).id() == first
+
+
+def test_the_identity_error_is_reported_even_if_the_fallback_ping_fails() -> None:
+    storage = MemoryStateBackend()
+    storage.store(b"junk")
+    errors: list[str] = []
+
+    with _client(lambda _r: httpx.Response(404, json={"errors": []})) as client:
+        scheduler = HeartbeatScheduler(
+            client.machines,
+            MACHINE,
+            identity=InstallationIdentity(storage),
+            on_sequence_error=lambda exc: errors.append(exc.kind),
+        )
+        with pytest.raises(TamgaError):
+            scheduler.run_forever()
+
+    assert errors == ["corrupt"]

@@ -6,6 +6,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import io
 import os
 import secrets
 import stat
@@ -67,10 +68,16 @@ class DownloadedBytes(bytes):
 
 
 def _write_all(sink: BinaryIO, chunk: bytes) -> None:
-    """A raw sink may write only part of what it is given."""
+    """A raw sink may write only part of what it is given.
+
+    ``None`` from anything but a raw stream is a writer that reports no count and
+    took everything; a raw stream means it would have blocked.
+    """
     view = memoryview(chunk)
     while view:
         written = sink.write(view)
+        if written is None and not isinstance(sink, io.RawIOBase):
+            return
         if written is None or written <= 0:
             raise OSError("the destination accepted no bytes")
         view = view[written:]

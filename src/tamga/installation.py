@@ -10,7 +10,6 @@ see that two copies are running.
 from __future__ import annotations
 
 import contextlib
-import errno
 import hashlib
 import json
 import os
@@ -40,8 +39,6 @@ _MAX_SEQUENCE_LENGTH = 128
 #: Longest wait for another process, which holds the lock across a heartbeat request.
 _LOCK_TIMEOUT_SECONDS = 120.0
 _LOCK_POLL_SECONDS = 0.05
-# Hard links are how a file is created only if absent; some volumes have none.
-_NO_HARD_LINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
 _UUID_V4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -174,16 +171,20 @@ class _FileStorage:
             os.replace(temp, self._path)
 
     def create(self, data: bytes) -> bool:
-        """Write the first record; ``False`` when one is already there, which is kept."""
+        """Write the first record; ``False`` when one is already there, which is kept.
+
+        A volume that cannot hard link (FAT, exFAT, some network shares) gets a
+        check and a rename instead: exclusive only against writers that take
+        the lock.
+        """
         with self._temporary(data) as temp:
             try:
                 os.link(temp, self._path)
             except FileExistsError:
                 return False
-            except OSError as exc:
-                if exc.errno not in _NO_HARD_LINKS:
-                    raise
-                # Under the lock, so no other SDK process is creating it meanwhile.
+            except OSError:
+                if os.path.lexists(self._path):
+                    return False
                 os.replace(temp, self._path)
         return True
 

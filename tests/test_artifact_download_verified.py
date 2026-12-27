@@ -199,3 +199,20 @@ def test_the_file_mode_is_kept_or_follows_the_umask(tmp_path: Path) -> None:
 
     assert stat.S_IMODE(existing.stat().st_mode) == 0o755
     assert (tmp_path / "new").stat().st_mode == reference.stat().st_mode
+
+
+def test_a_writer_that_returns_no_count_gets_every_byte() -> None:
+    class Writer:
+        def __init__(self) -> None:
+            self.data = bytearray()
+
+        def write(self, chunk: Any) -> None:
+            self.data += bytes(chunk)
+
+        def seekable(self) -> bool:
+            return False
+
+    sink = Writer()
+    with _client() as client:
+        client.artifacts.download_to(ARTIFACT, cast(BinaryIO, sink))
+    assert bytes(sink.data) == PAYLOAD
