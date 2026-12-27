@@ -49,7 +49,7 @@ src/tamga/
 │       └── namespace.py, metadata.py   # UUID namespace + hash; metadata.fingerprint (reserved key)
 ├── errors.py               # TamgaError hierarchy, JSON:API error envelope parsing
 ├── models/
-│   ├── validation.py     # ValidationCode (24 members), ValidationMeta, ValidationResult
+│   ├── validation.py     # ValidationCode (25 members), ValidationMeta, ValidationResult
 │   ├── license.py        # LicenseResource, LicenseScope, LicenseFileResource
 │   ├── machine.py        # MachineResource, ComponentResource, ProcessResource, HeartbeatStatus
 │   ├── policy.py         # PolicyResource + policy-derived enums, Entitlement

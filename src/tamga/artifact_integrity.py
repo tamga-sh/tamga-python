@@ -7,7 +7,8 @@ import binascii
 import contextlib
 import hashlib
 import os
-import tempfile
+import secrets
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 from typing import BinaryIO
@@ -53,16 +54,44 @@ def expected_digest(artifact: ArtifactResource) -> tuple[str, bytes]:
     return hasher().name, digest
 
 
-def copy_verified(chunks: Iterable[bytes], sink: BinaryIO, artifact: ArtifactResource) -> int:
+class DownloadedBytes(bytes):
+    """The bytes of an artifact, as ``ArtifactsClient.download`` returns them.
+
+    Attributes:
+        verified: ``True`` when the bytes matched a published checksum. ``False``
+            when the artifact publishes none, or one in an algorithm the SDK
+            cannot verify.
+    """
+
+    verified: bool
+
+
+def _write_all(sink: BinaryIO, chunk: bytes) -> None:
+    """A raw sink may write only part of what it is given."""
+    view = memoryview(chunk)
+    while view:
+        written = sink.write(view)
+        if written is None or written <= 0:
+            raise OSError("the destination accepted no bytes")
+        view = view[written:]
+
+
+def copy_verified(
+    chunks: Iterable[bytes],
+    sink: BinaryIO,
+    artifact: ArtifactResource,
+    *,
+    expected: tuple[str, bytes] | None = None,
+) -> int:
     """Write ``chunks`` to ``sink``, then check size and checksum. Returns the byte count.
 
-    A published checksum or size is enforced; an artifact with neither is copied
-    unverified, so callers that must not accept that check ``expected_digest`` first.
+    ``expected`` is what ``expected_digest`` returned; without it only a
+    published size is enforced.
 
     Raises:
-        tamga.errors.ArtifactIntegrityError: On a mismatch or an unusable checksum.
+        tamga.errors.ArtifactIntegrityError: On a mismatch.
+        OSError: If ``sink`` stops accepting bytes.
     """
-    expected = expected_digest(artifact) if artifact.checksum else None
     hasher = hashlib.new(expected[0]) if expected else None
     size = artifact.filesize
     received = 0
@@ -72,7 +101,7 @@ def copy_verified(chunks: Iterable[bytes], sink: BinaryIO, artifact: ArtifactRes
             raise _fail(artifact, "size-mismatch", f"should be {size} bytes, received more")
         if hasher is not None:
             hasher.update(chunk)
-        sink.write(chunk)
+        _write_all(sink, chunk)
     if size is not None and received != size:
         raise _fail(artifact, "size-mismatch", f"should be {size} bytes, received {received}")
     if expected is not None and hasher is not None and hasher.digest() != expected[1]:
@@ -83,12 +112,20 @@ def copy_verified(chunks: Iterable[bytes], sink: BinaryIO, artifact: ArtifactRes
 def write_file_verified(
     chunks: Iterable[bytes], path: str | os.PathLike[str], artifact: ArtifactResource
 ) -> int:
-    """``copy_verified`` into ``path``, which appears (or is replaced) only on success."""
+    """``copy_verified`` into ``path``, which appears (or is replaced) only on success.
+
+    A new file gets the umask's default mode; a replaced one keeps its mode.
+    """
+    expected = expected_digest(artifact)
     target = Path(path)
-    handle, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".part")
+    temp = target.parent / f".{target.name}.{secrets.token_hex(8)}.part"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    handle = os.open(temp, flags, 0o666)
     try:
         with os.fdopen(handle, "wb") as sink:
-            received = copy_verified(chunks, sink, artifact)
+            with contextlib.suppress(FileNotFoundError):
+                os.chmod(temp, stat.S_IMODE(os.stat(target).st_mode))
+            received = copy_verified(chunks, sink, artifact, expected=expected)
             sink.flush()
             os.fsync(sink.fileno())
         os.replace(temp, target)
@@ -103,9 +140,10 @@ def write_stream_verified(
     chunks: Iterable[bytes], sink: BinaryIO, artifact: ArtifactResource
 ) -> int:
     """``copy_verified`` into a caller's stream; a seekable one is truncated back on failure."""
+    expected = expected_digest(artifact)
     start = sink.tell() if sink.seekable() else None
     try:
-        return copy_verified(chunks, sink, artifact)
+        return copy_verified(chunks, sink, artifact, expected=expected)
     except BaseException:
         if start is not None:
             sink.seek(start)

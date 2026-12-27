@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import stat
+import subprocess
+import sys
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -94,7 +98,7 @@ def test_identity_is_created_once_and_persisted(tmp_path: Path) -> None:
     assert InstallationIdentity.from_file(path).id() == first
     assert InstallationIdentity.from_file(path).fingerprint() == installation_fingerprint(first)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert [p.name for p in tmp_path.iterdir()] == ["identity.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["identity.json", "identity.json.lock"]
 
 
 @pytest.mark.parametrize(
@@ -269,7 +273,7 @@ def test_scheduler_keeps_going_when_the_identity_is_unreadable(
         _run(scheduler, monkeypatch, 2)
 
     assert errors == ["corrupt", "corrupt"]
-    assert server.bodies == []
+    assert server.bodies == [b"", b""]
 
 
 def test_scheduler_without_a_handler_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,3 +331,76 @@ def test_environment_header_is_sent_on_api_requests_only() -> None:
 def test_a_blank_environment_is_refused() -> None:
     with pytest.raises(ValueError, match="environment"):
         _client(lambda _r: _machine(), environment="  ")
+
+
+def test_identities_on_one_file_create_one_id(tmp_path: Path) -> None:
+    path = tmp_path / "identity"
+    with ThreadPoolExecutor(8) as pool:
+        ids = set(pool.map(lambda _i: InstallationIdentity.from_file(path).id(), range(8)))
+
+    assert len(ids) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["identity", "identity.lock"]
+
+
+def test_holders_of_one_file_never_present_the_same_value(tmp_path: Path) -> None:
+    sent: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(_sent(request.content)["sequence"])
+        time.sleep(0.02)
+        return _machine({"sequence": f"s{len(sent)}", "sequence_status": "OK"})
+
+    def ping(_index: int) -> None:
+        identity = InstallationIdentity.from_file(tmp_path / "identity")
+        client.machines.ping_heartbeat_with_sequence(MACHINE, identity)
+
+    with _client(handler) as client, ThreadPoolExecutor(3) as pool:
+        list(pool.map(ping, range(3)))
+
+    assert sent == [None, "s1", "s2"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses fcntl")
+def test_another_process_is_excluded_until_the_lock_is_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "identity"
+    InstallationIdentity.from_file(path).id()
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys; f=open(sys.argv[1],'r+'); fcntl.flock(f, fcntl.LOCK_EX); "
+            "print('held', flush=True); sys.stdin.read()",
+            f"{path}.lock",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    monkeypatch.setattr("tamga.installation._LOCK_TIMEOUT_SECONDS", 0.2)
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == b"held"
+        with pytest.raises(InstallationIdentityError, match="another process"):
+            InstallationIdentity.from_file(path).id()
+    finally:
+        holder.communicate(timeout=10)
+    assert InstallationIdentity.from_file(path).id()
+
+
+def test_a_record_that_appears_during_creation_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "identity"
+    theirs = InstallationIdentity.from_file(path).id()
+    real = Path.read_bytes
+    missed: list[bool] = []
+
+    def read_once_empty(self: Path) -> bytes:
+        if not missed:
+            missed.append(True)
+            raise FileNotFoundError
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_once_empty)
+
+    assert InstallationIdentity.from_file(path).id() == theirs

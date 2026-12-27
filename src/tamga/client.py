@@ -48,6 +48,7 @@ from uuid import UUID
 import httpx
 
 from tamga.artifact_integrity import (
+    DownloadedBytes,
     copy_verified,
     expected_digest,
     write_file_verified,
@@ -58,6 +59,7 @@ from tamga.errors import (
     ActivationRejected,
     ActivationRollbackFailed,
     ArtifactDownloadError,
+    ArtifactIntegrityError,
     FingerprintTakenError,
     InstallationIdentityError,
     MachineOverLimitError,
@@ -1631,7 +1633,8 @@ class MachinesClient:
         be refused with ``422 TRANSFER_LIMIT_EXCEEDED`` once the policy's
         ``max_transfers_per_year`` is used up. It is raised as a :class:`TamgaError` whose
         ``code`` is that string (never swallowed); a machine created less than 15 minutes ago
-        and never used is not charged.
+        and never used is not charged. A licence-key delete of a machine whose
+        ``clone_status`` is ``CONFIRMED`` is refused with ``409 CLONE_STATUS_LOCKED``.
         """
         _send_request(self._http, self._config, "DELETE", f"/machines/{machine_id}")
 
@@ -2327,7 +2330,10 @@ class MachinesClient:
         """``ping_heartbeat`` carrying the installation's heartbeat sequence.
 
         Sends the value stored in ``identity`` and a per-process boot nonce, and
-        **saves the server's next value before returning**.
+        **saves the server's next value before returning**, holding the storage
+        lock from reading the value until then. The server detects a clone from
+        conflicting values presented by different boots, not from the boot
+        changing.
 
         Raises:
             tamga.errors.InstallationIdentityError: If the identity cannot be read
@@ -3329,7 +3335,7 @@ class ArtifactsClient:
             )
         return _parse_artifact_resource(parse_response(response).data)
 
-    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> bytes:
+    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> DownloadedBytes:
         """Presign, then fetch the bytes from storage **with no credentials attached**.
 
         The second request deliberately does **not** go through
@@ -3339,8 +3345,9 @@ class ArtifactsClient:
         ``redirect=false`` handling exists to prevent. Redirects are not followed.
 
         The bytes are checked against the artifact's published size and
-        ``checksum`` when it has them; one without a checksum is returned as
-        received. The whole artifact is held in memory: for anything large use
+        ``checksum``. With no checksum, or one in an algorithm the SDK cannot
+        verify, they are returned as received with ``verified`` set to
+        ``False``. The whole artifact is held in memory: for anything large use
         ``download_to``, which streams and refuses an unverifiable artifact.
 
         Note:
@@ -3351,7 +3358,7 @@ class ArtifactsClient:
             ttl: Presigned-URL lifetime in seconds, ``[60, 604800]``.
 
         Returns:
-            The artifact's raw bytes.
+            The artifact's raw bytes, a ``bytes`` subclass with ``verified``.
 
         Raises:
             ValueError: If ``ttl`` is out of range.
@@ -3365,10 +3372,19 @@ class ArtifactsClient:
                 see ``get_download_url``.
         """
         artifact, url = self._presigned(artifact_id, ttl)
+        expected = None
+        if artifact.checksum:
+            try:
+                expected = expected_digest(artifact)
+            except ArtifactIntegrityError as exc:
+                if exc.kind != "checksum-unsupported":
+                    raise
         buffer = io.BytesIO()
         with self._storage_chunks(url) as chunks:
-            copy_verified(chunks, buffer, artifact)
-        return buffer.getvalue()
+            copy_verified(chunks, buffer, artifact, expected=expected)
+        result = DownloadedBytes(buffer.getvalue())
+        result.verified = expected is not None
+        return result
 
     def download_to(
         self,
@@ -3535,8 +3551,9 @@ class HeartbeatScheduler:
         on_sequence_status: Called with the ``sequence_status`` and machine when
             the status is not ``OK`` (``ENROLLED`` included).
         on_sequence_error: Called when the identity cannot be read or saved, and
-            the loop goes on. Without it that error propagates like any other
-            ping failure.
+            the loop goes on; when it cannot be read, a heartbeat without the
+            sequence is sent instead. Without it that error propagates like any
+            other ping failure.
     """
 
     machines: MachinesClient
@@ -3684,9 +3701,12 @@ class HeartbeatScheduler:
             # Without a handler it propagates, like every other ping failure.
             if self.on_sequence_error is None:
                 raise
-            self.on_sequence_error(exc)
             if exc.heartbeat is None:
+                # Nothing was sent: keep the machine alive while the caller hears why.
+                self.machines.ping_heartbeat(self.machine_id)
+                self.on_sequence_error(exc)
                 return
+            self.on_sequence_error(exc)
             answer = exc.heartbeat
         status = answer.sequence_status
         if status is not None and status != "OK" and self.on_sequence_status is not None:

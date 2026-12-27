@@ -367,15 +367,25 @@ HeartbeatScheduler.for_policy(
 ```
 
 Instead of a file, pass `InstallationIdentity(storage)` anything with `load() -> bytes | None` and
-`store(data)` (optionally `lock()`), such as a database row. Do not share one record with an
+`store(data)` and `lock()`, such as a database row. Do not share one record with an
 `OfflineActivator`.
 
 - **Heartbeat sequence.** Each ping sends the stored value and a per-process random number, and
-  saves the server's next value before returning. A copy of the volume presents the same value
-  twice, which the server reports (`DUPLICATE`, `REGRESSED`, `machine.clone_status`) and may act on
-  according to the policy. Restoring a backup can look the same.
-- **Replicas.** Each replica with its own storage is its own machine and seat. Replicas must not
-  share one identity record unless they are one installation with a lock in the storage.
+  saves the server's next value before returning. If the identity cannot be read and
+  `on_sequence_error` is set, the scheduler sends a heartbeat without the sequence and reports the
+  error.
+- **Clone detection.** A new per-process number alone is not a clone signal. A clone is detected by
+  sequence conflicts: a value presented again, or an older one, by a process other than the one
+  that advanced it (`DUPLICATE`, `REGRESSED`). The first conflict marks the machine `SUSPECTED`,
+  sustained conflicts `CONFIRMED`; `SUSPECTED` clears by itself after the policy's grace period. A
+  restored backup can look like a copy. A licence-key delete of a `CONFIRMED` machine is refused
+  with `409 CLONE_STATUS_LOCKED`.
+- **Several processes and replicas.** Gunicorn or uwsgi workers, threads and a CLI beside a daemon
+  may share one identity, but only through shared storage with a working cross-process lock, held
+  from reading the value until the next one is saved. `from_file` does this with a lock file (local
+  file systems only); your own storage must implement `lock()` across processes, for example with a
+  database advisory lock. Replicas with separate storage are separate machines and seats. Copies of
+  one record that do not share a lock conflict.
 - **Stateless workloads** have nowhere to keep an identity, and every start would take a new seat.
   Use a lease instead: license the deployment once (a vendor-chosen fingerprint, or floating
   processes with `ProcessHeartbeatScheduler`, disposed on shutdown) rather than each container.
@@ -687,7 +697,7 @@ with TamgaClient(config) as client:
     # Or stream to a file, verified: it appears only if size and checksum match.
     client.artifacts.download_to(artifact.id, "app.bin")
 
-    # Or hold the bytes in memory (verified when the artifact publishes a size or checksum).
+    # Or hold the bytes in memory; `blob.verified` says whether a checksum was checked.
     blob = client.artifacts.download(artifact.id)
 ```
 
@@ -1275,7 +1285,8 @@ What it provides:
   `max_transfers_per_year` refuses it once the yearly limit is used up. The SDK has no dedicated
   class for the code, so it arrives as a `TamgaError` with `status == 422` and
   `code == "TRANSFER_LIMIT_EXCEEDED"`: branch on `code`, and never swallow it, because the seat is
-  still taken. A machine created less than 15 minutes ago that was never used (no validation, check-out or
+  still taken. A licence-key delete of a machine whose clone status is `CONFIRMED` is refused
+  with `409 CLONE_STATUS_LOCKED` the same way. A machine created less than 15 minutes ago that was never used (no validation, check-out or
   heartbeat) is not charged, so the SDK's own `activate_machine` rollback needs no handling here.
 - **`except TamgaError:` catches everything raised against the server.** That includes
   `MachineOverLimitError` from `activate_machine`, which reports a licence at its machine / core /
@@ -1390,12 +1401,13 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
   rate-limit signal this SDK reads (`src/tamga/transport.py::parse_retry_after`), and only its
   delta-seconds form is honored — the HTTP-date form is ignored rather than risking a date being
   misread as a duration.
-- **5 of the 23 `ValidationCode` members are declared but never emitted** (`BANNED`,
+- **5 of the 24 `ValidationCode` members are declared but never emitted** (`BANNED`,
   `COMPONENTS_SCOPE_MISMATCH`, `NOT_FOUND` — which comes back as a raw HTTP 404 — and the
   `CHECKSUM`/`VERSION` scope mismatches, whose scope keys are rejected outright rather than
   evaluated). `HEARTBEAT_NOT_STARTED` / `HEARTBEAT_DEAD` (fingerprint scope under
   `require_heartbeat`) and `TOO_MANY_USERS` are reachable since the API patch; none is an
-  over-limit code. Per-member reachability is documented in `src/tamga/models/validation.py`.
+  over-limit code. `CLONE_DETECTED` needs a fingerprint-scoped validation and
+  `clone_response = RESTRICT`. Per-member reachability is documented in `src/tamga/models/validation.py`.
 - **Six `LicenseScope` fields are enforced** — `product`, `policy`, `user`, `environment`,
   `entitlements`, and `fingerprint` — by `validate_by_id` and, as a top-level `scope` member, by
   `validate_by_key`. An older server drops `scope` on `validate-key` silently; the SDK therefore

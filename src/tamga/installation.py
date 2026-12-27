@@ -10,6 +10,7 @@ see that two copies are running.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import re
 import secrets
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -35,6 +37,11 @@ INSTALLATION_SCHEME = "tamga-install-v1"
 INSTALLATION_SOURCE = "installation-id"
 
 _MAX_SEQUENCE_LENGTH = 128
+#: Longest wait for another process, which holds the lock across a heartbeat request.
+_LOCK_TIMEOUT_SECONDS = 120.0
+_LOCK_POLL_SECONDS = 0.05
+# Hard links are how a file is created only if absent; some volumes have none.
+_NO_HARD_LINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
 _UUID_V4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -85,7 +92,12 @@ _boot: tuple[int, str] | None = None
 
 
 def process_boot_nonce() -> str:
-    """A random value per process, kept in memory only (a forked child gets its own)."""
+    """A random value per process, kept in memory only (a forked child gets its own).
+
+    A change of boot alone is not a clone signal: the server looks for sequence
+    conflicts, a repeated or older value presented by a boot other than the one
+    that advanced it.
+    """
     global _boot
     if _boot is None or _boot[0] != os.getpid():
         _boot = (os.getpid(), secrets.token_hex(16))
@@ -125,10 +137,31 @@ def _encode(record: InstallationRecord) -> bytes:
 
 
 class _FileStorage:
-    """One plain file, replaced atomically, mode 0600."""
+    """One plain file, replaced atomically, mode 0600, with a lock file beside it."""
 
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self._path = Path(path)
+
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Exclude other processes, as the offline state backend does.
+
+        The kernel drops the lock with a process that dies holding it.
+        """
+        # Imported here: the offline package imports the fingerprint helpers, which import this.
+        from tamga.offline.file_backend import _open_unfollowed, _try_lock
+
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
+        fd = _open_unfollowed(f"{self._path}.lock", flags)
+        try:
+            deadline = time.monotonic() + _LOCK_TIMEOUT_SECONDS
+            while not _try_lock(fd):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"{self._path}.lock is held by another process")
+                time.sleep(_LOCK_POLL_SECONDS)
+            yield
+        finally:
+            os.close(fd)
 
     def load(self) -> bytes | None:
         try:
@@ -137,27 +170,49 @@ class _FileStorage:
             return None
 
     def store(self, data: bytes) -> None:
+        with self._temporary(data) as temp:
+            os.replace(temp, self._path)
+
+    def create(self, data: bytes) -> bool:
+        """Write the first record; ``False`` when one is already there, which is kept."""
+        with self._temporary(data) as temp:
+            try:
+                os.link(temp, self._path)
+            except FileExistsError:
+                return False
+            except OSError as exc:
+                if exc.errno not in _NO_HARD_LINKS:
+                    raise
+                # Under the lock, so no other SDK process is creating it meanwhile.
+                os.replace(temp, self._path)
+        return True
+
+    @contextlib.contextmanager
+    def _temporary(self, data: bytes) -> Iterator[str]:
         handle, temp = tempfile.mkstemp(dir=self._path.parent, prefix=f".{self._path.name}.")
         try:
             with os.fdopen(handle, "wb") as sink:
                 sink.write(data)
                 sink.flush()
                 os.fsync(sink.fileno())
-            os.replace(temp, self._path)
-        except BaseException:
+            yield temp
+        finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(temp)
-            raise
 
 
 class InstallationIdentity:
     """The identity of one installation of the application.
 
     ``storage`` has the offline module's ``StateBackend`` shape (``load()``,
-    ``store(data)``, optionally ``lock()``), so a database row or a keychain
-    works. Keep it with the application's data, not in the image, and do not
-    share one record with an ``OfflineActivator``. Calls are serialised within
-    one object, and inside ``storage.lock()`` when the storage has one.
+    ``store(data)``, ``lock()``), so a database row or a keychain works. Keep it
+    with the application's data, not in the image, and do not share one record
+    with an ``OfflineActivator``. Calls are serialised within one object, and
+    inside ``storage.lock()`` when the storage has one; a sequenced heartbeat
+    holds it from reading the value until the next one is saved. Several
+    processes (gunicorn workers, a CLI beside a daemon) may share one identity
+    only through storage with a working cross-process ``lock()``, as
+    ``from_file`` has; ``lock()`` is optional only for single-process storage.
 
     A stored blob the SDK cannot read is never replaced: a new identity is a new
     machine (a new seat) to the server.
@@ -196,20 +251,58 @@ class InstallationIdentity:
             tamga.errors.InstallationIdentityError: If the storage fails or the
                 stored blob is unreadable.
         """
-        storage_lock = getattr(self._storage, "lock", None)
-        with self._lock, storage_lock() if storage_lock else contextlib.nullcontext():
-            try:
-                data = self._storage.load()
-            except Exception as exc:
-                raise InstallationIdentityError(
-                    kind="storage", detail=f"could not load the installation identity: {exc}"
-                ) from exc
-            if data is None:
-                record = InstallationRecord(str(uuid.uuid4()), None)
-                self._save(record)
-            else:
-                record = _decode(data)
+        with self._lock, self._storage_lock():
+            data = self._load()
+            record = self._create() if data is None else _decode(data)
             yield record, self._save
+
+    @contextlib.contextmanager
+    def _storage_lock(self) -> Iterator[None]:
+        lock = getattr(self._storage, "lock", None)
+        if lock is None:
+            yield
+            return
+        entered = False
+        try:
+            with lock():
+                entered = True
+                yield
+        except InstallationIdentityError:
+            raise
+        except Exception as exc:
+            if entered:
+                raise
+            raise InstallationIdentityError(
+                kind="storage", detail=f"could not lock the installation identity: {exc}"
+            ) from exc
+
+    def _load(self) -> bytes | None:
+        try:
+            return self._storage.load()
+        except Exception as exc:
+            raise InstallationIdentityError(
+                kind="storage", detail=f"could not load the installation identity: {exc}"
+            ) from exc
+
+    def _create(self) -> InstallationRecord:
+        record = InstallationRecord(str(uuid.uuid4()), None)
+        if not isinstance(self._storage, _FileStorage):
+            self._save(record)
+            return record
+        try:
+            created = self._storage.create(_encode(record))
+        except OSError as exc:
+            raise InstallationIdentityError(
+                kind="storage", detail=f"could not save the installation identity: {exc}"
+            ) from exc
+        if created:
+            return record
+        theirs = self._load()
+        if theirs is None:
+            raise InstallationIdentityError(
+                kind="storage", detail="the installation identity vanished"
+            )
+        return _decode(theirs)
 
     def _save(self, record: InstallationRecord) -> None:
         try:

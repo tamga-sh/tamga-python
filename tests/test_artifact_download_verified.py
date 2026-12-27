@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import stat
+import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, cast
 from uuid import UUID
 
 import httpx
@@ -133,9 +135,12 @@ def test_a_seekable_stream_is_truncated_back_on_failure() -> None:
 
 def test_download_verifies_and_allows_an_unpublished_checksum() -> None:
     with _client() as client:
-        assert client.artifacts.download(ARTIFACT) == PAYLOAD
-    with _client(None, None) as client:
-        assert client.artifacts.download(ARTIFACT) == PAYLOAD
+        verified = client.artifacts.download(ARTIFACT)
+    assert verified == PAYLOAD and verified.verified
+    for checksum in (None, "d41d8cd98f00b204e9800998ecf8427e"):
+        with _client(checksum) as client:
+            unverified = client.artifacts.download(ARTIFACT)
+        assert unverified == PAYLOAD and not unverified.verified
     with _client("0" * 64) as client, pytest.raises(ArtifactIntegrityError):
         client.artifacts.download(ARTIFACT)
 
@@ -147,3 +152,50 @@ def test_a_storage_refusal_writes_nothing(tmp_path: Path) -> None:
     ):
         client.artifacts.download_to(ARTIFACT, tmp_path / "a.bin")
     assert list(tmp_path.iterdir()) == []
+
+
+class ShortSink(io.RawIOBase):
+    """Accepts at most ``limit`` bytes per call, like an unbuffered file or pipe."""
+
+    def __init__(self, limit: int | None) -> None:
+        self.data = bytearray()
+        self.limit = limit
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, chunk: Any) -> int | None:
+        if self.limit is None:
+            return None
+        part = bytes(chunk[: self.limit])
+        self.data += part
+        return len(part)
+
+
+def test_a_short_writing_sink_receives_every_byte() -> None:
+    sink = ShortSink(1000)
+    with _client() as client:
+        client.artifacts.download_to(ARTIFACT, cast(BinaryIO, sink))
+    assert bytes(sink.data) == PAYLOAD
+
+
+@pytest.mark.parametrize("limit", [None, 0])
+def test_a_sink_that_accepts_nothing_fails(limit: int | None) -> None:
+    with _client() as client, pytest.raises(OSError, match="accepted no bytes"):
+        client.artifacts.download_to(ARTIFACT, cast(BinaryIO, ShortSink(limit)))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_the_file_mode_is_kept_or_follows_the_umask(tmp_path: Path) -> None:
+    existing = tmp_path / "tool"
+    existing.write_bytes(b"old")
+    existing.chmod(0o755)
+    reference = tmp_path / "reference"
+    reference.touch()
+
+    with _client() as client:
+        client.artifacts.download_to(ARTIFACT, existing)
+        client.artifacts.download_to(ARTIFACT, tmp_path / "new")
+
+    assert stat.S_IMODE(existing.stat().st_mode) == 0o755
+    assert (tmp_path / "new").stat().st_mode == reference.stat().st_mode
