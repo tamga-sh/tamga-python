@@ -590,9 +590,11 @@ wrong — these replace it.
   spelling is pinned by `tests/fixtures/signing_keys/list_response.json`, whose keys were derived
   from the Rust struct rather than from this SDK's field names. `retired` is **absent, not null**,
   while a key is active (`skip_serializing_if`).
-- **`Tamga-Environment` header is not implemented** (gap #7). Don't add it to `transport.py`'s
-  request headers even though it's documented as a planned EE feature — no server code path reads
-  it yet.
+- **`Tamga-Environment` is sent from `TamgaConfig.environment`** on API requests only, never to
+  `/v1/health` or a presigned storage URL (environments are EE; CE answers `402 EE_REQUIRED`).
+- **The installation identity is never silently recreated.** An unreadable stored blob raises; a
+  new identity is a new seat. The next heartbeat sequence is saved before the ping returns, and the
+  boot nonce is never persisted (`src/tamga/installation.py`).
 - **The heartbeat window comes from the policy, and the SDK now reads it.** It is
   `policy.heartbeat_duration`, falling back to 600s only when that column is unset — not a fixed
   constant. `HeartbeatScheduler`'s default ~200s interval is sized against the *fallback*; use

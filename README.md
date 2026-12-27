@@ -344,6 +344,47 @@ with TamgaClient(config) as client:
         scheduler.run_forever()
 ```
 
+## Licensing in containers
+
+A container has no stable hardware to fingerprint. Give each installation its own identity and keep
+it on a volume that outlives the container (not in the image):
+
+```python
+from tamga import InstallationIdentity
+from tamga.client import HeartbeatScheduler
+
+identity = InstallationIdentity.from_file("/var/lib/myapp/installation.json")
+machine = client.machines.activate_machine(license_id, identity.fingerprint())
+
+HeartbeatScheduler.for_policy(
+    client.machines,
+    machine.id,
+    policy,
+    identity=identity,
+    on_sequence_status=lambda status, m: log.warning("heartbeat sequence %s", status),
+    on_sequence_error=lambda error: log.error("identity not persisted: %s", error),
+).run_forever()
+```
+
+Instead of a file, pass `InstallationIdentity(storage)` anything with `load() -> bytes | None` and
+`store(data)` (optionally `lock()`), such as a database row. Do not share one record with an
+`OfflineActivator`.
+
+- **Heartbeat sequence.** Each ping sends the stored value and a per-process random number, and
+  saves the server's next value before returning. A copy of the volume presents the same value
+  twice, which the server reports (`DUPLICATE`, `REGRESSED`, `machine.clone_status`) and may act on
+  according to the policy. Restoring a backup can look the same.
+- **Replicas.** Each replica with its own storage is its own machine and seat. Replicas must not
+  share one identity record unless they are one installation with a lock in the storage.
+- **Stateless workloads** have nowhere to keep an identity, and every start would take a new seat.
+  Use a lease instead: license the deployment once (a vendor-chosen fingerprint, or floating
+  processes with `ProcessHeartbeatScheduler`, disposed on shutdown) rather than each container.
+- **Environments** (EE): `TamgaConfig(environment="staging")` sends `Tamga-Environment`.
+
+The live integration tests (`tests/test_live.py`) need a running server. They run only when
+`TAMGA_TEST_URL`, `TAMGA_TEST_ACCOUNT` and `TAMGA_TEST_LICENSE_KEY` are set, and take a seat for the
+duration of the run (deleting a used machine with a licence key counts as a seat transfer).
+
 ## Machine fingerprints
 
 A machine is registered under one opaque string, its fingerprint. The server stores it as
@@ -643,13 +684,19 @@ with TamgaClient(config) as client:
     presigned = client.artifacts.get_download_url(artifact.id, ttl=900)
     print(presigned.redirect_url)
 
-    # Or let the SDK do both steps and hand you the bytes.
+    # Or stream to a file, verified: it appears only if size and checksum match.
+    client.artifacts.download_to(artifact.id, "app.bin")
+
+    # Or hold the bytes in memory (verified when the artifact publishes a size or checksum).
     blob = client.artifacts.download(artifact.id)
 ```
 
-Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them; `checksum` is a
-lowercase-hex SHA-256 the server computes at upload time, and verifying the download against it is
-the caller's job.
+Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them. `checksum` is a SHA-256,
+SHA-384 or SHA-512 (hex or base64). `download_to` accepts a path or a binary stream and raises
+`ArtifactIntegrityError` on a size or checksum mismatch, and also when the artifact has no usable
+checksum. A path keeps its previous content on failure; a non-seekable stream holds partial data
+that you must discard. The check proves the bytes match what the API published, not who published
+them.
 
 **Why `download` makes two requests, and why that matters.** The server's download route answers
 `303 See Other` pointing at a short-lived presigned URL on a *different host*. An HTTP client that
@@ -1246,8 +1293,6 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
 
 - **Sync only.** `TamgaClient` wraps `httpx.Client`; there is no async client yet.
 - **No session-cookie transport.** Browser/portal only, out of scope here.
-- **No `Tamga-Environment` header.** No server code path reads it yet, so the SDK does not send
-  it.
 - **`204` from the upgrade check has two meanings, and no client can tell them apart.**
   `releases.check_for_upgrade` returns `None` both when nothing newer exists *and* when something
   newer exists that this license is not entitled to. That is deliberate server-side — a denial
