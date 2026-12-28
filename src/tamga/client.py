@@ -428,6 +428,10 @@ def _parse_release_resource(data: dict[str, Any]) -> ReleaseResource:
     )
 
 
+def _parse_optional_uuid(value: object) -> UUID | None:
+    return UUID(str(value)) if value else None
+
+
 def _parse_artifact_resource(data: dict[str, Any]) -> ArtifactResource:
     """Parse a JSON:API ``artifacts`` resource.
 
@@ -466,6 +470,7 @@ def _parse_artifact_resource(data: dict[str, Any]) -> ArtifactResource:
         attrs = {}
     return ArtifactResource(
         id=UUID(str(data["id"])),
+        release_id=_parse_optional_uuid(attrs.get("releaseId")),
         filename=attrs.get("filename", ""),
         status=attrs.get("status", ""),
         filetype=attrs.get("filetype"),
@@ -3083,6 +3088,67 @@ class ReleasesClient:
     _http: httpx.Client
     _config: TamgaConfig
 
+    def list(
+        self,
+        *,
+        page_number: int = 1,
+        page_size: int | None = None,
+        product_id: UUID | None = None,
+        channel: str | None = None,
+        status: str | None = None,
+    ) -> OffsetPage[ReleaseResource]:
+        """``GET /releases`` — **offset**-paginated, filtered.
+
+        A licence sees only the releases it may reach (published, admitted by
+        the product's distribution strategy and by its own entitlements), and
+        ``total`` counts only those.
+
+        Args:
+            page_number: 1-based page to fetch.
+            page_size: Rows per page, clamped server-side to 1..100. Defaults to
+                the maximum.
+            product_id: Restrict to one product, sent as ``filter[product]``.
+                Another product than a confined credential's own is ``404``.
+            channel: Restrict to one channel, sent as ``filter[channel]``.
+            status: Restrict to one status (``"DRAFT"``, ``"PUBLISHED"`` or
+                ``"YANKED"``), sent as ``filter[status]``.
+
+        Returns:
+            One page of releases plus the server's own page metadata.
+        """
+        params: dict[str, Any] = {
+            "page[number]": page_number,
+            "page[size]": page_size if page_size is not None else MAX_PAGE_SIZE,
+        }
+        if product_id is not None:
+            params["filter[product]"] = str(product_id)
+        if channel is not None:
+            params["filter[channel]"] = channel
+        if status is not None:
+            params["filter[status]"] = status
+        data, meta = _send_request_with_meta(
+            self._http, self._config, "GET", "/releases", params=params
+        )
+        number, size, total, total_pages = _parse_page_meta(meta)
+        return OffsetPage(
+            items=[_parse_release_resource(d) for d in (data or [])],
+            page_number=number,
+            page_size=size,
+            total=total,
+            total_pages=total_pages,
+        )
+
+    def get(self, release_id: UUID) -> ReleaseResource:
+        """``GET /releases/{release_id}`` — one release.
+
+        Raises:
+            tamga.errors.NotFoundError: If there is no such release, or this
+                credential may not learn that there is.
+            tamga.errors.ForbiddenError: If the release gate refuses the licence.
+        """
+        data = _send_request(self._http, self._config, "GET", f"/releases/{release_id}")
+        return _parse_release_resource(data)
+
     def check_for_upgrade(
         self,
         *,
@@ -3092,6 +3158,7 @@ class ReleasesClient:
         version: str,
         channel: str | None = None,
         constraint: str | None = None,
+        package: str | None = None,
     ) -> ReleaseResource | None:
         """``GET /releases/actions/upgrade`` — the auto-updater's "is there a newer build?".
 
@@ -3130,7 +3197,18 @@ class ReleasesClient:
             version: The caller's **current** version, which the server compares
                 against. Required.
             channel: Optional release channel to restrict to.
-            constraint: Optional version constraint to restrict to.
+            constraint: Semver requirement the offered release must satisfy, e.g.
+                ``">=1.0.0"``. **With none, the server offers patch releases
+                only** (``~x.y.z`` of ``version``), so a newer minor release is
+                never offered.
+            package: Package key. With ``filetype="oci"``, restricts the offer
+                to releases that carry an image of that package.
+
+        With ``filetype="oci"`` and ``platform`` as ``os[/arch[/variant]]``
+        (``"linux/amd64"``) releases that bind a container image are offered; a
+        part left out matches any.
+
+        ``version`` is plain semver: a ``v`` prefix is ``422 INVALID_VERSION``.
 
         Returns:
             The release to upgrade to, or ``None`` when nothing is available to
@@ -3154,6 +3232,8 @@ class ReleasesClient:
             params["channel"] = channel
         if constraint is not None:
             params["constraint"] = constraint
+        if package is not None:
+            params["package"] = package
 
         data = _send_request(
             self._http,
@@ -3189,8 +3269,8 @@ class ArtifactsClient:
     a licence key pull a ``CLOSED`` release's bytes by asking for the payload
     instead of the release.
 
-    Note the asymmetry: ``list`` and ``get`` check the permission only, so an
-    artifact's *metadata* is readable for a release whose *bytes* are not.
+    ``list`` and ``get`` run the same release gate, and a licence does not see
+    an artifact that has no finished upload.
     """
 
     _http: httpx.Client
@@ -3243,9 +3323,7 @@ class ArtifactsClient:
         """``GET /artifacts/{artifact_id}`` — one artifact's metadata.
 
         ``redirect_url`` is **absent** on this response; only the download
-        action populates it. Reading metadata needs ``artifact.read`` alone and
-        does not go through the owning release's read gate, so this can succeed
-        for an artifact whose bytes ``get_download_url`` would refuse.
+        action populates it. The owning release's read gate applies.
 
         Args:
             artifact_id: The artifact to read.
@@ -3286,7 +3364,8 @@ class ArtifactsClient:
         Args:
             artifact_id: The artifact to presign.
             ttl: Lifetime of the presigned URL in **seconds**, within
-                ``[60, 604800]`` (1 minute to 1 week). Omitted means the
+                ``[60, 604800]`` (1 minute to 1 week). A licence key's URL lives
+                at most 300 seconds whatever is asked. Omitted means the
                 server's own default of 300s — which is short, so presign
                 near the point of use rather than in advance.
 
@@ -3304,6 +3383,9 @@ class ArtifactsClient:
                 so do not report this to a user as a permissions problem.
             tamga.errors.NotFoundError: If the artifact, or the release owning
                 it, does not exist in the account.
+            tamga.errors.UnknownTamgaError: ``409 ARTIFACT_NOT_READY`` when a
+                vendor asks for an artifact with no finished upload (other
+                callers get ``404``).
             tamga.errors.StorageUnavailableError: If the server has no
                 object-storage backend configured.
         """
