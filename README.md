@@ -666,9 +666,10 @@ code — metering is now per-entitlement rather than one license-wide count.
 with TamgaClient(config) as client:
     release = client.releases.check_for_upgrade(
         product_id=product_id,
-        platform="darwin-arm64",
+        platform="darwin",
         filetype="dmg",
-        version=__version__,
+        version=__version__,  # plain semver: a "v" prefix is 422 INVALID_VERSION
+        constraint=">=1.0.0",  # without it only patch releases are offered
     )
 
 if release is None:
@@ -680,6 +681,28 @@ else:
     print("Update available:", release.version)
 ```
 
+With no `constraint` the server offers **patch releases only** (`~x.y.z` of the version you send);
+pass one, such as `">=1.0.0"`, to be offered minor and major releases. `None` means nothing newer
+is available to you.
+
+A container image release is offered with `filetype="oci"`; `platform` is `os[/arch[/variant]]`,
+and `package` (the package key) narrows the offer to that package:
+
+```python
+release = client.releases.check_for_upgrade(
+    product_id=product_id,
+    platform="linux/amd64",
+    filetype="oci",
+    package="api",
+    version="1.2.0",
+    constraint=">=1.0.0",
+)
+```
+
+`client.releases.list(product_id=..., channel=..., status=..., page_number=..., page_size=...)`
+returns one page of the releases this credential may reach, and `client.releases.get(release_id)`
+one of them.
+
 ## Downloading a release's artifacts
 
 Once `check_for_upgrade` names a release, `client.artifacts` fetches what it ships.
@@ -687,24 +710,29 @@ Once `check_for_upgrade` names a release, `client.artifacts` fetches what it shi
 ```python
 with TamgaClient(config) as client:
     page = client.artifacts.list(release.id)
-    for artifact in page.items:
-        print(artifact.filename, artifact.filesize, artifact.status)
+    # Choose by platform, arch and status; never take "the first one".
+    artifact = next(
+        a
+        for a in page.items
+        if a.platform == "darwin" and a.arch == "arm64" and a.status == "UPLOADED"
+    )
 
     # Presign, then fetch the bytes yourself — best for anything large.
-    presigned = client.artifacts.get_download_url(artifact.id, ttl=900)
+    presigned = client.artifacts.get_download_url(artifact.id, ttl=300)
     print(presigned.redirect_url)
 
     # Or stream to a file, verified: it appears only if size and checksum match.
     client.artifacts.download_to(artifact.id, "app.bin")
 
-    # Or hold the bytes in memory; `blob.verified` says whether a checksum was checked.
+    # Or hold the verified bytes in memory.
     blob = client.artifacts.download(artifact.id)
 ```
 
 Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them. `checksum` is a SHA-256,
-SHA-384 or SHA-512 (hex or base64). `download_to` accepts a path or a binary stream and raises
+SHA-384 or SHA-512 (hex or base64). `download` and `download_to` (a path or a binary stream) raise
 `ArtifactIntegrityError` on a size or checksum mismatch, and also when the artifact has no usable
-checksum. A path keeps its previous content on failure; a non-seekable stream holds partial data
+checksum. A download URL is valid for at most 300 seconds for licence-key and anonymous callers; vendor
+and product tokens may ask for up to a week. A path keeps its previous content on failure; a non-seekable stream holds partial data
 that you must discard. The check proves the bytes match what the API published, not who published
 them.
 

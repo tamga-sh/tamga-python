@@ -29,14 +29,8 @@ from uuid import UUID
 class ArtifactResource:
     """One artifact belonging to a release.
 
-    The server emits no JSON:API ``relationships`` object for this resource
-    and no ``release_id`` attribute — ``ArtifactAttributes`` simply does not
-    carry one, though the column exists. So an artifact read on its own cannot
-    be attributed back to its release from the response alone; the caller
-    already knows the release id if it reached the artifact through
-    ``ArtifactsClient.list``, and ``ArtifactsClient.get`` takes only the
-    artifact's own id. Same shape as ``MachineResource``, which likewise
-    carries no ``license_id``.
+    The server emits no JSON:API ``relationships`` object for this resource;
+    ``release_id`` is a plain attribute (``releaseId`` on the wire).
 
     Attributes:
         id: Resource UUID.
@@ -48,11 +42,12 @@ class ArtifactResource:
             (``migrations/20240101000010_create_releases_and_artifacts.sql:114-115``)
             and defaulting to ``"WAITING"``. Kept as ``str`` rather than an
             enum, matching ``ReleaseResource.status``, which has the same shape
-            of constraint. Only ``"UPLOADED"`` means bytes exist: the status is
-            advanced by the multipart upload route and nothing else, so
-            presigning a ``"WAITING"`` artifact yields a URL to an object that
-            was never written.
-        filetype: File type/extension, e.g. ``"dmg"``. Spelled one word
+            of constraint. Only ``"UPLOADED"`` means bytes exist: a download
+            of anything else is ``409 ARTIFACT_NOT_READY``, and licences do not
+            see unfinished artifacts at all.
+        release_id: The owning release. ``None`` only if the server left it out.
+        filetype: The artifact's file type key (``bin``, ``tar.gz``, ``dmg``, …),
+            not a MIME type. Spelled one word
             server-side, matching the ``filetype`` query parameter on the
             upgrade check.
         filesize: Size in **bytes** — unlike a machine's ``memory``/``disk``,
@@ -80,6 +75,7 @@ class ArtifactResource:
     id: UUID
     filename: str
     status: str
+    release_id: UUID | None = None
     filetype: str | None = None
     filesize: int | None = None
     checksum: str | None = None

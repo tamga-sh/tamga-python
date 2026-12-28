@@ -133,16 +133,37 @@ def test_a_seekable_stream_is_truncated_back_on_failure() -> None:
     assert sink.getvalue() == b"prefix" + PAYLOAD
 
 
-def test_download_verifies_and_allows_an_unpublished_checksum() -> None:
+def test_download_returns_only_verified_bytes() -> None:
     with _client() as client:
-        verified = client.artifacts.download(ARTIFACT)
-    assert verified == PAYLOAD and verified.verified
-    for checksum in (None, "d41d8cd98f00b204e9800998ecf8427e"):
-        with _client(checksum) as client:
-            unverified = client.artifacts.download(ARTIFACT)
-        assert unverified == PAYLOAD and not unverified.verified
+        downloaded = client.artifacts.download(ARTIFACT)
+    assert downloaded == PAYLOAD and downloaded.verified
     with _client("0" * 64) as client, pytest.raises(ArtifactIntegrityError):
         client.artifacts.download(ARTIFACT)
+
+
+@pytest.mark.parametrize("checksum", [None, "", "d41d8cd98f00b204e9800998ecf8427e"])
+def test_download_refuses_an_unverifiable_artifact_before_fetching(checksum: str | None) -> None:
+    fetched: list[httpx.Request] = []
+
+    def storage(request: httpx.Request) -> httpx.Response:
+        fetched.append(request)
+        return httpx.Response(200, content=PAYLOAD)
+
+    with _client(checksum, storage=storage) as client, pytest.raises(ArtifactIntegrityError):
+        client.artifacts.download(ARTIFACT)
+    assert fetched == []
+
+
+def test_a_redirect_from_storage_is_an_error_and_is_not_followed() -> None:
+    fetched: list[str] = []
+
+    def storage(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://elsewhere.example/a.bin"})
+
+    with _client(storage=storage) as client, pytest.raises(ArtifactDownloadError, match="302"):
+        client.artifacts.download(ARTIFACT)
+    assert len(fetched) == 1
 
 
 def test_a_storage_refusal_writes_nothing(tmp_path: Path) -> None:

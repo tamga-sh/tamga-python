@@ -672,6 +672,7 @@ def test_the_presigned_download_url_query_is_not_leaked_by_a_transport_error() -
                         "platform": "linux",
                         "arch": "x86",
                         "status": "UPLOADED",
+                        "checksum": "0" * 64,
                         "redirectUrl": presigned,
                         "created": "2026-01-01T00:00:00Z",
                         "updated": "2026-01-01T00:00:00Z",

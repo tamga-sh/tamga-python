@@ -59,9 +59,8 @@ class DownloadedBytes(bytes):
     """The bytes of an artifact, as ``ArtifactsClient.download`` returns them.
 
     Attributes:
-        verified: ``True`` when the bytes matched a published checksum. ``False``
-            when the artifact publishes none, or one in an algorithm the SDK
-            cannot verify.
+        verified: Whether the bytes matched a published checksum. ``download``
+            refuses an artifact it cannot verify, so it always returns ``True``.
     """
 
     verified: bool
