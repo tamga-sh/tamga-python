@@ -18,11 +18,13 @@ are refused.
 
 from __future__ import annotations
 
+from tamga.artifact_integrity import DownloadedBytes
 from tamga.client import TamgaClient, TamgaConfig
 from tamga.errors import (
     ActivationRejected,
     ActivationRollbackFailed,
     ArtifactDownloadError,
+    ArtifactIntegrityError,
     BodyInvalidError,
     CheckInNotRequiredError,
     CoreLimitExceededError,
@@ -31,6 +33,7 @@ from tamga.errors import (
     EncryptionRequiredError,
     FingerprintTakenError,
     ForbiddenError,
+    InstallationIdentityError,
     InternalServerError,
     KeyTakenError,
     LicenseExpiredError,
@@ -61,6 +64,12 @@ from tamga.fingerprint import (
     canonical_form,
     machine_fingerprint,
 )
+from tamga.installation import (
+    HeartbeatSequence,
+    InstallationFingerprint,
+    InstallationIdentity,
+    installation_fingerprint,
+)
 
 # Kept in sync by release-please via the `generic` updater and the annotation below.
 # The `python` updater was configured here previously and silently never fired, so this
@@ -71,6 +80,8 @@ __all__ = [
     "ActivationRejected",
     "ActivationRollbackFailed",
     "ArtifactDownloadError",
+    "ArtifactIntegrityError",
+    "DownloadedBytes",
     "BodyInvalidError",
     "CheckInNotRequiredError",
     "CoreLimitExceededError",
@@ -80,6 +91,10 @@ __all__ = [
     "FingerprintComponentError",
     "FingerprintTakenError",
     "ForbiddenError",
+    "HeartbeatSequence",
+    "InstallationFingerprint",
+    "InstallationIdentity",
+    "InstallationIdentityError",
     "InternalServerError",
     "KeyTakenError",
     "LicenseExpiredError",
@@ -108,5 +123,6 @@ __all__ = [
     "UnknownTamgaError",
     "__version__",
     "canonical_form",
+    "installation_fingerprint",
     "machine_fingerprint",
 ]

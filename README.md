@@ -344,6 +344,57 @@ with TamgaClient(config) as client:
         scheduler.run_forever()
 ```
 
+## Licensing in containers
+
+A container has no stable hardware to fingerprint. Give each installation its own identity and keep
+it on a volume that outlives the container (not in the image):
+
+```python
+from tamga import InstallationIdentity
+from tamga.client import HeartbeatScheduler
+
+identity = InstallationIdentity.from_file("/var/lib/myapp/installation.json")
+machine = client.machines.activate_machine(license_id, identity.fingerprint())
+
+HeartbeatScheduler.for_policy(
+    client.machines,
+    machine.id,
+    policy,
+    identity=identity,
+    on_sequence_status=lambda status, m: log.warning("heartbeat sequence %s", status),
+    on_sequence_error=lambda error: log.error("identity not persisted: %s", error),
+).run_forever()
+```
+
+Instead of a file, pass `InstallationIdentity(storage)` anything with `load() -> bytes | None` and
+`store(data)` and `lock()`, such as a database row. Do not share one record with an
+`OfflineActivator`.
+
+- **Heartbeat sequence.** Each ping sends the stored value and a per-process random number, and
+  saves the server's next value before returning. If the identity cannot be read and
+  `on_sequence_error` is set, the scheduler sends a heartbeat without the sequence and reports the
+  error.
+- **Clone detection.** A new per-process number alone is not a clone signal. A clone is detected by
+  sequence conflicts: a value presented again, or an older one, by a process other than the one
+  that advanced it (`DUPLICATE`, `REGRESSED`). The first conflict marks the machine `SUSPECTED`,
+  sustained conflicts `CONFIRMED`; `SUSPECTED` clears by itself after the policy's grace period. A
+  restored backup can look like a copy. A licence-key delete of a `CONFIRMED` machine is refused
+  with `409 CLONE_STATUS_LOCKED`.
+- **Several processes and replicas.** Gunicorn or uwsgi workers, threads and a CLI beside a daemon
+  may share one identity, but only through shared storage with a working cross-process lock, held
+  from reading the value until the next one is saved. `from_file` does this with a lock file (local
+  file systems only); your own storage must implement `lock()` across processes, for example with a
+  database advisory lock. Replicas with separate storage are separate machines and seats. Copies of
+  one record that do not share a lock conflict.
+- **Stateless workloads** have nowhere to keep an identity, and every start would take a new seat.
+  Use a lease instead: license the deployment once (a vendor-chosen fingerprint, or floating
+  processes with `ProcessHeartbeatScheduler`, disposed on shutdown) rather than each container.
+- **Environments** (EE): `TamgaConfig(environment="staging")` sends `Tamga-Environment`.
+
+The live integration tests (`tests/test_live.py`) need a running server. They run only when
+`TAMGA_TEST_URL`, `TAMGA_TEST_ACCOUNT` and `TAMGA_TEST_LICENSE_KEY` are set, and take a seat for the
+duration of the run (deleting a used machine with a licence key counts as a seat transfer).
+
 ## Machine fingerprints
 
 A machine is registered under one opaque string, its fingerprint. The server stores it as
@@ -643,13 +694,19 @@ with TamgaClient(config) as client:
     presigned = client.artifacts.get_download_url(artifact.id, ttl=900)
     print(presigned.redirect_url)
 
-    # Or let the SDK do both steps and hand you the bytes.
+    # Or stream to a file, verified: it appears only if size and checksum match.
+    client.artifacts.download_to(artifact.id, "app.bin")
+
+    # Or hold the bytes in memory; `blob.verified` says whether a checksum was checked.
     blob = client.artifacts.download(artifact.id)
 ```
 
-Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them; `checksum` is a
-lowercase-hex SHA-256 the server computes at upload time, and verifying the download against it is
-the caller's job.
+Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them. `checksum` is a SHA-256,
+SHA-384 or SHA-512 (hex or base64). `download_to` accepts a path or a binary stream and raises
+`ArtifactIntegrityError` on a size or checksum mismatch, and also when the artifact has no usable
+checksum. A path keeps its previous content on failure; a non-seekable stream holds partial data
+that you must discard. The check proves the bytes match what the API published, not who published
+them.
 
 **Why `download` makes two requests, and why that matters.** The server's download route answers
 `303 See Other` pointing at a short-lived presigned URL on a *different host*. An HTTP client that
@@ -1228,7 +1285,8 @@ What it provides:
   `max_transfers_per_year` refuses it once the yearly limit is used up. The SDK has no dedicated
   class for the code, so it arrives as a `TamgaError` with `status == 422` and
   `code == "TRANSFER_LIMIT_EXCEEDED"`: branch on `code`, and never swallow it, because the seat is
-  still taken. A machine created less than 15 minutes ago that was never used (no validation, check-out or
+  still taken. A licence-key delete of a machine whose clone status is `CONFIRMED` is refused
+  with `409 CLONE_STATUS_LOCKED` the same way. A machine created less than 15 minutes ago that was never used (no validation, check-out or
   heartbeat) is not charged, so the SDK's own `activate_machine` rollback needs no handling here.
 - **`except TamgaError:` catches everything raised against the server.** That includes
   `MachineOverLimitError` from `activate_machine`, which reports a licence at its machine / core /
@@ -1246,8 +1304,6 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
 
 - **Sync only.** `TamgaClient` wraps `httpx.Client`; there is no async client yet.
 - **No session-cookie transport.** Browser/portal only, out of scope here.
-- **No `Tamga-Environment` header.** No server code path reads it yet, so the SDK does not send
-  it.
 - **`204` from the upgrade check has two meanings, and no client can tell them apart.**
   `releases.check_for_upgrade` returns `None` both when nothing newer exists *and* when something
   newer exists that this license is not entitled to. That is deliberate server-side — a denial
@@ -1345,12 +1401,13 @@ Report suspected vulnerabilities privately to **security@tamga.sh** — see
   rate-limit signal this SDK reads (`src/tamga/transport.py::parse_retry_after`), and only its
   delta-seconds form is honored — the HTTP-date form is ignored rather than risking a date being
   misread as a duration.
-- **5 of the 23 `ValidationCode` members are declared but never emitted** (`BANNED`,
+- **5 of the 24 `ValidationCode` members are declared but never emitted** (`BANNED`,
   `COMPONENTS_SCOPE_MISMATCH`, `NOT_FOUND` — which comes back as a raw HTTP 404 — and the
   `CHECKSUM`/`VERSION` scope mismatches, whose scope keys are rejected outright rather than
   evaluated). `HEARTBEAT_NOT_STARTED` / `HEARTBEAT_DEAD` (fingerprint scope under
   `require_heartbeat`) and `TOO_MANY_USERS` are reachable since the API patch; none is an
-  over-limit code. Per-member reachability is documented in `src/tamga/models/validation.py`.
+  over-limit code. `CLONE_DETECTED` needs a fingerprint-scoped validation and
+  `clone_response = RESTRICT`. Per-member reachability is documented in `src/tamga/models/validation.py`.
 - **Six `LicenseScope` fields are enforced** — `product`, `policy`, `user`, `environment`,
   `entitlements`, and `fingerprint` — by `validate_by_id` and, as a top-level `scope` member, by
   `validate_by_key`. An older server drops `scope` on `validate-key` silently; the SDK therefore

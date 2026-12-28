@@ -16,7 +16,7 @@ from typing import Any
 class ValidationCode(str, Enum):
     """The ``meta.code`` value returned by license validation endpoints.
 
-    Modeled with all 23 server-declared values so deserialization never
+    Modeled with all 24 server-declared values so deserialization never
     crashes on a value this SDK version doesn't yet recognize (see
     ``_missing_`` below for the lenient-unknown-value fallback). Only a
     subset is actually reachable against the current server — see the
@@ -29,7 +29,9 @@ class ValidationCode(str, Enum):
     PRODUCT_SCOPE_MISMATCH, POLICY_SCOPE_MISMATCH, USER_SCOPE_MISMATCH,
     ENVIRONMENT_SCOPE_MISMATCH, TOO_MANY_MACHINES, TOO_MANY_CORES,
     TOO_MUCH_MEMORY, TOO_MUCH_DISK, TOO_MANY_PROCESSES, TOO_MANY_USERS,
-    then VALID — 18 of the 23. The two heartbeat verdicts come
+    then VALID — 18 of the 24. CLONE_DETECTED is the 19th: a
+    fingerprint-scoped validation under ``policy.clone_response = RESTRICT``.
+    The two heartbeat verdicts come
     from the fingerprint scope under ``policy.require_heartbeat``; none of the
     three newly reachable codes is an over-limit code.
 
@@ -127,6 +129,13 @@ class ValidationCode(str, Enum):
     """``scope.fingerprint`` matched a machine that has never pinged. Reachable: ✅
 
     Since the API patch, and only under ``policy.require_heartbeat``.
+    """
+
+    CLONE_DETECTED = "CLONE_DETECTED"
+    """The machine named by ``scope.fingerprint`` is a detected clone. Reachable: ✅
+
+    Only for a fingerprint-scoped validation under
+    ``policy.clone_response = RESTRICT``.
     """
 
     FINGERPRINT_SCOPE_MISMATCH = "FINGERPRINT_SCOPE_MISMATCH"

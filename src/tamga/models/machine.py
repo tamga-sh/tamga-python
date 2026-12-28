@@ -119,6 +119,9 @@ class FingerprintStrength(str, Enum):
     It survives neither a reinstall nor a cloned disk.
     """
 
+    INSTALLATION = "INSTALLATION"
+    """An installation identity (``tamga-install-v1``); ranks like ``OS_INSTALL``."""
+
     CUSTOM = "CUSTOM"
     """A fingerprint the vendor chose. The server can say nothing about it."""
 
@@ -251,6 +254,13 @@ class MachineResource:
     fingerprint_source: str | None = None
     fingerprint_strength: FingerprintStrength = FingerprintStrength.UNREPORTED
     fingerprint_below_minimum: bool = False
+    #: ``"NONE"``, ``"SUSPECTED"`` or ``"CONFIRMED"``: whether the server suspects
+    #: the installation was copied. ``"NONE"`` from a server that predates it.
+    clone_status: str = "NONE"
+    #: When the server first suspected or confirmed a copy.
+    clone_detected_at: datetime | None = None
+    #: How often a heartbeat sequence value was presented twice.
+    sequence_duplicate_count: int = 0
 
 
 @dataclass(frozen=True)

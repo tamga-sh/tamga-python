@@ -33,12 +33,11 @@ Every issued token gets the ``tok-`` prefix regardless of documented type —
 do not build prefix-based token type detection; treat all tokens as opaque
 strings.
 
-Not implemented server-side, do not build against: the ``Tamga-Environment``
-request header (planned EE feature).
+``Tamga-Environment`` is sent when ``TamgaConfig.environment`` is set (EE servers).
 
 ``429`` responses *are* sent — see ``tamga.errors.RateLimitedError`` and
-``TamgaConfig.max_retries``. ``X-RateLimit-*`` response headers are still not
-set, so ``Retry-After`` on a ``429`` is the only server-side signal available.
+``TamgaConfig.max_retries``. The server also sends ``X-RateLimit-*`` headers;
+this SDK does not surface them and reads ``Retry-After`` on a ``429`` only.
 """
 
 from __future__ import annotations

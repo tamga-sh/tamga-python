@@ -10,6 +10,7 @@ from tamga.fingerprint.hardware.model import (
     InvalidMetadataError,
     ReservedMetadataKeyError,
 )
+from tamga.installation import InstallationFingerprint
 
 #: ``metadata.fingerprint`` belongs to the SDK; a caller cannot use the key.
 RESERVED_METADATA_KEY = "fingerprint"
@@ -18,7 +19,7 @@ CUSTOM_SCHEME = "custom"
 
 
 def activation_metadata(
-    fingerprint: str | HardwareFingerprint,
+    fingerprint: str | HardwareFingerprint | InstallationFingerprint,
     caller_metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the ``metadata`` to send on activation: the caller's keys plus ``fingerprint``.
@@ -45,7 +46,7 @@ def activation_metadata(
             f"metadata key {RESERVED_METADATA_KEY!r} is reserved for the SDK's fingerprint "
             "description; rename your own key"
         )
-    if isinstance(fingerprint, HardwareFingerprint):
+    if isinstance(fingerprint, (HardwareFingerprint, InstallationFingerprint)):
         written = fingerprint.metadata()
     else:
         written = {RESERVED_METADATA_KEY: {"scheme": CUSTOM_SCHEME}}
