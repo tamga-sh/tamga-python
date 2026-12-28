@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file. This file i
 [Conventional Commits](https://www.conventionalcommits.org/) history — do not hand-edit entries
 below the `[Unreleased]` header.
 
+## [1.8.0](https://github.com/tamga-sh/tamga-python/compare/v1.7.0...v1.8.0) (2026-12-28)
+
+
+### Features
+
+* add release listing and reads and the package upgrade check for container images ([#74](https://github.com/tamga-sh/tamga-python/issues/74)) ([4becdb6](https://github.com/tamga-sh/tamga-python/commit/4becdb66130a6e37c1a42527bf0743d5bc7f2a02))
+* add verified downloads, installation identity and heartbeat sequence ([#72](https://github.com/tamga-sh/tamga-python/issues/72)) ([221d6eb](https://github.com/tamga-sh/tamga-python/commit/221d6ebddfadbe80592d15693b48e4c806fba994))
+
+
+### Bug Fixes
+
+* ValidationCode.CLONE_DETECTED is now its own member; the wire value no longer maps to UNKNOWN ([221d6eb](https://github.com/tamga-sh/tamga-python/commit/221d6ebddfadbe80592d15693b48e4c806fba994))
+
 ## [1.7.0](https://github.com/tamga-sh/tamga-python/compare/v1.6.1...v1.7.0) (2026-12-15)
 
 
