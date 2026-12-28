@@ -135,7 +135,8 @@ def test_a_seekable_stream_is_truncated_back_on_failure() -> None:
 
 def test_download_returns_only_verified_bytes() -> None:
     with _client() as client:
-        assert client.artifacts.download(ARTIFACT) == PAYLOAD
+        downloaded = client.artifacts.download(ARTIFACT)
+    assert downloaded == PAYLOAD and downloaded.verified
     with _client("0" * 64) as client, pytest.raises(ArtifactIntegrityError):
         client.artifacts.download(ARTIFACT)
 

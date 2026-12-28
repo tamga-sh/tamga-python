@@ -48,6 +48,7 @@ from uuid import UUID
 import httpx
 
 from tamga.artifact_integrity import (
+    DownloadedBytes,
     copy_verified,
     expected_digest,
     write_file_verified,
@@ -3423,7 +3424,7 @@ class ArtifactsClient:
             )
         return _parse_artifact_resource(parse_response(response).data)
 
-    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> bytes:
+    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> DownloadedBytes:
         """Presign, then fetch the bytes from storage **with no credentials attached**.
 
         The second request deliberately does **not** go through
@@ -3445,7 +3446,7 @@ class ArtifactsClient:
             ttl: Presigned-URL lifetime in seconds, ``[60, 604800]``.
 
         Returns:
-            The artifact's verified bytes.
+            The artifact's raw bytes, a ``bytes`` subclass with ``verified``.
 
         Raises:
             ValueError: If ``ttl`` is out of range.
@@ -3463,7 +3464,9 @@ class ArtifactsClient:
         buffer = io.BytesIO()
         with self._storage_chunks(url) as chunks:
             copy_verified(chunks, buffer, artifact, expected=expected)
-        return buffer.getvalue()
+        result = DownloadedBytes(buffer.getvalue())
+        result.verified = True
+        return result
 
     def download_to(
         self,

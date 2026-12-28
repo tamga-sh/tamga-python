@@ -55,6 +55,17 @@ def expected_digest(artifact: ArtifactResource) -> tuple[str, bytes]:
     return hasher().name, digest
 
 
+class DownloadedBytes(bytes):
+    """The bytes of an artifact, as ``ArtifactsClient.download`` returns them.
+
+    Attributes:
+        verified: Whether the bytes matched a published checksum. ``download``
+            refuses an artifact it cannot verify, so it always returns ``True``.
+    """
+
+    verified: bool
+
+
 def _write_all(sink: BinaryIO, chunk: bytes) -> None:
     """A raw sink may write only part of what it is given.
 
