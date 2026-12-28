@@ -48,7 +48,6 @@ from uuid import UUID
 import httpx
 
 from tamga.artifact_integrity import (
-    DownloadedBytes,
     copy_verified,
     expected_digest,
     write_file_verified,
@@ -59,7 +58,6 @@ from tamga.errors import (
     ActivationRejected,
     ActivationRollbackFailed,
     ArtifactDownloadError,
-    ArtifactIntegrityError,
     FingerprintTakenError,
     InstallationIdentityError,
     MachineOverLimitError,
@@ -3342,7 +3340,7 @@ class ArtifactsClient:
             )
         return _parse_artifact_resource(parse_response(response).data)
 
-    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> DownloadedBytes:
+    def download(self, artifact_id: UUID, *, ttl: int | None = None) -> bytes:
         """Presign, then fetch the bytes from storage **with no credentials attached**.
 
         The second request deliberately does **not** go through
@@ -3352,10 +3350,9 @@ class ArtifactsClient:
         ``redirect=false`` handling exists to prevent. Redirects are not followed.
 
         The bytes are checked against the artifact's published size and
-        ``checksum``. With no checksum, or one in an algorithm the SDK cannot
-        verify, they are returned as received with ``verified`` set to
-        ``False``. The whole artifact is held in memory: for anything large use
-        ``download_to``, which streams and refuses an unverifiable artifact.
+        ``checksum``; an artifact with no usable checksum is refused before
+        anything is fetched. The whole artifact is held in memory: for anything
+        large use ``download_to``, which streams.
 
         Note:
             ``TamgaConfig.timeout_seconds`` bounds each read, not the download.
@@ -3365,12 +3362,12 @@ class ArtifactsClient:
             ttl: Presigned-URL lifetime in seconds, ``[60, 604800]``.
 
         Returns:
-            The artifact's raw bytes, a ``bytes`` subclass with ``verified``.
+            The artifact's verified bytes.
 
         Raises:
             ValueError: If ``ttl`` is out of range.
             tamga.errors.ArtifactIntegrityError: If the bytes do not match the
-                published size or checksum.
+                published size or checksum, or there is no usable checksum.
             tamga.errors.ArtifactDownloadError: If the artifact has no
                 ``redirect_url`` (it was never uploaded, so the server had
                 nothing to presign), or the storage host answered anything
@@ -3379,17 +3376,11 @@ class ArtifactsClient:
                 see ``get_download_url``.
         """
         artifact, url = self._presigned(artifact_id, ttl)
-        expected = None
-        if artifact.checksum:
-            # A non-empty checksum can only fail here as an algorithm this SDK cannot verify.
-            with contextlib.suppress(ArtifactIntegrityError):
-                expected = expected_digest(artifact)
+        expected = expected_digest(artifact)
         buffer = io.BytesIO()
         with self._storage_chunks(url) as chunks:
             copy_verified(chunks, buffer, artifact, expected=expected)
-        result = DownloadedBytes(buffer.getvalue())
-        result.verified = expected is not None
-        return result
+        return buffer.getvalue()
 
     def download_to(
         self,

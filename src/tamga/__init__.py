@@ -18,7 +18,6 @@ are refused.
 
 from __future__ import annotations
 
-from tamga.artifact_integrity import DownloadedBytes
 from tamga.client import TamgaClient, TamgaConfig
 from tamga.errors import (
     ActivationRejected,
@@ -81,7 +80,6 @@ __all__ = [
     "ActivationRollbackFailed",
     "ArtifactDownloadError",
     "ArtifactIntegrityError",
-    "DownloadedBytes",
     "BodyInvalidError",
     "CheckInNotRequiredError",
     "CoreLimitExceededError",
