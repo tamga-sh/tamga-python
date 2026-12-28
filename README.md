@@ -731,7 +731,8 @@ with TamgaClient(config) as client:
 Only artifacts whose `status` reads `"UPLOADED"` have bytes behind them. `checksum` is a SHA-256,
 SHA-384 or SHA-512 (hex or base64). `download` and `download_to` (a path or a binary stream) raise
 `ArtifactIntegrityError` on a size or checksum mismatch, and also when the artifact has no usable
-checksum. A download URL for a licence key is valid for at most 300 seconds. A path keeps its previous content on failure; a non-seekable stream holds partial data
+checksum. A download URL is valid for at most 300 seconds for licence-key and anonymous callers; vendor
+and product tokens may ask for up to a week. A path keeps its previous content on failure; a non-seekable stream holds partial data
 that you must discard. The check proves the bytes match what the API published, not who published
 them.
 

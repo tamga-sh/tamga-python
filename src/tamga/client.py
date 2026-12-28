@@ -3364,8 +3364,9 @@ class ArtifactsClient:
         Args:
             artifact_id: The artifact to presign.
             ttl: Lifetime of the presigned URL in **seconds**, within
-                ``[60, 604800]`` (1 minute to 1 week). A licence key's URL lives
-                at most 300 seconds whatever is asked. Omitted means the
+                ``[60, 604800]`` (1 minute to 1 week). For licence-key and
+                anonymous callers the URL lives at most 300 seconds whatever is
+                asked; vendor and product tokens may ask for up to a week. Omitted means the
                 server's own default of 300s — which is short, so presign
                 near the point of use rather than in advance.
 
